@@ -24,7 +24,10 @@ module.exports = {
     // 环境变量
     env: {
       NODE_ENV: 'production',
-      PORT: 3000
+      PORT: 3000,
+      // 在虚拟显示器中运行完整 Chromium，避免 headless shell 暴露不一致的浏览器能力。
+      DISPLAY: ':99',
+      PUBLIC_BROWSER_HEADED: 'true'
     },
     
     // 日志配置

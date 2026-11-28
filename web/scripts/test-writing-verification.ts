@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { chromium } from "playwright"
 import { executeWritingVerificationAction, isWritingVerificationText, parseWritingVerificationAction } from "../server/writingTools.ts"
-import { isPublicBrowserVerificationRequest, publicBrowserResponseHeaders } from "../server/utils/publicPageBrowser.ts"
+import { isPublicBrowserVerificationRequest } from "../server/utils/publicPageBrowser.ts"
+import { assertPublicHttpUrl } from "../server/utils/networkPolicy.ts"
 
 assert.equal(isWritingVerificationText("安全验证：请拖动滑块完成拼图"), true)
 assert.equal(isWritingVerificationText("这是一篇正常公开文章，正文连续完整，没有访问限制。"), false)
@@ -18,15 +19,7 @@ assert.equal(isPublicBrowserVerificationRequest(new URL("https://news.example.co
 assert.equal(isPublicBrowserVerificationRequest(new URL("https://news.example.com/api/comments"), source, "POST", true), false)
 assert.equal(isPublicBrowserVerificationRequest(new URL("https://unrelated.example.org/api/captcha"), source, "POST", true), false)
 assert.equal(isPublicBrowserVerificationRequest(new URL("https://www.google.com/opaque"), source, "POST", true), false)
-assert.deepEqual(publicBrowserResponseHeaders(new Response("ok", { headers: {
-  "Access-Control-Allow-Origin": "https://news.example.com",
-  "Access-Control-Allow-Credentials": "true",
-  "Content-Encoding": "gzip",
-} }), ["challenge=passed; Secure; HttpOnly"]), {
-  "access-control-allow-origin": "https://news.example.com",
-  "access-control-allow-credentials": "true",
-  "set-cookie": "challenge=passed; Secure; HttpOnly",
-})
+assert.equal((await assertPublicHttpUrl("http://1.1.1.1/public-article")).protocol, "http:")
 
 const browser = await chromium.launch({ headless: true })
 try {

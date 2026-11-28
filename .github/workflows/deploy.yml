@@ -235,6 +235,7 @@ jobs:
             rm -f "$ARCHIVE"
             echo "[deploy] install dependencies at $(date -u +%FT%TZ)"
             pnpm --dir web install --frozen-lockfile --prefer-offline
+            pnpm --dir web exec playwright install chromium
             echo "[deploy] dependencies installed at $(date -u +%FT%TZ)"
             test -f web/dist/index.html
 
@@ -258,6 +259,18 @@ jobs:
             free -m || true
             df -h "$PROJECT_DIR" || true
             ps -eo pid,ppid,%cpu,%mem,rss,etime,comm --sort=-rss | head -n 25 || true
+
+            echo "[deploy] ensure virtual display for full Chromium"
+            if command -v Xvfb >/dev/null 2>&1; then
+              if ! pgrep -f '^Xvfb :99 ' >/dev/null 2>&1; then
+                nohup Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > web/logs/xvfb.log 2>&1 &
+                sleep 1
+              fi
+              pgrep -f '^Xvfb :99 ' >/dev/null 2>&1
+            else
+              echo "[deploy] Xvfb is required for the public browser" >&2
+              exit 1
+            fi
 
             echo "[deploy] recreate PM2 app from ecosystem config; Nginx keeps proxying port 3000"
             cd web
