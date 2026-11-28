@@ -13,7 +13,7 @@ const { readWechatArticleWithBrowser } = await import("../server/utils/search/we
 const { assessPageText, extractReadablePage } = await import("../server/utils/search/pageContent.ts")
 const { extractPublicSourceUrls } = await import("../server/utils/search/sourceUrls.ts")
 const { preservesDraftAnchors } = await import("../server/writingAgentPolicy.ts")
-const { prepareArticleWriting, WritingAgentModelError } = await import("../server/articleWritingAgent.ts")
+const { prepareArticleWriting, WritingAgentModelError, MAX_FINAL_WRITING_PROMPT_CHARS } = await import("../server/articleWritingAgent.ts")
 const { checkArticleFacts, reviseArticleDraft } = await import("../server/writingRevision.ts")
 const { findWritingExamples } = await import("../server/rag.ts")
 const { db, setSetting } = await import("../server/db.ts")
@@ -358,6 +358,19 @@ try {
     complete: async (_messages, phase) => phase === "outline" ? longOutline : '{"action":"finish","plan":{}}',
   })
   assert.ok(withLongOutline.prompt.includes(longOutline))
+
+  const oversized = await prepareArticleWriting({
+    ...base,
+    task: `必须保留的任务锚点 ${"任务背景。".repeat(2500)}`,
+    materials: Array.from({ length: 80 }, (_, index) => `素材段 ${index}：${"与任务相关的公开事实。".repeat(100)}`).join("\n\n"),
+    sourceArticle: `母稿起点 ${"母稿事实。".repeat(5000)} 母稿终点`,
+    writingContext: `作者人设锚点 ${"长期背景。".repeat(3000)}`,
+    examples: [{ id: "history", title: "旧文", excerpt: "旧文表达。".repeat(3000) }],
+    complete: async (_messages, phase) => phase === "outline" ? "提纲锚点：先写已确认事实。" : '{"action":"finish","plan":{}}',
+  })
+  assert.ok(oversized.prompt.length <= MAX_FINAL_WRITING_PROMPT_CHARS)
+  assert.match(oversized.prompt, /必须保留的任务锚点/)
+  assert.match(oversized.prompt, /提纲锚点：先写已确认事实/)
 
   const sampleDraft = "# 校舍建设\n\n" + Array.from({ length: 7 }, (_, index) => `公告原句 ${index + 1}。`).join("\n\n")
   const reviewIssues = Array.from({ length: 7 }, (_, index) => ({ excerpt: `公告原句 ${index + 1}。`, action: "保留出处，调整语序。" }))

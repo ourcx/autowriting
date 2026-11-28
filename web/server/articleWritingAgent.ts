@@ -14,10 +14,11 @@ const MAX_SEARCHES = 2
 const MAX_READS = 3
 const MAX_FINDS = 2
 const MAX_ROUNDS = 6
-const MAX_MATERIALS = 42_000
-const MAX_EVIDENCE = 15_000
+const MAX_MATERIALS = 14_000
+const MAX_EVIDENCE = 7_000
 const MAX_PLANNER_EVIDENCE = 7200
 const MAX_TURN_OBSERVATION = 1600
+export const MAX_FINAL_WRITING_PROMPT_CHARS = 56_000
 const PRIVATE_QUERY = /(?:https?:\/\/|Bearer\s|(?:api[_ -]?key|token|password|密钥|密码)\s*[:=：]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:^|\s)\+?\d[\d -]{8,}\d(?:\s|$)|内网|内部资料|未公开|intranet)/i
 const TIME_SENSITIVE = /最新|现在|目前|当前|最近|今天|本周|近期|更新|发布|版本|价格|政策|进展|上线|latest|current|pricing|release|version|status/i
 
@@ -667,19 +668,21 @@ ${options.imageCount ? `本篇希望配 ${options.imageCount} 张真实图片。
       sources: verified.map(sourceInfo),
     })
   }
-  return {
-    prompt: [
-      options.writingContext,
+  const finalPrompt = [
+      bounded(options.writingContext, 4500),
       WRITING_AGENT_STYLE,
-      `# 本篇任务\n${bounded(task, 12_000)}`,
+      `# 本篇任务\n${bounded(task, 4500)}`,
       `# 用户提供的素材\n${materials || "暂无手工素材。只使用实际可核对的公开资料。"}`,
-      sourceArticle && `# 供改写的公众号母稿\n${bounded(sourceArticle, 28_000)}`,
-      exampleContext && `# 作者历史文章片段（仅参考表达）\n${exampleContext}`,
+      sourceArticle && `# 供改写的公众号母稿\n${bounded(sourceArticle, 8000)}`,
+      exampleContext && `# 作者历史文章片段（仅参考表达）\n${bounded(exampleContext, 2000)}`,
       verified.length && `# 可引用的公开网页\n${renderEvidence(verified)}`,
-      terminalNotes.length && `# 终端整理结果（只解释已读资料，新增事实仍须引用原始网页）\n${terminalNotes.join("\n\n").slice(0, 6000)}`,
+      terminalNotes.length && `# 终端整理结果（只解释已读资料，新增事实仍须引用原始网页）\n${bounded(terminalNotes.join("\n\n"), 2000)}`,
       `# 本次时效核查\n${researchBoundary} 元宝综合回答、搜索摘要和原文未读的素材仅用来找线索，不作已证实的事实。`,
-      `# 写作提纲（需对照来源复核）\n${prepared.trim()}`,
-    ].filter(Boolean).join("\n\n"),
+      `# 写作提纲（需对照来源复核）\n${bounded(prepared.trim(), 6000)}`,
+    ].filter(Boolean).join("\n\n")
+  return {
+    // 分区预算后再保留首尾兜底，防止未来新增段落让上下文无上限增长；尾部保留的是成稿提纲。
+    prompt: bounded(finalPrompt, MAX_FINAL_WRITING_PROMPT_CHARS),
     referenceArticleIds: examples.map(item => item.id),
     sources: verified.map(({ title, url, publishedAt, read, scope }): CandidateResearchSource => ({
       title, url, publishedAt, read, ...(scope ? { scope } : {}),
