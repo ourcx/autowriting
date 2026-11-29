@@ -48,7 +48,7 @@ const checks = [
   ["CreepJS", "https://abrahamjuliot.github.io/creepjs/", 12_000],
   ["TLS / HTTP2", "https://tls.peet.ws/", 6000],
   ["BrowserLeaks WebRTC", "https://browserleaks.com/webrtc", 6000],
-  ["HTTP 明文站点", "http://neverssl.com/", 2000],
+  ["HTTP 明文站点", "http://http.badssl.com/", 2000],
 ] as const
 
 const filters = process.argv.slice(2).map(value => value.toLowerCase())
