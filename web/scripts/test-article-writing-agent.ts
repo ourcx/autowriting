@@ -99,6 +99,30 @@ try {
     task: "写作任务", materials: "已有用户素材", platform: "wechat" as const, sourceArticle: "",
     writingContext: "", examples: [], signal, progress: () => {},
   }
+  const layeredActions = [
+    '{"action":"read_material","id":"M3"}',
+    '{"action":"finish","plan":{"angle":"先写广州大学原话","outline":["引用原话再补背景"]}}',
+    "只使用已读取的广州大学原话，背景故事仍不进入正文。",
+  ]
+  const layered = await prepareArticleWriting({
+    ...base,
+    task: "根据广州大学原话写一篇文章",
+    materials: "# 素材场景目录\n\n- M1 · 是谁的例子.md\n- M2 · 背景故事.md\n- M3 · 相关广州大学原话素材.md",
+    materialsOriginalLength: 180_000,
+    materialSections: [
+      { id: "M1", title: "是谁的例子", filename: "01-是谁的例子.md", characters: 8, preview: "人物例子", content: "未选择的人物例子。" },
+      { id: "M2", title: "背景故事", filename: "02-背景故事.md", characters: 8, preview: "背景故事", content: "未选择的背景故事。" },
+      { id: "M3", title: "相关广州大学原话素材", filename: "03-相关广州大学原话素材.md", characters: 16, preview: "学校原话", content: "广州大学原话：项目仍处于设计招标阶段。" },
+    ],
+    startStep: () => () => {},
+    complete: async () => layeredActions.shift() || "",
+  })
+  assert.match(layered.prompt, /# 底层长期记忆/)
+  assert.match(layered.prompt, /# 本次提示词/)
+  assert.match(layered.prompt, /# 素材分类层/)
+  assert.match(layered.prompt, /广州大学原话：项目仍处于设计招标阶段/)
+  assert.match(layered.prompt, /# 汇总层/)
+  assert.doesNotMatch(layered.prompt, /未选择的人物例子|未选择的背景故事/)
   assert.deepEqual(extractPublicSourceUrls([
     "[校方公告](https://news.gzhu.edu.cn/info/1002/55287.htm)、[广州日报](https://news.dayoo.com/a)",
     "原始链接：https://example.com/report.html），后续说明不属于 URL",

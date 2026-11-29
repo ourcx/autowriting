@@ -77,7 +77,7 @@ export async function smokeCandidates(base, token) {
     assert.equal(stored.find(row => row.id === overflowCandidate.id)?.status, 'queued')
     assert.ok(stored.filter(row => row.id !== overflowCandidate.id).every(row => row.status === 'complete'))
     assert.ok(stored.every(row => !/\p{Extended_Pictographic}/u.test(row.content)), '候选稿不得保存 emoji')
-    assert.match(JSON.stringify(prompts[0]), /全文禁止使用 emoji/, '生成提示词应包含统一中文成文底线')
+    assert.ok(prompts.some(prompt => /全文禁止使用 emoji/.test(JSON.stringify(prompt))), '生成提示词应包含统一中文成文底线')
     assert.equal((await stream(rows[0])).status, 409, 'completed candidates must not rerun')
     assert.ok(!JSON.stringify(stored).includes('smoke-only'))
     const otherUser = { username: `candidate_other_${Date.now()}`, password: 'candidate-test-only' }
@@ -151,7 +151,10 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     }
     const [system, user] = input.messages.map(message => message.content)
     let content
-    if (system.includes('事实核查编辑')) {
+    if (system.includes('Markdown 场景目录')) {
+      const chunkIds = [...user.matchAll(/^(C\d+) ·/gm)].map(match => match[1])
+      content = JSON.stringify({ groups: [{ name: '设计招标现状', description: '现有公告中可确认的内容', chunk_ids: chunkIds }] })
+    } else if (system.includes('事实核查编辑')) {
       assert.match(JSON.parse(user).draft, /学校于 5 月 10 日公示设计招标/)
       content = JSON.stringify({ issues: hasFactConflict ? [{ excerpt: '5 月 10 日', reason: '两个公告日期互相冲突' }] : [] })
     } else if (system.includes('独立审稿 Agent')) {
@@ -164,14 +167,15 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
       assert.match(revision.notes[0], /直接写公告发布日期/)
       content = rewrites.length === 1 ? rewritten.replace('10 日', '11 日') : rewritten
     } else if (system.includes('调研 Agent')) {
-      assert.deepEqual(input.messages.map(({ role }) => role), ['system', 'user'])
       assert.match(user, /校舍建设/)
-      content = '{"action":"finish","plan":{"angle":"公开招标进展"}}'
+      content = input.messages.some(message => message.role === 'assistant')
+        ? '{"action":"finish","plan":{"angle":"公开招标进展"}}'
+        : '{"action":"read_material","id":"M1"}'
     } else {
       assert.match(system, /写作准备/)
-      assert.deepEqual(input.messages.map(({ role }) => role), ['system', 'user', 'assistant', 'user'])
-      assert.equal(JSON.parse(input.messages[2].content).action, 'finish')
-      assert.match(input.messages[3].content, /公开招标进展/)
+      assert.deepEqual(input.messages.map(({ role }) => role), ['system', 'user', 'assistant', 'user', 'assistant', 'user'])
+      assert.deepEqual(input.messages.filter(message => message.role === 'assistant').map(message => JSON.parse(message.content).action), ['read_material', 'finish'])
+      assert.match(input.messages.at(-1).content, /公开招标进展/)
       content = '先讲已经公示的招标，再说明开工时间未知。'
     }
     response.writeHead(200, { 'Content-Type': 'application/json' })
@@ -205,8 +209,9 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     assert.match(interrupted, /正在按作者语气写正文/)
     assert.match(interrupted, /event: error/)
     assert.match(interrupted, /event: trace/)
-    assert.deepEqual(modelBodies.map(body => Boolean(body.stream)), [false, false, true])
-    const context = modelBodies.at(-1).messages.at(-1).content
+    const writingBodies = () => modelBodies.filter(body => !body.messages[0].content.includes('Markdown 场景目录'))
+    assert.deepEqual(writingBodies().map(body => Boolean(body.stream)), [false, false, false, true])
+    const context = writingBodies().at(-1).messages.at(-1).content
     assert.match(context, /先看公告，再去找执行单位/)
     assert.match(context, /说明开工时间未知/)
     assert.match(context, /短例子（虚构/)
@@ -218,10 +223,10 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     continuation = true
     stopReason = 'stop'
     assert.match(await run(), /event: done/)
-    assert.deepEqual(modelBodies.map(body => Boolean(body.stream)), [false, false, true, true, false, false, false, false])
+    assert.deepEqual(writingBodies().map(body => Boolean(body.stream)), [false, false, false, true, true, false, false, false, false])
     assert.ok(modelBodies.every(body => !Object.hasOwn(body, 'max_tokens')))
-    assert.equal(modelBodies.at(-5).messages.at(-2).content, partial.content)
-    assert.deepEqual(modelBodies.at(-1).messages.map(({ role }) => role), ['system', 'user'])
+    assert.equal(writingBodies().at(-5).messages.at(-2).content, partial.content)
+    assert.deepEqual(writingBodies().at(-1).messages.map(({ role }) => role), ['system', 'user'])
     assert.equal(rewrites.length, 2)
     assert.match(rewrites[1].corrections[0], /须保留：10；去除新增：11/)
     const [stored] = await json(`${root}/candidates`)
@@ -305,7 +310,20 @@ export async function smokeBrowserModel(base, token) {
         method: 'POST', headers: { ...headers, 'X-Dashy-Browser-Model': sessionId }, body: JSON.stringify({ aiConfig }),
       })
       assert.equal(generation.status, 200)
-      const job = await jobEvent()
+      let job = await jobEvent()
+      const sendFrame = async (target, frame) => {
+        const res = await fetch(`${endpoint}/${sessionId}/${target.id}`, { method: 'POST', headers, body: JSON.stringify(frame) })
+        assert.equal(res.status, 204)
+      }
+      if (job.body.stream !== true) {
+        const catalog = job.body.messages.at(-1).content
+        const chunkIds = [...catalog.matchAll(/^(C\d+) ·/gm)].map(match => match[1])
+        const content = JSON.stringify({ groups: [{ name: '浏览器回归素材', description: '本次浏览器模型验收素材', chunk_ids: chunkIds }] })
+        await sendFrame(job, { type: 'status', status: 200 })
+        await sendFrame(job, { type: 'chunk', chunk: JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }) })
+        await sendFrame(job, { type: 'end' })
+        job = await jobEvent()
+      }
       assert.equal(job.url, 'https://api.openai.com/v1/chat/completions')
       assert.equal(job.body.model, 'gpt-6.1-sol')
       assert.ok(!Object.hasOwn(job.body, 'temperature'))

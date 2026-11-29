@@ -277,6 +277,7 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
         </div>
         <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "本次已允许调用官方 GPT Image，生成的示意图会明确标注，可能单独计费。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
         {writingMode === "image_story" && <p>默认目标 6 张图，要求模型至少配 2 张；正文以 300–600 字为目标。缺图不会中断正文生成。</p>}
+        <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。生成开始时，AI 会按实际内容场景建立 Markdown 目录和文件；写作时只读取当前任务需要的文件，原素材不会被修改。</p>
         <p>先查历史文章和公开网页，再写作、审稿和优化。浏览器验证码处理需要当前模型支持看图。</p>
       </div>}
             {view === "trace" && active && <CandidateTrajectory key={active.id} candidate={active} now={now} />}

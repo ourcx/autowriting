@@ -73,6 +73,9 @@ export interface GenerationCandidate {
 export interface CandidateInput {
   task: string
   materials: string
+  /** 候选稿引用的只读素材分类版本；旧候选稿没有该字段时继续读取 materials。 */
+  materialLibraryId?: string
+  materialsOriginalLength?: number
   sourceArticle: string
   selectedRagContext: string
   referenceArticleIds: string[]

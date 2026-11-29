@@ -3,6 +3,7 @@ import path from "node:path"
 import crypto from "node:crypto"
 import { GENERATION_CANDIDATE_DIR } from "./config.ts"
 import type { CandidateInput, GenerationCandidate } from "../shared/generationCandidate.ts"
+import { createMaterialLibrary } from "./materialLibrary.ts"
 
 interface StoredCandidate extends GenerationCandidate {
   input: CandidateInput
@@ -90,11 +91,11 @@ export function listCandidates(userId: string, articleId: string): GenerationCan
 export function parseCandidateInput(value: unknown): CandidateInput {
   if (!value || typeof value !== "object") throw new CandidateError("生成参数不正确")
   const data = value as Record<string, unknown>
-  const text = (key: string, max: number, required = false) => {
+  const text = (key: string, label: string, max: number | undefined, required = false) => {
     const value = data[key] ?? ""
-    if (typeof value !== "string" || value.length > max || (required && !value.trim())) {
-      throw new CandidateError(`${key} 为空或长度超过限制`)
-    }
+    if (typeof value !== "string") throw new CandidateError(`${label}格式不正确`)
+    if (required && !value.trim()) throw new CandidateError(`请填写${label}`)
+    if (max !== undefined && value.length > max) throw new CandidateError(`${label}超过 ${max.toLocaleString("zh-CN")} 字，请精简后重试`)
     return value
   }
   if (data.platform !== "wechat" && data.platform !== "toutiao" && data.platform !== "both") throw new CandidateError("生成平台不正确")
@@ -117,8 +118,9 @@ export function parseCandidateInput(value: unknown): CandidateInput {
     throw new CandidateError("参考文章参数不正确")
   }
   return {
-    task: text("task", 30000, true), materials: text("materials", 150000, !writingAgent),
-    sourceArticle: text("sourceArticle", 100000), selectedRagContext: text("selectedRagContext", 50000),
+    task: text("task", "写作任务", 30000, true), materials: text("materials", "素材", undefined, !writingAgent),
+    sourceArticle: text("sourceArticle", "公众号母稿", 100000),
+    selectedRagContext: text("selectedRagContext", "参考上下文", 50000),
     referenceArticleIds: references, platform: data.platform, count,
     ...(writingAgent ? { writingAgent } : {}),
     writingMode: writingMode as CandidateInput["writingMode"], imageMode: imageMode as CandidateInput["imageMode"],
@@ -127,6 +129,11 @@ export function parseCandidateInput(value: unknown): CandidateInput {
 }
 
 export function createCandidates(userId: string, articleId: string, input: CandidateInput): GenerationCandidate[] {
+  const materialLibrary = input.materials.trim() ? createMaterialLibrary(userId, articleId, input.materials) : undefined
+  const libraryInput: CandidateInput = materialLibrary ? {
+    ...input, materials: materialLibrary.index, materialLibraryId: materialLibrary.id,
+    materialsOriginalLength: materialLibrary.originalLength,
+  } : input
   const batchId = crypto.randomUUID()
   const candidates: StoredCandidate[] = []
   for (let index = 0; index < input.count; index += 1) {
@@ -136,7 +143,7 @@ export function createCandidates(userId: string, articleId: string, input: Candi
     const platforms: Array<"wechat" | "toutiao"> = input.platform === "both" ? ["wechat", "toutiao"] : [input.platform]
     for (const platform of platforms) {
       const candidateInput: CandidateInput = {
-        ...input,
+        ...libraryInput,
         platform,
         writingMode: input.writingMode, imageMode: input.imageMode, imageCount: input.imageCount,
         // 双平台候选共享任务与素材并行成稿；单独生成头条时仍可使用传入的公众号正文。
