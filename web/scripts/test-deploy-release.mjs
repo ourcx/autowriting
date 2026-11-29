@@ -21,6 +21,9 @@ function assertDeployWorkflowSafety() {
     'if rm -rf -- "$old_backup"; then',
     "warning: could not remove old backup",
     '-mtime +30 -print0',
+    "sudo -n install -o root -g root -m 4755",
+    "/home/admin/.cache/ms-playwright/chrome-sandbox",
+    "for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do",
   ]
   for (const fragment of requiredFragments) {
     if (!workflow.includes(fragment)) {

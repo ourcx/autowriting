@@ -27,7 +27,9 @@ module.exports = {
       PORT: 3000,
       // 在虚拟显示器中运行完整 Chromium，避免 headless shell 暴露不一致的浏览器能力。
       DISPLAY: ':99',
-      PUBLIC_BROWSER_HEADED: 'true'
+      PUBLIC_BROWSER_HEADED: 'true',
+      // 部署脚本把当前 Playwright Chromium 的 setuid sandbox 安装到固定路径。
+      CHROME_DEVEL_SANDBOX: '/home/admin/.cache/ms-playwright/chrome-sandbox'
     },
     
     // 日志配置

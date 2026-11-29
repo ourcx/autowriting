@@ -236,6 +236,27 @@ jobs:
             echo "[deploy] install dependencies at $(date -u +%FT%TZ)"
             pnpm --dir web install --frozen-lockfile --prefer-offline
             pnpm --dir web exec playwright install chromium
+            CHROMIUM_SANDBOX="$(
+              find /home/admin/.cache/ms-playwright \
+                -path '*/chrome-linux64/chrome_sandbox' \
+                -type f \
+                -printf '%T@ %p\n' \
+                | LC_ALL=C sort -nr \
+                | sed -n '1s/^[^ ]* //p'
+            )"
+            case "$CHROMIUM_SANDBOX" in
+              /home/admin/.cache/ms-playwright/*/chrome-linux64/chrome_sandbox)
+                ;;
+              *)
+                echo "[deploy] could not resolve Chromium sandbox safely" >&2
+                exit 1
+                ;;
+            esac
+            # Chrome 在开启 AppArmor 的主机上不会自动找到 Playwright 附带的
+            # setuid sandbox。复制到固定路径，避免浏览器版本升级后 PM2 环境失效。
+            sudo -n install -o root -g root -m 4755 \
+              "$CHROMIUM_SANDBOX" \
+              /home/admin/.cache/ms-playwright/chrome-sandbox
             echo "[deploy] dependencies installed at $(date -u +%FT%TZ)"
             test -f web/dist/index.html
 
@@ -285,11 +306,11 @@ jobs:
             pm2 start ecosystem.config.cjs --only autowriting-watchdog
 
             echo "[deploy] health check"
-            for attempt in 1 2 3 4 5; do
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
               if curl --fail --silent --show-error http://127.0.0.1:3000/health; then
                 break
               fi
-              if test "$attempt" -eq 5; then
+              if test "$attempt" -eq 15; then
                 echo "[deploy] health check failed"
                 pm2 logs autowriting --lines 100 --nostream || true
                 exit 1
