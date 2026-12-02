@@ -5,7 +5,7 @@ import sharp from "sharp"
 import { z } from "zod"
 import { DATA_DIR } from "./config.ts"
 import { addImageToLibrary, addUploadedImage } from "./db.ts"
-import type { ArticleImage, ArticleImageMode, CandidateResearchSource } from "../shared/generationCandidate.ts"
+import type { ArticleImage, ArticleImageMode, CandidateResearchSource, CandidateTraceStep } from "../shared/generationCandidate.ts"
 import type { StartWritingStep, WritingAgentMessage } from "./articleWritingAgent.ts"
 import type { AIConfig } from "./types.ts"
 import { WritingToolSession, readPublicBytes, WritingToolError } from "./writingTools.ts"
@@ -39,6 +39,22 @@ interface ArticleImagesOptions {
   progress: (_message: string) => void
   onImage: (_image: ArticleImage) => void
   existingImages?: ArticleImage[]
+}
+
+export function articleImageSources(verified: CandidateResearchSource[], trace: CandidateTraceStep[]): CandidateResearchSource[] {
+  const sources = new Map(verified.map(source => [source.url, source]))
+  // 搜索结果里可能还有刚才已读失败的链接。配图时别再为这些线索打开一次验证页。
+  const failed = new Set(trace.filter(step => step.status === "failed" && (step.kind === "read" || step.kind === "browser"))
+    .flatMap(step => (step.sources || []).map(source => source.url)))
+  for (const step of [...trace].reverse()) {
+    if (!["search", "read", "browser"].includes(step.kind)) continue
+    for (const source of step.sources || []) {
+      if (source.url && !failed.has(source.url) && !sources.has(source.url)) {
+        sources.set(source.url, { title: source.title, url: source.url, scope: source.scope, read: false })
+      }
+    }
+  }
+  return [...sources.values()]
 }
 
 async function storeArticleImage(buffer: Buffer, articleId: string, alt: string, provider: string): Promise<{ id: string; url: string }> {

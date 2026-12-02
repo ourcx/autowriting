@@ -13,6 +13,7 @@ const { readWechatArticleWithBrowser } = await import("../server/utils/search/we
 const { assessPageText, extractReadablePage } = await import("../server/utils/search/pageContent.ts")
 const { extractPublicSourceUrls } = await import("../server/utils/search/sourceUrls.ts")
 const { preservesDraftAnchors } = await import("../server/writingAgentPolicy.ts")
+const { articleImageSources } = await import("../server/articleImages.ts")
 const { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError, MAX_FINAL_WRITING_PROMPT_CHARS } = await import("../server/articleWritingAgent.ts")
 const { checkArticleFacts, reviseArticleDraft } = await import("../server/writingRevision.ts")
 const { findWritingExamples } = await import("../server/rag.ts")
@@ -420,6 +421,15 @@ try {
   })
   assert.equal(recoveryCalls, 1)
   assert.deepEqual(recoveredBrief.sources.map(source => source.url), [recoveredWechat])
+  const extraImagePage = "https://example.com/gallery"
+  const priorStep = { id: "1", attempt: 1, title: "测试页面", startedAt: new Date().toISOString() }
+  const imageSources = articleImageSources(recoveredBrief.sources, [
+    { ...priorStep, kind: "read", status: "failed", sources: [{ title: "读取失败", url: blockedWechat }] },
+    { ...priorStep, kind: "search", status: "done", sources: [
+      { title: "重复出现的链接", url: blockedWechat }, { title: "图集", url: extraImagePage },
+    ] },
+  ])
+  assert.deepEqual(imageSources.map(source => source.url), [recoveredWechat, extraImagePage])
   assert.match(recoveredBrief.prompt, /已读网页正文\nBLG 以 3 比 1 赢得决赛/)
   assert.doesNotMatch(recoveredBrief.prompt, /未经核实的搜索摘要/)
   assert.deepEqual(wechatRecoveryTrace.filter(step => ["读取网页正文", "读取公众号原文", "补查公众号原文"].includes(step.title)), [

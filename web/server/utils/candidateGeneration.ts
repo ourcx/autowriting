@@ -21,7 +21,7 @@ import { checkArticleFacts, reviseArticleDraft } from "../writingRevision.ts"
 import { nowDay } from "./date.ts"
 import { DeepSeekError } from "./deepseek.ts"
 import { WritingToolSession } from "../writingTools.ts"
-import { articleImagesPrompt, placeArticleImages, prepareArticleImages } from "../articleImages.ts"
+import { articleImageSources, articleImagesPrompt, placeArticleImages, prepareArticleImages } from "../articleImages.ts"
 import { ensureFallbackMaterialLibrary, ensureMaterialLibraryClassified, type MaterialLibrary } from "../materialLibrary.ts"
 
 type ModelStepMessage = WritingAgentMessage | {
@@ -262,22 +262,14 @@ ${hasSourceArticle ? `# 公众号事实与观点母稿\n${sourceArticle}` : ""}`
     if (restrictWeb && imageMode === "web" && missingImages > 0) {
       candidate.imageMessage = "按本篇任务要求，已跳过网页配图。"
     } else if (imageMode !== "none" && missingImages > 0) {
-      const imageSources = [...(candidate.researchSources || [])]
-      for (const step of [...(candidate.trace || [])].reverse()) {
-        if (!["search", "read", "browser"].includes(step.kind)) continue
-        for (const source of step.sources || []) {
-          if (source.url && !imageSources.some(existing => existing.url === source.url)) {
-            imageSources.push({ title: source.title, url: source.url, read: false })
-          }
-        }
-      }
+      const imageSources = restrictWeb ? [] : articleImageSources(candidate.researchSources || [], candidate.trace || [])
       candidate.imagesPrepared = true
       candidate.imageMessage = "配图正在处理；恢复生成时会沿用已保存的图片。"
       checkpoint()
       try {
         candidate.imageMessage = await prepareArticleImages({
         articleId, task: input.task, writingContext, mode: imageMode, count: missingImages,
-        sources: restrictWeb ? [] : imageSources, tools, config, signal: controller.signal, existingImages: candidate.images,
+        sources: imageSources, tools, config, signal: controller.signal, existingImages: candidate.images,
         complete: messages => completeStep(messages, "generate", 60_000), startStep, progress,
         onImage(image) {
           candidate.images = [...(candidate.images || []), image]
