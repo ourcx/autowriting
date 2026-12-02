@@ -13,7 +13,7 @@ const { readArticlePage } = await import("../server/utils/search/readArticlePage
 const { readWechatArticleWithBrowser } = await import("../server/utils/search/wechatArticleBrowser.ts")
 const { assessPageText, extractReadablePage } = await import("../server/utils/search/pageContent.ts")
 const { extractPublicSourceUrls } = await import("../server/utils/search/sourceUrls.ts")
-const { preservesDraftAnchors } = await import("../server/writingAgentPolicy.ts")
+const { preservesDraftAnchors, protectedDraftQuotes, draftAnchorIssues } = await import("../server/writingAgentPolicy.ts")
 const { articleImageSources, prepareArticleImages } = await import("../server/articleImages.ts")
 const { WritingToolSession } = await import("../server/writingTools.ts")
 const { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError } = await import("../server/articleWritingAgent.ts")
@@ -116,7 +116,7 @@ try {
   const materialRequests: WritingAgentMessage[][] = []
   const layered = await prepareArticleWriting({
     ...base,
-    task: "根据广州大学原话写一篇文章",
+    task: "根据广州大学原话写一篇文章，选题方向是『广州大学管理学院和广外其他对比』。",
     materials: "# 素材场景目录\n\n- M1 · 是谁的例子.md\n- M2 · 背景故事.md\n- M3 · 相关广州大学原话素材.md",
     materialsOriginalLength: 180_000,
     materialSections: [
@@ -276,6 +276,24 @@ try {
   assert.equal(preservesDraftAnchors(originalDraft, rewrite.replace("设计招标", "正式开工")), false)
   assert.equal(preservesDraftAnchors(originalDraft, rewrite.replace("/a)", "/b)")), false)
   assert.equal(preservesDraftAnchors(originalDraft, rewrite + "据说投资 72 万。"), false)
+  assert.deepEqual(layered.quoteSourceRanges.map(([start, end]) => layered.prompt.slice(start, end)), [selectedSection])
+  assert.ok(layered.prompt.includes("『广州大学管理学院和广外其他对比』"))
+  assert.deepEqual(protectedDraftQuotes("题目是『广州大学管理学院和广外其他对比』。", [selectedSection]), [])
+  assert.deepEqual(prepared.quoteSourceRanges.map(([start, end]) => prepared.prompt.slice(start, end)), [
+    "作者素材见 https://example.com/materials", "11 月 10 日公示了设计招标，公告没有给出开工日期。",
+  ])
+  const authorLabels = "# 课程选择\n\n讨论“谁更强”之前，先拆开“专业加法”，看看课程设置。"
+  const editedLabels = "# 课程选择\n\n比较两所学校的课程，不妨先看学生每周究竟学些什么。"
+  const labeledSource = ["学院把跨院系学习称为「课程组合」。培养方案已公开。比较谁更强之前可以先看课程。"]
+  const labels = protectedDraftQuotes(authorLabels, labeledSource)
+  assert.deepEqual(labels, [])
+  assert.deepEqual(protectedDraftQuotes("换句话说，“谁更强”得看课程。", labeledSource), [])
+  assert.deepEqual(draftAnchorIssues(authorLabels, editedLabels, labels), [])
+  assert.ok(draftAnchorIssues(authorLabels, editedLabels).some(issue => issue.includes("原样引语")), "缺少来源的旧候选仍采用严格检查")
+  const genuine = "“课程组合”和“培养方案已公开”各有含义。校方表示：“仍在讨论”。"
+  assert.deepEqual(protectedDraftQuotes(genuine, labeledSource), ["“课程组合”", "“培养方案已公开”", "“仍在讨论”"])
+  assert.ok(draftAnchorIssues(genuine, genuine.replace("培养方案已公开", "培养方案将公开"), protectedDraftQuotes(genuine, labeledSource)).some(issue => issue.includes("原样引语")))
+  assert.ok(draftAnchorIssues("# 课程\n\n作者称它为“方案 12”。", "# 课程\n\n建议按方案 13 比较。", []).some(issue => issue.includes("数字有变化")))
   const unavailable = await prepareArticleWriting({
     ...base, complete: async () => { throw new Error("provider temporarily unavailable") },
   })

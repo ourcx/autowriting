@@ -8,6 +8,7 @@ import { createMaterialLibrary } from "./materialLibrary.ts"
 interface StoredCandidate extends GenerationCandidate {
   input: CandidateInput
   writingBrief?: string
+  quoteSourceRanges?: [number, number][]
   draftComplete?: boolean
   imagesPrepared?: boolean
 }
@@ -28,9 +29,10 @@ function filename(userId: string, articleId: string, id: string): string {
 }
 
 export function publicCandidate(stored: StoredCandidate): GenerationCandidate {
-  const { input, writingBrief, draftComplete, imagesPrepared, ...candidate } = stored
+  const { input, writingBrief, quoteSourceRanges, draftComplete, imagesPrepared, ...candidate } = stored
   void input
   void writingBrief
+  void quoteSourceRanges
   void draftComplete
   void imagesPrepared
   return candidate

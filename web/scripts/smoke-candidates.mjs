@@ -153,7 +153,7 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
   let stopReason = 'length'
   let continuation = false
   let hasFactConflict = false
-  const draft = '# 校舍建设进展\n\n目前能确定的只有一件事：5 月 10 日已公示设计招标。开工时间仍未知。'
+  const draft = '# 校舍建设进展\n\n目前能确定的只有一件事：5 月 10 日已公示设计招标。至于“谁更快”，开工时间仍未知。'
   const rewritten = '# 校舍建设进展\n\n学校于 5 月 10 日公示设计招标，开工日期尚未公布。'
   const rewrites = []
   const model = createServer(async (request, response) => {
@@ -182,6 +182,7 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
       const revision = JSON.parse(user)
       rewrites.push(revision)
       assert.equal(revision.draft, draft)
+      assert.deepEqual(revision.protectedQuotes, [], '恢复后的改稿应允许删去作者自写的标签')
       assert.match(revision.notes[0], /直接写公告发布日期/)
       content = rewrites.length === 1 ? rewritten.replace('10 日', '11 日') : rewritten
     } else if (system.includes('调研 Agent')) {
@@ -257,6 +258,7 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     assert.equal(stored.trace.filter(step => step.kind === 'history').length, 1)
     assert.equal(stored.trace.find(step => step.kind === 'history').sources[0].articleId, history)
     assert.ok(!Object.hasOwn(stored, 'writingBrief'))
+    assert.ok(!Object.hasOwn(stored, 'quoteSourceRanges'))
     assert.equal((await json(root)).article, original)
     const saved = await json(root, { article: stored.content, selectedCandidateId: stored.id })
     assert.ok(saved.workflow.generationContext.referenceArticleIds.includes(history))
