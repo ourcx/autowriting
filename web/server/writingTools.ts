@@ -162,6 +162,9 @@ export class WritingToolSession {
   private disposed = false
   private disposing?: Promise<void>
   private savedFiles = new Map<string, string>()
+  // 图片列表按图片地址去重，不能区分“这页尚未采集”和“采集成功但没有静态图片”。
+  private readonly staticImagesByPage = new Map<string, Promise<WritingPageImage[]>>()
+  private readonly imageDiscoveryAbort = new AbortController()
   private exportedFiles = new Set<string>()
   private clickIds = new Set<string>()
   private screenshotCount = 0
@@ -196,15 +199,31 @@ export class WritingToolSession {
     this.available()
     const source = publicSourceUrl(url)
     if (!source) throw new WritingToolError("图片来源链接不适合公开读取")
+    let discovery = this.staticImagesByPage.get(source)
+    if (!discovery) {
+      discovery = this.fetchPageImages(source, title).catch(error => {
+        this.staticImagesByPage.delete(source)
+        throw error
+      })
+      this.staticImagesByPage.set(source, discovery)
+    }
+    const images = await discovery
+    this.available()
+    return [...images]
+  }
+
+  private async fetchPageImages(source: string, title: string): Promise<WritingPageImage[]> {
     const response = await fetchPublicUrl(source, {
-      signal: AbortSignal.any([this.signal, AbortSignal.timeout(15_000)]),
+      signal: AbortSignal.any([this.signal, this.imageDiscoveryAbort.signal, AbortSignal.timeout(15_000)]),
       headers: { Accept: "text/html", "User-Agent": "Mozilla/5.0", "Accept-Language": "zh-CN,zh;q=0.9" },
     })
     if (!/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
       await response.body?.cancel()
+      if (!response.ok) this.staticImagesByPage.delete(source)
       return []
     }
     const html = (await readPublicBytes(response, 6 * 1024 * 1024)).toString("utf8")
+    this.available()
     this.savedFiles.set(`page-${this.savedFiles.size + 1}.html`, html)
     return this.addImages(imagesInHtml(html, publicSourceUrl(response.url) || source, title))
   }
@@ -500,6 +519,8 @@ export class WritingToolSession {
   dispose(): Promise<void> {
     if (this.disposing) return this.disposing
     this.disposed = true
+    this.imageDiscoveryAbort.abort()
+    this.staticImagesByPage.clear()
     this.signal.removeEventListener("abort", this.abort)
     const browser = this.browser
     this.browser = undefined

@@ -85,6 +85,50 @@ try {
   assert.deepEqual(Object.fromEntries(reads), { "/padded": 3, "/short": 2, "/empty": 1 })
   assert.equal(searches, 1, "重新读取原址不应重复搜索")
   assert.equal((await searchYuanbao(query, signal, {}, search)).articles[0].content, shortText)
+
+  const { WritingToolSession } = await import("../server/writingTools.ts")
+  const publicPage = "https://1.1.1.1/notice"
+  const imageReads = new Map<string, number>()
+  let started = () => {}
+  const slowFetch = new Promise<void>(resolve => { started = resolve })
+  globalThis.fetch = async (input, init) => {
+    const id = new URL(String(input)).searchParams.get("id") || ""
+    const calls = (imageReads.get(id) || 0) + 1
+    imageReads.set(id, calls)
+    if (id === "slow") {
+      const requestSignal = init?.signal
+      assert.ok(requestSignal)
+      started()
+      return new Promise((_resolve, reject) => requestSignal.addEventListener("abort", () => reject(requestSignal.reason), { once: true }))
+    }
+    if (id === "retry" && calls === 1) return new Response("稍后再试", { status: 503, headers: { "content-type": "text/html" } })
+    return new Response(id === "empty" ? "<main>公开说明</main>" : `<img src="/${id}.jpg" alt="公告照片">`,
+      { headers: { "content-type": "text/html" } })
+  }
+  const session = new WritingToolSession(false, false, signal)
+  const stop = new AbortController()
+  const second = new WritingToolSession(false, false, stop.signal)
+  try {
+    const first = `${publicPage}?id=one`
+    const [a, b] = await Promise.all([session.collectImages(first, "调研"), session.collectImages(first + "#正文", "配图")])
+    assert.deepEqual(a.map(image => image.id), ["I1"])
+    a.length = 0
+    assert.equal(b.length, 1)
+    assert.equal((await session.collectImages(first, "配图"))[0].id, "I1")
+    assert.equal((await session.collectImages(`${publicPage}?id=two`, "另一篇"))[0].id, "I2")
+    for (let i = 0; i < 2; i++) assert.deepEqual(await session.collectImages(`${publicPage}?id=empty`, "无图"), [])
+    await assert.rejects(session.collectImages(`${publicPage}?id=retry`, "重试"), /暂时无法读取/)
+    assert.equal((await session.collectImages(`${publicPage}?id=retry`, "重试")).length, 1)
+    assert.equal((await second.collectImages(first, "另一个候选稿"))[0].id, "I1")
+    const cancelled = assert.rejects(second.collectImages(`${publicPage}?id=slow`, "取消"), { name: "AbortError" })
+    await slowFetch
+    stop.abort()
+    await cancelled
+    await assert.rejects(second.collectImages(first, "取消后的缓存读取"), { name: "AbortError" })
+    assert.deepEqual(Object.fromEntries(imageReads), { one: 2, two: 1, empty: 1, retry: 2, slow: 1 })
+  } finally {
+    await Promise.all([session.dispose(), second.dispose()])
+  }
 } finally {
   globalThis.fetch = originalFetch
   rmSync(testDir, { force: true, recursive: true })
