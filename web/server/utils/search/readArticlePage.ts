@@ -1,11 +1,11 @@
 import { normalizeWechatArticleUrl } from "../../../shared/wechatArticleUrl.ts"
 import { assertPublicHttpUrl } from "../networkPolicy.ts"
-import { usablePageText, webFetch } from "./webFetcher.ts"
+import { readBoundedPageBody, usablePageText, webFetch } from "./webFetcher.ts"
 import { readWechatArticleWithBrowser } from "./wechatArticleBrowser.ts"
 
 export class ArticlePageReadError extends Error {}
 
-async function fetchJinaText(url: string, apiKey: string, signal: AbortSignal): Promise<string> {
+async function fetchJinaText(url: string, apiKey: string, signal: AbortSignal, fullText: boolean): Promise<string> {
   const headers: Record<string, string> = {
     Accept: "text/plain",
     "X-Return-Format": "markdown",
@@ -17,7 +17,7 @@ async function fetchJinaText(url: string, apiKey: string, signal: AbortSignal): 
     await response.body?.cancel()
     throw new Error("Jina 未读到正文")
   }
-  const text = await response.text()
+  const text = fullText ? await readBoundedPageBody(response, true) : await response.text()
   const marker = text.match(/(?:^|\n)Markdown Content:\s*\n/i)
   return marker?.index === undefined ? text : text.slice(marker.index + marker[0].length)
 }
@@ -26,12 +26,13 @@ interface ReadArticlePageOptions {
   signal?: AbortSignal
   jinaApiKey?: string
   maxChars?: number
+  fullText?: boolean
   sameOrigin?: boolean
   fetchWithDeepSeek?: (_url: string, _signal: AbortSignal) => Promise<string>
 }
 
 export async function readArticlePage(rawUrl: string, options: ReadArticlePageOptions = {}) {
-  const { signal, maxChars = 8000, sameOrigin, jinaApiKey = "" } = options
+  const { signal, maxChars = 8000, fullText = false, sameOrigin, jinaApiKey = "" } = options
   let url: string
   const wechat = normalizeWechatArticleUrl(rawUrl)
   try { url = (await assertPublicHttpUrl(wechat || rawUrl)).href }
@@ -43,7 +44,7 @@ export async function readArticlePage(rawUrl: string, options: ReadArticlePageOp
   const fetchWithDeepSeek = options.fetchWithDeepSeek
   const webfetch = {
     method: "webfetch", timeout: 6000,
-    read: (deadline: AbortSignal) => webFetch(url, { maxChars, sameOrigin: Boolean(wechat || sameOrigin), signal: deadline, textOnly: true }),
+    read: (deadline: AbortSignal) => webFetch(url, { maxChars, fullText, sameOrigin: Boolean(wechat || sameOrigin), signal: deadline, textOnly: true }),
   }
   // 公号原文在匿名 Chromium 中渲染，避免把第三方返回的摘要当正文。
   const attempts = [
@@ -52,7 +53,7 @@ export async function readArticlePage(rawUrl: string, options: ReadArticlePageOp
       ? [{ method: "wechat-browser", timeout: 18_000, read: (deadline: AbortSignal) => readWechatArticleWithBrowser(url, deadline) }]
       : sameOrigin ? [] : [
         ...(fetchWithDeepSeek ? [{ method: "deepseek", timeout: 8000, read: (deadline: AbortSignal) => fetchWithDeepSeek(url, deadline) }] : []),
-        { method: "jina", timeout: 8000, read: (deadline: AbortSignal) => fetchJinaText(url, jinaApiKey, deadline) },
+        { method: "jina", timeout: 8000, read: (deadline: AbortSignal) => fetchJinaText(url, jinaApiKey, deadline, fullText) },
       ]),
   ]
   for (const { method, timeout, read } of attempts) {
@@ -62,7 +63,7 @@ export async function readArticlePage(rawUrl: string, options: ReadArticlePageOp
     try {
       const content = await read(deadline)
       deadline.throwIfAborted()
-      if (usablePageText(content)) return { content: content.trim().slice(0, maxChars), method }
+      if (usablePageText(content)) return { content: fullText ? content.trim() : content.trim().slice(0, maxChars), method }
     } catch {
       signal?.throwIfAborted()
     }

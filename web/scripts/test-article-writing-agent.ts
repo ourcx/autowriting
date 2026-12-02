@@ -14,7 +14,7 @@ const { assessPageText, extractReadablePage } = await import("../server/utils/se
 const { extractPublicSourceUrls } = await import("../server/utils/search/sourceUrls.ts")
 const { preservesDraftAnchors } = await import("../server/writingAgentPolicy.ts")
 const { articleImageSources } = await import("../server/articleImages.ts")
-const { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError, MAX_FINAL_WRITING_PROMPT_CHARS } = await import("../server/articleWritingAgent.ts")
+const { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError } = await import("../server/articleWritingAgent.ts")
 const { checkArticleFacts, reviseArticleDraft } = await import("../server/writingRevision.ts")
 const { findWritingExamples } = await import("../server/rag.ts")
 const { db, setSetting } = await import("../server/db.ts")
@@ -28,17 +28,21 @@ function draft(owner: string, id: string, sentence: string) {
 
 try {
   draft("author", "20261114-current", "这篇是当前母稿。")
-  draft("author", "20261112-history", "调研校舍建设时，我先找公告，再确认是哪栋楼。")
+  const historyText = "调研校舍建设时，我先找公告，再确认是哪栋楼。" + "要看公告日期。".repeat(10)
+  draft("author", "20261112-history", historyText)
   draft("other", "20261113-private", "调研校舍建设，这段是其他账号私有正文。")
   setSetting("creator_writing_profile:author", { persona: { enabled: true, speakingStyle: "先说我实际看到什么，再解释判断" } })
   const signal = AbortSignal.timeout(15000)
   const examples = await findWritingExamples("author", "20261114-current", "校舍建设", {}, signal)
   assert.deepEqual(examples.map(item => item.id), ["20261112-history"])
-  assert.match(examples[0].excerpt, /我先找公告/)
+  assert.ok(examples[0].excerpt.includes(historyText.repeat(14)))
   draft("author", "20261113-new", "校舍建设先看校方发布的施工日期。")
   assert.ok((await findWritingExamples("author", "20261114-current", "校舍建设", {}, signal)).some(item => item.id === "20261113-new"))
-  const writingContext = await buildWritingContext("author", { compactForAgent: true, includeWritingGuide: false })
+  const authorMemory = `作者记忆起点\n${"长期写作约定。".repeat(2200)}\n只有记忆末尾才有的原句。`
+  setSetting("global_memory:author", authorMemory)
+  const writingContext = await buildWritingContext("author", { includeWritingGuide: false })
   assert.match(writingContext, /先说我实际看到什么/)
+  assert.ok(writingContext.includes(authorMemory), "作者保存的长期记忆应完整进入写作上下文")
 
   const prompts: WritingAgentMessage[][] = []
   const actions: string[] = []
@@ -86,6 +90,7 @@ try {
   assert.match(outlineMessages.at(-1)!.content, /调研阶段的写作方向[\s\S]*现有公告确认了什么/)
   assert.doesNotMatch(outlineMessages.map(message => message.content).join("\n"), /预览声称已经开工/)
   assert.match(prepared.prompt, /先说我实际看到什么/)
+  assert.ok(prepared.prompt.includes(authorMemory))
   assert.match(prepared.prompt, /我先找公告/)
   assert.match(prepared.prompt, /短例子（虚构/)
   assert.match(prepared.prompt, /写作提纲/)
@@ -105,6 +110,8 @@ try {
     '{"action":"finish","plan":{"angle":"先写广州大学原话","outline":["引用原话再补背景"]}}',
     "只使用已读取的广州大学原话，背景故事仍不进入正文。",
   ]
+  const selectedSection = `广州大学原话：项目仍处于设计招标阶段。\n${"关于招标范围的说明。".repeat(2200)}分类原文到此结束。`
+  const materialRequests: WritingAgentMessage[][] = []
   const layered = await prepareArticleWriting({
     ...base,
     task: "根据广州大学原话写一篇文章",
@@ -113,15 +120,20 @@ try {
     materialSections: [
       { id: "M1", title: "是谁的例子", filename: "01-是谁的例子.md", characters: 8, preview: "人物例子", content: "未选择的人物例子。" },
       { id: "M2", title: "背景故事", filename: "02-背景故事.md", characters: 8, preview: "背景故事", content: "未选择的背景故事。" },
-      { id: "M3", title: "相关广州大学原话素材", filename: "03-相关广州大学原话素材.md", characters: 16, preview: "学校原话", content: "广州大学原话：项目仍处于设计招标阶段。" },
+      { id: "M3", title: "相关广州大学原话素材", filename: "03-相关广州大学原话素材.md", characters: selectedSection.length, preview: "学校原话", content: selectedSection },
     ],
     startStep: () => () => {},
-    complete: async () => layeredActions.shift() || "",
+    complete: async messages => { materialRequests.push(messages); return layeredActions.shift() || "" },
   })
   assert.match(layered.prompt, /# 底层长期记忆/)
   assert.match(layered.prompt, /# 本次提示词/)
   assert.match(layered.prompt, /# 素材分类层/)
   assert.match(layered.prompt, /广州大学原话：项目仍处于设计招标阶段/)
+  assert.ok(layered.prompt.includes(selectedSection))
+  assert.ok(!materialRequests[0].some(message => message.content.includes(selectedSection)))
+  for (const request of materialRequests.slice(1)) {
+    assert.equal(request.map(message => message.content).join("\n").split(selectedSection).length, 2, "只带一份已选分类全文")
+  }
   assert.match(layered.prompt, /# 汇总层/)
   assert.doesNotMatch(layered.prompt, /未选择的人物例子|未选择的背景故事/)
   assert.deepEqual(extractPublicSourceUrls([
@@ -170,9 +182,13 @@ try {
     "招生安排已另行通知。", "调剂名单只在院内公布。", "校际联办只面向二年级学生。",
   ]
   const noticeActions = ["search", "W1", "W2", "W3", "find"]
+  const noticePages = notices.map(({ fact }, i) => fact + "以下是报考流程的详细说明。".repeat(1600)
+    + middleFacts[i] + "另附往年流程备查。".repeat(1600) + "以上为公告全文。")
+  const noticeRequests: WritingAgentMessage[][] = []
   const noticesBrief = await prepareArticleWriting({
     ...base, task: "广州大学招生安排与「校际联办」", materials: "",
-    complete: async (_messages, phase) => {
+    complete: async (messages, phase) => {
+      noticeRequests.push(messages)
       if (phase === "outline") return "按两份本校公告整理招生安排。"
       const id = noticeActions.shift()
       if (id === "search") return '{"action":"search_web","query":"广州大学招生安排"}'
@@ -181,20 +197,18 @@ try {
     },
     web: {
       search: async () => notices.map(({ title }, i) => ({ title, url: `https://example.com/${i}`, snippet: "", source: "" })),
-      read: async url => {
-        const i = Number(new URL(url).pathname.slice(1))
-        return notices[i].fact + "以下是报考流程的详细说明。".repeat(380)
-          + middleFacts[i] + "另附往年流程备查。".repeat(550) + "以上为公告全文。"
-      },
+      read: async url => noticePages[Number(new URL(url).pathname.slice(1))],
     },
   })
   assert.equal(noticesBrief.sources.length, notices.length)
-  for (const { fact } of notices) assert.ok(noticesBrief.prompt.includes(fact), `成稿模型应看到原文：${fact}`)
+  for (const [index, page] of noticePages.entries()) {
+    assert.ok(page.length > 24_000)
+    assert.equal(noticesBrief.prompt.split(page).length, 2, "成稿模型应收到一份未经裁剪的原文")
+    for (const request of noticeRequests.slice(index + 2)) {
+      assert.equal(request.map(message => message.content).join("\n").split(page).length, 2, "已读的整页只在当前快照出现一次")
+    }
+  }
   assert.ok(noticesBrief.prompt.indexOf(notices[2].fact) < noticesBrief.prompt.indexOf(notices[0].fact))
-  assert.ok(noticesBrief.prompt.includes(middleFacts[2]), "模型没主动定位时，选题点名的词组仍应带出原文中段")
-  assert.ok(noticesBrief.prompt.includes(middleFacts[1]), "保留模型主动定位的原句")
-  assert.ok(!noticesBrief.prompt.includes(middleFacts[0]), "不要用泛化的词匹配无关中段")
-  assert.equal(noticesBrief.prompt.split("以上为公告全文。").length - 1, notices.length, "每份长公告都应保留原文结尾")
   const realFetch = globalThis.fetch
   const publicUrl = "https://1.1.1.1/fixture"
   try {
@@ -492,25 +506,36 @@ try {
   assert.match(recovered.prompt, /写作提纲[\s\S]*按公告写项目边界/)
   assert.ok(failureReasons.includes("模型回复不是有效 JSON。"))
   assert.ok(failureReasons.some(reason => reason.includes("HTTP 429") && reason.includes("沿用调研")))
-  const longOutline = `先核对项目范围。${"再按已读来源整理公开信息。".repeat(330)}完整提纲到此结束。`
-  const withLongOutline = await prepareArticleWriting({
-    ...base,
-    complete: async (_messages, phase) => phase === "outline" ? longOutline : '{"action":"finish","plan":{}}',
-  })
-  assert.ok(withLongOutline.prompt.includes(longOutline))
-
-  const oversized = await prepareArticleWriting({
-    ...base,
+  const longOutline = `先核对项目范围。${"再按已读来源整理公开信息。".repeat(700)}完整提纲到此结束。`
+  const longInputs = {
     task: `必须保留的任务锚点 ${"任务背景。".repeat(2500)}`,
     materials: Array.from({ length: 80 }, (_, index) => `素材段 ${index}：${"与任务相关的公开事实。".repeat(100)}`).join("\n\n"),
     sourceArticle: `母稿起点 ${"母稿事实。".repeat(5000)} 母稿终点`,
     writingContext: `作者人设锚点 ${"长期背景。".repeat(3000)}`,
     examples: [{ id: "history", title: "旧文", excerpt: "旧文表达。".repeat(3000) }],
-    complete: async (_messages, phase) => phase === "outline" ? "提纲锚点：先写已确认事实。" : '{"action":"finish","plan":{}}',
+  }
+  const longRequests: { phase: string; text: string }[] = []
+  const oversized = await prepareArticleWriting({
+    ...base, ...longInputs,
+    web: { search: async () => [], read: async () => "" },
+    complete: async (messages, phase) => {
+      longRequests.push({ phase, text: messages.map(message => message.content).join("\n") })
+      if (phase === "outline") return longOutline
+      return phase === "query" ? "" : '{"action":"finish","plan":{}}'
+    },
   })
-  assert.ok(oversized.prompt.length <= MAX_FINAL_WRITING_PROMPT_CHARS)
-  assert.match(oversized.prompt, /必须保留的任务锚点/)
-  assert.match(oversized.prompt, /提纲锚点：先写已确认事实/)
+  assert.ok(oversized.prompt.length > 56_000)
+  assert.ok(oversized.prompt.includes(longInputs.writingContext))
+  assert.ok(oversized.prompt.includes(longOutline))
+  for (const content of [longInputs.task, longInputs.materials, longInputs.sourceArticle, longInputs.examples[0].excerpt]) {
+    assert.ok(oversized.prompt.includes(content), "传给成稿的输入应逐字保留")
+    for (const { text } of longRequests.filter(({ phase }) => phase !== "query")) {
+      assert.ok(text.includes(content), "传给调研和提纲的输入应逐字保留")
+    }
+  }
+  const queryRequest = longRequests.find(({ phase }) => phase === "query")
+  assert.ok(queryRequest?.text.includes(longInputs.task))
+  assert.ok(!queryRequest.text.includes(longInputs.materials))
 
   const sampleDraft = "# 校舍建设\n\n" + Array.from({ length: 7 }, (_, index) => `公告原句 ${index + 1}。`).join("\n\n")
   const reviewIssues = Array.from({ length: 7 }, (_, index) => ({ excerpt: `公告原句 ${index + 1}。`, action: "保留出处，调整语序。" }))

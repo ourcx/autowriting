@@ -29,13 +29,6 @@ type ModelStepMessage = WritingAgentMessage | {
   content: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "high" } }>
 }
 
-function boundedCandidateText(text: string, limit = 14_000): string {
-  if (text.length <= limit) return text
-  const separator = "\n\n[中间部分因长度省略]\n\n"
-  const tail = 800
-  return `${text.slice(0, limit - tail - separator.length)}${separator}${text.slice(-tail)}`
-}
-
 export async function streamCandidate(userId: string, articleId: string, id: string, rawConfig: unknown, response: Response, requestKey?: string): Promise<void> {
   const candidate = readCandidate(userId, articleId, id)
   if (candidate.status === "complete") throw new CandidateError("候选稿已完成，无需重复生成", 409)
@@ -210,7 +203,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
         findWritingExamples(userId, articleId, query, config, controller.signal)
           .then(rows => ({ rows, failed: false }))
           .catch(() => ({ rows: [], failed: true })),
-        buildWritingContext(userId, { includeWritingGuide: input.platform === "wechat", compactForAgent: true }),
+        buildWritingContext(userId, { includeWritingGuide: input.platform === "wechat" }),
       ])
       controller.signal.throwIfAborted()
       const { rows: examples, failed } = exampleResult
@@ -251,7 +244,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
 # 本次任务
 ${input.task}
 # 素材
-${boundedCandidateText(legacyMaterials)}
+${legacyMaterials}
 ${hasSourceArticle ? `# 公众号事实与观点母稿\n${sourceArticle}` : ""}`
     }
     // 用户重试时只补查网页图片，已经尝试过的计费生成不再重复。

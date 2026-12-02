@@ -18,13 +18,14 @@ const ARTICLE_CONCURRENCY = 3
 const DAY_MS = 86_400_000
 const CACHE_TTL_MS = 15 * 60_000
 const CACHE_LIMIT = 40
+const PREVIEW_CHARS = 8000
 const VERIFICATION_COOLDOWN_MS = 5 * 60_000
 const beijingDate = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
 })
 let searching = false
 let verificationBlockedUntil = 0
-const cache = new Map<string, { expiresAt: number; result: YuanbaoSearchResult }>()
+const cache = new Map<string, { expiresAt: number; result: YuanbaoSearchResult; fullTexts: Map<string, string> }>()
 let anonymousStorageState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined
 
 export class YuanbaoSearchError extends Error {
@@ -291,11 +292,20 @@ async function readSearchPage(query: string, signal: AbortSignal): Promise<Yuanb
   }
 }
 
-export async function searchYuanbao(query: string, clientSignal: AbortSignal): Promise<YuanbaoSearchResult> {
+export async function searchYuanbao(query: string, clientSignal: AbortSignal, { fullText = false } = {},
+  searchPage = readSearchPage): Promise<YuanbaoSearchResult> {
   const cacheKey = query.replace(/\s+/g, ' ').trim().toLowerCase()
-  const cached = cache.get(cacheKey)
-  if (cached && cached.expiresAt > Date.now()) return structuredClone(cached.result)
-  if (cached) cache.delete(cacheKey)
+  let cached = cache.get(cacheKey)
+  if (cached && cached.expiresAt <= Date.now()) { cache.delete(cacheKey); cached = undefined }
+  const cachedResult = cached && structuredClone(cached.result)
+  if (cachedResult && !fullText) return cachedResult
+  const fullTexts = new Map(cached?.fullTexts)
+  // 普通预览即使不足 8000 字也可能已被截短。只认全文读取器产出的成功正文或空结果。
+  const reread = cachedResult?.articles.filter(article => article.content && !fullTexts.has(article.url))
+  if (cachedResult) {
+    for (const article of cachedResult.articles) article.content = fullTexts.get(article.url) || ''
+    if (!reread?.length) return cachedResult
+  }
   if (verificationBlockedUntil > Date.now()) {
     throw new YuanbaoSearchError('元宝触发了访问保护，请 5 分钟后重试', 503)
   }
@@ -304,18 +314,21 @@ export async function searchYuanbao(query: string, clientSignal: AbortSignal): P
   const searchSignal = AbortSignal.any([clientSignal, AbortSignal.timeout(55000)])
 
   try {
-    const result = await readSearchPage(query, searchSignal)
+    const result = cachedResult || await searchPage(query, searchSignal)
+    const pending = reread || result.articles
     // 原文优先。总时限内没读到的保留出处和摘要，不把模型回答写成正文。
-    for (let index = 0; index < result.articles.length && !searchSignal.aborted; index += ARTICLE_CONCURRENCY) {
+    for (let index = 0; index < pending.length && !searchSignal.aborted; index += ARTICLE_CONCURRENCY) {
       clientSignal.throwIfAborted()
-      const batch = result.articles.slice(index, index + ARTICLE_CONCURRENCY)
+      const batch = pending.slice(index, index + ARTICLE_CONCURRENCY)
       await Promise.all(batch.map(async article => {
-        try { article.content = (await readArticlePage(article.url, { signal: searchSignal, sameOrigin: true })).content }
+        try { article.content = (await readArticlePage(article.url, { signal: searchSignal, sameOrigin: true, fullText, maxChars: PREVIEW_CHARS })).content }
         catch { clientSignal.throwIfAborted() }
+        if (fullText && article.content.length <= PREVIEW_CHARS) fullTexts.set(article.url, article.content)
       }))
     }
     clientSignal.throwIfAborted()
-    cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, result: structuredClone(result) })
+    const preview = cached?.result || { ...result, articles: result.articles.map(article => ({ ...article, content: article.content.slice(0, PREVIEW_CHARS) })) }
+    cache.set(cacheKey, { expiresAt: cached?.expiresAt ?? Date.now() + CACHE_TTL_MS, result: preview, fullTexts })
     while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string)
     return result
   } catch (error) {

@@ -904,17 +904,17 @@ export async function findWritingExamples(userId: string, articleId: string, que
   const indexed = await retrieveRelevant(query, { topK: 24, aiConfig, userId, types: ["article"] })
   signal.throwIfAborted()
   const freshKeywords = keywordSearch(query, owned, 12)
-  const selected = new Map<string, { snippet: string; score: number }>()
+  const selected = new Map<string, number>()
   for (const result of [...indexed, ...freshKeywords]) {
     const doc = byPath.get(result.source)
     if (!doc) continue
     // 只使用仍存在的正文，并以当前正文核对索引片段，删除或改写的内容不会复用。
-    const snippet = result.content.trim().slice(0, 520)
+    const snippet = result.content.trim()
     if (!snippet || !doc.content.includes(snippet)) continue
     const score = result.finalScore ?? (result.kwScore || 0) * 100
-    if (score > (selected.get(result.source)?.score ?? -1)) selected.set(result.source, { snippet, score })
+    if (score > (selected.get(result.source) ?? -1)) selected.set(result.source, score)
   }
-  const ranked = [...selected.entries()].sort((left, right) => right[1].score - left[1].score)
+  const ranked = [...selected.entries()].sort((left, right) => right[1] - left[1]).map(([source]) => source)
   const confirmedArticles = new Set(getWechatAnalyticsSnapshots(userId).flatMap(snapshot => snapshot.articles.map(article => article.localArticleId).filter(Boolean)))
   const recent = [...owned].sort((left, right) => {
     const leftPublished = confirmedArticles.has(idFor(left.metadata.source, left.metadata.dir))
@@ -924,21 +924,16 @@ export async function findWritingExamples(userId: string, articleId: string, que
   if (ranked.length < 2) {
     for (const doc of recent) {
       if (selected.has(doc.metadata.source) || doc.content.length < 180) continue
-      ranked.push([doc.metadata.source, { snippet: "", score: 0 }])
+      ranked.push(doc.metadata.source)
       if (ranked.length >= 2) break
     }
   }
 
-  return ranked.slice(0, 3).flatMap(([source, match]) => {
+  return ranked.slice(0, 3).flatMap(source => {
     const doc = byPath.get(source)
     if (!doc) return []
-    const lines = doc.content.split("\n").map(line => line.trim()).filter(Boolean)
-    const title = lines[0]?.replace(/^#+\s*/, "").slice(0, 120) || doc.metadata.dir
-    const opening = lines.slice(1).join("\n").slice(0, 460)
-    return [{
-      id: idFor(source, doc.metadata.dir), title,
-      excerpt: [opening, match.snippet && !opening.includes(match.snippet) ? match.snippet : ""].filter(Boolean).join("\n…\n").slice(0, 900),
-    }]
+    const title = doc.content.split("\n", 1)[0].replace(/^#+\s*/, "").slice(0, 120) || doc.metadata.dir
+    return [{ id: idFor(source, doc.metadata.dir), title, excerpt: doc.content }]
   })
 }
 

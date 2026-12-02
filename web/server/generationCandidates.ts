@@ -91,11 +91,10 @@ export function listCandidates(userId: string, articleId: string): GenerationCan
 export function parseCandidateInput(value: unknown): CandidateInput {
   if (!value || typeof value !== "object") throw new CandidateError("生成参数不正确")
   const data = value as Record<string, unknown>
-  const text = (key: string, label: string, max: number | undefined, required = false) => {
+  const text = (key: string, label: string, required = false) => {
     const value = data[key] ?? ""
     if (typeof value !== "string") throw new CandidateError(`${label}格式不正确`)
     if (required && !value.trim()) throw new CandidateError(`请填写${label}`)
-    if (max !== undefined && value.length > max) throw new CandidateError(`${label}超过 ${max.toLocaleString("zh-CN")} 字，请精简后重试`)
     return value
   }
   if (data.platform !== "wechat" && data.platform !== "toutiao" && data.platform !== "both") throw new CandidateError("生成平台不正确")
@@ -118,9 +117,9 @@ export function parseCandidateInput(value: unknown): CandidateInput {
     throw new CandidateError("参考文章参数不正确")
   }
   return {
-    task: text("task", "写作任务", 30000, true), materials: text("materials", "素材", undefined, !writingAgent),
-    sourceArticle: text("sourceArticle", "公众号母稿", 100000),
-    selectedRagContext: text("selectedRagContext", "参考上下文", 50000),
+    task: text("task", "写作任务", true), materials: text("materials", "素材", !writingAgent),
+    sourceArticle: text("sourceArticle", "公众号母稿"),
+    selectedRagContext: text("selectedRagContext", "参考上下文"),
     referenceArticleIds: references, platform: data.platform, count,
     ...(writingAgent ? { writingAgent } : {}),
     writingMode: writingMode as CandidateInput["writingMode"], imageMode: imageMode as CandidateInput["imageMode"],

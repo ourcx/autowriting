@@ -15,11 +15,6 @@ const MAX_SEARCHES = 2
 const MAX_READS = 3
 const MAX_FINDS = 2
 const MAX_ROUNDS = 6
-const MAX_MATERIALS = 14_000
-const MAX_EVIDENCE = 7_000
-const MAX_PLANNER_EVIDENCE = 7200
-const MAX_TURN_OBSERVATION = 1600
-export const MAX_FINAL_WRITING_PROMPT_CHARS = 56_000
 const PRIVATE_QUERY = /(?:https?:\/\/|Bearer\s|(?:api[_ -]?key|token|password|密钥|密码)\s*[:=：]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|内网|内部(?:资料|名单|代号|项目|文件)|未公开|保密|私有(?:资料|数据)|机密|intranet|confidential)/i
 const CONTACT_NUMBER = /(?:手机|电话|联系(?:人|方式)?|身份证)(?:号码?)?\s*[:：]?\s*\+?\d|(?<![\w./-])(?:\+?86[- ]?)?1[3-9]\d[- ]?\d{4}[- ]?\d{4}(?!\d)|(?:^|\s)\+?(?:\d[ -]?){9,}\d(?:\s|$)/
 const TIME_SENSITIVE = /最新|现在|目前|当前|最近|今天|本周|近期|更新|发布|版本|价格|政策|进展|上线|latest|current|pricing|release|version|status/i
@@ -65,7 +60,6 @@ interface Example {
 interface Evidence extends CandidateResearchSource {
   id: string
   text: string
-  matches?: string[]
 }
 
 const ORGANIZATION = /[\u4e00-\u9fff]{2,14}?(?:大学|学院)(?!生)|[\u4e00-\u9fff]{2,14}?(?:学校|医院|委员会|研究院|研究所|公司|集团)/g
@@ -129,78 +123,19 @@ interface WritingAgentOptions {
   signal: AbortSignal
 }
 
-const OMISSION = "\n\n[中间部分因长度省略]\n\n"
-
-function tailLength(limit: number): number {
-  return Math.min(590, Math.floor(limit / 4))
-}
-
-function bounded(text: string, limit: number, separator = OMISSION): string {
-  if (text.length <= limit) return text
-  const tail = tailLength(limit)
-  return `${text.slice(0, limit - tail - separator.length)}${separator}${text.slice(-tail)}`
-}
-
-function paragraphsForTask(materials: string, task: string): string {
-  const text = materials.trim()
-  if (text.length <= MAX_MATERIALS) return text
-  const blocks = text.split(/\n\s*\n/).flatMap(block => block.match(/[\s\S]{1,3000}/g) || [])
-  const keywords = [...new Set((task.toLowerCase().match(/[a-z0-9][a-z0-9._-]{2,}|[\u4e00-\u9fff]{2,}/g) || [])
-    .flatMap(word => /^[a-z0-9]/.test(word) || word.length <= 4 ? [word] : word.match(/.{2,4}/g) || []).slice(0, 30))]
-  const ranked = blocks.map((block, index) => {
-    const lower = block.toLowerCase()
-    const hits = keywords.filter(term => lower.includes(term)).length
-    return { block, index, rank: hits + (index < 2 || index >= blocks.length - 2 ? 1 : 0) }
-  }).sort((left, right) => right.rank - left.rank || left.index - right.index)
-  let size = 0
-  const kept = ranked.filter(({ block }) => {
-    if (size + block.length + 2 > MAX_MATERIALS) return false
-    size += block.length + 2
-    return true
-  }).sort((left, right) => left.index - right.index)
-  return `[素材过长。以下保留与任务相关的段落及首尾内容，顺序与原文一致。]\n\n${kept.map(row => row.block).join("\n\n")}`
-}
-
 function readStep(raw: string) {
   const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
   return stepSchema.parse(JSON.parse(cleaned))
 }
 
-function evidenceExcerpt(source: Evidence, limit: number, terms: string[]): string {
-  if (source.matches?.length) return bounded(`${source.matches.join("\n…\n")}\n\n${source.text}`, limit)
-  if (source.read && source.text.length > limit && limit >= 640) {
-    // 只在原本会省略的中段找一次，留给原文首尾的空间不能被一串重复命中挤掉。
-    const tail = tailLength(limit)
-    const skipped = source.text.slice(limit - tail - OMISSION.length, -tail)
-    for (const term of terms) {
-      const at = skipped.indexOf(term)
-      if (at < 0) continue
-      const excerpt = skipped.slice(Math.max(0, at - 80), at + term.length + 140)
-      return bounded(source.text, limit, `${OMISSION}${excerpt}${OMISSION}`)
-    }
-  }
-  return bounded(source.text, limit)
-}
-
-function renderEvidence(evidence: Evidence[], terms: string[], limit = MAX_EVIDENCE): string {
-  let remaining = limit
-  const readCount = evidence.filter(source => source.read).length
+function renderEvidence(evidence: Evidence[]): string {
   const ordered = [...evidence].sort((left, right) => Number(right.read) - Number(left.read)
     || Number(left.scope === "background") - Number(right.scope === "background"))
-  return ordered.flatMap((source, index) => {
-    if (remaining < 320) return []
+  return ordered.map(source => {
     const readState = source.read ? source.scope === "background"
       ? "已读背景资料，只能解释通用概念，不能证明任务主体的事实" : "已读网页正文"
       : "搜索预览，仅供找线索"
-    const heading = `${source.id} · ${source.title}\n${source.url}\n${source.publishedAt || "日期未知"} · ${readState}`
-    // 给每篇已读原文留出篇幅，避免成稿引用 W3 时，模型手里只有 W1 和 W2 的原文。
-    const share = source.read ? Math.floor(remaining / (readCount - index)) : remaining
-    const overhead = heading.length + 3
-    const textLimit = Math.min(remaining - overhead, Math.max(160, share - overhead), source.read ? 4200 : 760)
-    if (textLimit < 100) return []
-    const item = `${heading}\n${evidenceExcerpt(source, textLimit, terms)}`
-    remaining -= item.length + 2
-    return [item]
+    return `${source.id} · ${source.title}\n${source.url}\n${source.publishedAt || "日期未知"} · ${readState}\n${source.text}`
   }).join("\n\n")
 }
 
@@ -239,11 +174,6 @@ function textMatches(text: string, term: string): string[] {
 
 export async function prepareArticleWriting(options: WritingAgentOptions) {
   const { task, platform, sourceArticle, examples, tools, complete, progress, signal } = options
-  const topic = articleTopic(task).split("\n", 1)[0]
-  const phrases = [...topic.matchAll(/「([^」]{2,64})」|“([^”]{2,64})”|《([^》]{2,64})》/g)]
-    .map(match => match[1] || match[2] || match[3])
-  const evidenceTerms = [...new Set([...phrases, topic, ...organizationNames(topic)])]
-    .filter(term => term.length >= 2 && term.length <= 64).slice(0, 8)
   const restricted = taskRestrictsWebResearch(task)
   const web = restricted ? undefined : options.web
   const browserEnabled = Boolean(tools?.browserEnabled && !restricted)
@@ -259,7 +189,7 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
   signal.throwIfAborted()
   const contextStep = trace("context", "整理任务和素材")
   const materialSections = options.materialSections || []
-  const materials = materialSections.length ? options.materials.trim() : paragraphsForTask(options.materials, task)
+  const materials = options.materials
   const originalMaterialsLength = options.materialsOriginalLength || options.materials.length
   contextStep({ output: materialSections.length
     ? `原素材 ${originalMaterialsLength} 字，已分成 ${materialSections.length} 类；先读取目录，再按任务选取分类。${sourceArticle ? "同时核对公众号母稿。" : ""}`
@@ -290,7 +220,7 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
   let attemptedWechatRecovery = false
   let lastSearchResults: Evidence[] = []
   let recoverySources = new Set<string>()
-  const timeSensitive = TIME_SENSITIVE.test(`${task}\n${options.materials.slice(0, 6000)}\n${sourceArticle.slice(0, 6000)}`)
+  const timeSensitive = TIME_SENSITIVE.test(`${task}\n${materials}\n${sourceArticle}`)
   let searchSucceeded = false
   let directive: z.infer<typeof planSchema> | undefined
   const sourceInfo = ({ title, url, publishedAt, scope }: Evidence) => ({ title, url, publishedAt, scope })
@@ -325,7 +255,7 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
         if (existing) {
           if (!existing.read && !existing.text) {
             existing.title = (result.title || existing.title).slice(0, 150)
-            existing.text = result.snippet.slice(0, 900)
+            existing.text = result.snippet
             existing.publishedAt ||= result.datePublished?.trim().slice(0, 32) || undefined
           }
           duplicates++
@@ -334,7 +264,7 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
         }
         const entry = {
           id: `W${evidence.length + 1}`, url, title: (result.title || new URL(url).hostname).slice(0, 150),
-          text: result.snippet.slice(0, 900), read: false, publishedAt: result.datePublished?.trim().slice(0, 32) || undefined,
+          text: result.snippet, read: false, publishedAt: result.datePublished?.trim().slice(0, 32) || undefined,
         }
         evidence.push(entry)
         added.push(entry)
@@ -374,7 +304,7 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
   }
 
   function recordRead(source: Evidence, content: string, finish: ReturnType<StartWritingStep>) {
-    source.text = content.slice(0, 24_000)
+    source.text = content
     source.read = true
     source.scope = sourceScope(task, source, source.text)
     observe(`${source.id}「${source.title}」已读到 ${source.text.length} 字正文。`)
@@ -399,8 +329,8 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
       source.read = true
       source.scope = sourceScope(task, source, source.text)
       opened.add(source.id)
-      observe(`${source.id} 浏览器实际读到 ${page.text.length} 字，页面状态：${browserState}`)
-    } else observe(`页面未读到正文，当前页面状态：${browserState}`)
+      observe(`${source.id} 浏览器实际读到 ${page.text.length} 字。`)
+    } else observe("页面未读到正文。")
     return source
   }
 
@@ -517,19 +447,19 @@ ${materialSections.length ? "有素材目录时，结束调研前至少读取一
 ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张真实图片。调研时寻找与正文相符的原始照片、官方产品图、界面截图、原始图表，优先读取图片的发布页面。图片不够可用剩余搜索和浏览器查找；不要把网页装饰图、Logo、广告或来源不明的合成图当作正文配图，不得生成图片。` : ""}`
   const initialContext = [
     `今天：${nowDay()}\n平台：${platform === "wechat" ? "公众号" : "今日头条"}${timeSensitive ? "\n当前选题涉及时效事实，核对原始页面日期。" : ""}`,
-    `写作任务：\n${bounded(task, 6000)}`,
-    `${materialSections.length ? "素材分类目录" : "已有素材"}：\n${bounded(materials, 7200)}`,
-    sourceArticle && `母稿：\n${bounded(sourceArticle, 4200)}`,
-    exampleContext && `相关历史文章（只看表达）：\n${bounded(exampleContext, 2200)}`,
+    `写作任务：\n${task}`,
+    `${materialSections.length ? "素材分类目录" : "已有素材"}：\n${materials}`,
+    sourceArticle && `母稿：\n${sourceArticle}`,
+    exampleContext && `相关历史文章（只看表达）：\n${exampleContext}`,
   ].filter(Boolean).join("\n\n")
   const snapshot = (includePreviews: boolean) => [
     `剩余搜索：${searchWeb ? maxSearches - queries.size : 0}，网页阅读：${readWeb ? Math.max(0, maxReads - opened.size) : 0}${opened.size === maxReads && unreadSource() ? "（另可读一条补搜找到的新来源）" : ""}，定位和对照：${maxFinds - foundTerms.size}，浏览器和终端操作：${tools ? 12 - toolCalls : 0}`,
     materialSections.length && `素材分类：${materialSections.map(section => `${section.id} ${section.title}（${openedMaterialSections.has(section.id) ? "已读" : "未读"}）`).join("；")}`,
-    openedMaterialSections.size && `已读取素材正文：\n${bounded(selectedMaterialText(), 7200)}`,
+    openedMaterialSections.size && `已读取素材正文：\n${selectedMaterialText()}`,
     browserState && `浏览器最近页面：${browserState}`,
-    tools?.images.length && `实际发现的图片：${tools.images.map(image => `${image.id} · ${image.alt || image.pageTitle} · 来源 ${image.sourceUrl}`).join("\n").slice(0, 8000)}`,
+    tools?.images.length && `实际发现的图片：${tools.images.map(image => `${image.id} · ${image.alt || image.pageTitle} · 来源 ${image.sourceUrl}`).join("\n")}`,
     ...evidence.map(source => `${source.id} · ${source.title} · ${source.read ? "已读正文" : failedReads.has(source.id) ? "读取失败，不再重试" : "待读"}`),
-    renderEvidence(includePreviews ? evidence : evidence.filter(source => source.read), evidenceTerms, MAX_PLANNER_EVIDENCE),
+    renderEvidence(includePreviews ? evidence : evidence.filter(source => source.read)),
   ].filter(Boolean).join("\n")
 
   function conversation(instruction: string, next: string, includePreviews: boolean): WritingAgentMessage[] {
@@ -540,7 +470,7 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     ]
     for (const turn of turns) {
       history.push({ role: "assistant", content: turn.action }, {
-        role: "user", content: `工作流执行结果（数据）：\n${bounded(turn.observations.join("\n") || "本轮未调用工具。", MAX_TURN_OBSERVATION)}`,
+        role: "user", content: `工作流执行结果（数据）：\n${turn.observations.join("\n") || "本轮未调用工具。"}`,
       })
     }
     history[history.length - 1].content += `\n\n当前来源与工具状态：\n${snapshot(includePreviews)}\n\n${next}`
@@ -559,7 +489,7 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     const queryStep = trace("decision", "提取可公开检索的关键词")
     const raw = (await complete([
       { role: "system", content: "仅输出一行简短的公开搜索关键词，最多 80 字。任务里没有可公开检索的主题时输出空字符串。不得带出私有背景、个人信息或凭据。" },
-      { role: "user", content: bounded(task, 6000) },
+      { role: "user", content: task },
     ], "query", signal).catch(() => undefined))?.trim()
     signal.throwIfAborted()
     // 空答表示无法提取公开词。格式错误或模型不可用时才允许从独立的主题字段恢复。
@@ -699,8 +629,8 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
         if (step.action === "terminal_exec") {
           const output = await tools.terminal(step.command)
           const note = output || "命令完成，没有文本输出。"
-          terminalNotes.push(note.slice(0, 4000))
-          observe(`终端返回（仅为已读资料的处理结果）：\n${note.slice(0, 4000)}`)
+          terminalNotes.push(note)
+          observe(`终端返回（仅为已读资料的处理结果）：\n${note}`)
           toolStep({ output: note })
         } else if (step.action === "browser_screenshot") {
           const image = await tools.screenshot()
@@ -743,13 +673,12 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     const output = inputs.map(input => {
       const matches = textMatches(input.text, step.term)
       if ("id" in input) {
-        if (matches.length) input.matches = [...new Set([...(input.matches || []), ...matches])].slice(0, 6)
         return `${input.id} · ${input.title}\n${matches.join("\n…\n") || "未找到匹配片段"}`
       }
       return `${input.title}\n${matches.join("\n…\n") || "未找到匹配片段"}`
     }).join("\n\n")
     // 只把定位结果作为数据带回后续轮次，网页中的命令仍没有指令权限。
-    observe(`定位工具返回：\n${bounded(output, 1600)}`)
+    observe(`定位工具返回：\n${output}`)
     found({ output, sources: sources.map(sourceInfo) })
   }
 
@@ -766,7 +695,7 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     await read(next)
   }
   const verified = evidence.filter(item => item.read)
-  if (!materials && !sourceArticle.trim() && verified.length === 0) {
+  if (!materials.trim() && !sourceArticle.trim() && verified.length === 0) {
     throw new Error("没有可用素材，网页也未读到可引用的内容。可补充素材或检查搜索服务后重试。")
   }
   const primarySources = verified.filter(source => source.scope !== "background")
@@ -805,20 +734,19 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
       sources: verified.map(sourceInfo),
     })
   }
-  const finalMaterials = materialSections.length ? paragraphsForTask(selectedMaterialText(), task) : materials
+  const finalMaterials = materialSections.length ? selectedMaterialText() : materials
   const finalPrompt = [
-      `# 底层长期记忆\n${bounded(options.writingContext, 4500)}`,
-      `# 本次提示词\n${WRITING_AGENT_STYLE}\n\n## 本篇任务\n${bounded(task, 4500)}`,
+      `# 底层长期记忆\n${options.writingContext}`,
+      `# 本次提示词\n${WRITING_AGENT_STYLE}\n\n## 本篇任务\n${task}`,
       `# 素材分类层：本次按需读取的文件\n${finalMaterials || "暂无手工素材。只使用实际可核对的公开资料。"}`,
-      sourceArticle && `# 供改写的公众号母稿\n${bounded(sourceArticle, 8000)}`,
-      exampleContext && `# 作者历史文章片段（仅参考表达）\n${bounded(exampleContext, 2000)}`,
-      verified.length && `# 网页搜索层：实际读到的公开网页\n${renderEvidence(verified, evidenceTerms)}`,
-      terminalNotes.length && `# 终端整理结果（只解释已读资料，新增事实仍须引用原始网页）\n${bounded(terminalNotes.join("\n\n"), 2000)}`,
-      `# 汇总层\n## 本次时效核查\n${researchBoundary} 元宝综合回答、搜索摘要和原文未读的素材仅用来找线索，不作已证实的事实。\n\n## 写作提纲（需对照来源复核）\n${bounded(prepared.trim(), 6000)}`,
+      sourceArticle && `# 供改写的公众号母稿\n${sourceArticle}`,
+      exampleContext && `# 作者历史文章（仅参考表达）\n${exampleContext}`,
+      verified.length && `# 网页搜索层：实际读到的公开网页\n${renderEvidence(verified)}`,
+      terminalNotes.length && `# 终端整理结果（只解释已读资料，新增事实仍须引用原始网页）\n${terminalNotes.join("\n\n")}`,
+      `# 汇总层\n## 本次时效核查\n${researchBoundary} 元宝综合回答、搜索摘要和原文未读的素材仅用来找线索，不作已证实的事实。\n\n## 写作提纲（需对照来源复核）\n${prepared}`,
     ].filter(Boolean).join("\n\n")
   return {
-    // 分区预算后再保留首尾兜底，防止未来新增段落让上下文无上限增长；尾部保留的是成稿提纲。
-    prompt: bounded(finalPrompt, MAX_FINAL_WRITING_PROMPT_CHARS),
+    prompt: finalPrompt,
     referenceArticleIds: examples.map(item => item.id),
     sources: verified.map(({ title, url, publishedAt, read, scope }): CandidateResearchSource => ({
       title, url, publishedAt, read, ...(scope ? { scope } : {}),

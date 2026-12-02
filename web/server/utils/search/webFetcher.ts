@@ -106,6 +106,7 @@ export function usablePageText(content: string): boolean {
 export interface FetchOptions {
   /** 最大字符数（默认 8000） */
   maxChars?: number
+  fullText?: boolean
   signal?: AbortSignal
   sameOrigin?: boolean
   textOnly?: boolean
@@ -119,7 +120,7 @@ export interface FetchOptions {
  * @returns 正文 Markdown 字符串，失败时返回空字符串
  */
 export async function webFetch(url: string, options: FetchOptions = {}): Promise<string> {
-  const { maxChars = 8000 } = options
+  const maxChars = options.fullText ? undefined : options.maxChars ?? 8000
 
   // 1. 安全检查
   const securityErr = checkUrlSecurity(url)
@@ -162,7 +163,7 @@ export async function webFetch(url: string, options: FetchOptions = {}): Promise
 
     // 流式读取，最多 5MB
     const contentType = resp.headers.get("content-type") || ""
-    const body = await readBounded(resp)
+    const body = await readBoundedPageBody(resp, options.fullText)
     const isHtml = contentType.includes("text/html") || contentType.includes("application/xhtml")
       || (!contentType && /<!doctype\s+html|<html\b|<body\b/i.test(body.slice(0, 1000)))
     const wechatArticle = new URL(resp.url || url).hostname === "mp.weixin.qq.com"
@@ -197,7 +198,7 @@ export async function webFetch(url: string, options: FetchOptions = {}): Promise
     // 4. HTML 正文提取
     const universityContent = load(html)("#vsb_content, .v_news_content").first().html()
     const readable = !wechatArticle && !xiaohongshuArticle && !universityContent
-      ? extractReadablePage(html, resp.url || url) : undefined
+      ? extractReadablePage(html, resp.url || url, options.fullText) : undefined
     const markdown = wechatArticle ? wechatContent
       : xiaohongshuArticle ? extractXiaohongshuArticle(html, resp.url || url)
       : universityContent ? toMarkdown(universityContent, resp.url || url)
@@ -226,14 +227,10 @@ export async function webFetch(url: string, options: FetchOptions = {}): Promise
 }
 
 /** 流式读取，最多 MAX_BODY_BYTES 字节 */
-async function readBounded(resp: globalThis.Response): Promise<string> {
+export async function readBoundedPageBody(resp: globalThis.Response, requireFull = false): Promise<string> {
   const reader = resp.body?.getReader()
-  if (!reader) {
-    const text = await resp.text()
-    return text.slice(0, MAX_BODY_BYTES)
-  }
+  if (!reader) return ""
 
-  const decoder = new TextDecoder()
   let total = 0
   const chunks: Uint8Array[] = []
 
@@ -242,40 +239,19 @@ async function readBounded(resp: globalThis.Response): Promise<string> {
       const { done, value } = await reader.read()
       if (done) break
       if (value) {
-        chunks.push(value)
         total += value.length
-        if (total >= MAX_BODY_BYTES) break
+        // 全文模式不能把传输上限内的前半篇登记为已读原文。
+        if (requireFull && total > MAX_BODY_BYTES) throw new Error("网页超过 5 MiB 下载上限")
+        chunks.push(value)
+        if (!requireFull && total >= MAX_BODY_BYTES) break
       }
     }
   } finally {
+    await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 
-  // 合并 chunks
-  const merged = new Uint8Array(Math.min(total, MAX_BODY_BYTES))
-  let offset = 0
-  for (const chunk of chunks) {
-    const toCopy = Math.min(chunk.length, MAX_BODY_BYTES - offset)
-    merged.set(chunk.subarray(0, toCopy), offset)
-    offset += toCopy
-    if (offset >= MAX_BODY_BYTES) break
-  }
-
-  const result = decoder.decode(merged, { stream: false })
-
-  // 尝试从 Content-Type 按字符集解码
-  try {
-    const respCharset = resp.headers.get("content-type")?.match(/charset=([^\s;]+)/i)?.[1]
-    if (respCharset && respCharset.toLowerCase() !== "utf-8") {
-      // 简单字符集检测，优先用 UTF-8
-      // 如果 UTF-8 解码结果中有乱码特征（大量 ?），尝试其他编码
-      // 此处保持简单：如果 UTF-8 解码成功就不额外处理
-    }
-  } catch {
-    // ignore
-  }
-
-  return result.slice(0, MAX_BODY_BYTES)
+  return new TextDecoder().decode(Buffer.concat(chunks, Math.min(total, MAX_BODY_BYTES)))
 }
 
 /** 检测是否为反爬/验证页面 */

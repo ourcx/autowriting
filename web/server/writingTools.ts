@@ -293,7 +293,7 @@ export class WritingToolSession {
       data.text = extractXiaohongshuArticle(html, url)
       quality = assessPageText(data.text)
     } else {
-      const readable = extractReadablePage(html, url)
+      const readable = extractReadablePage(html, url, true)
       data.text = readable.text
       selector = readable.selector
       quality = readable.quality
@@ -435,7 +435,7 @@ export class WritingToolSession {
         if (this.signal.aborted && args[0] !== "rm") reject(this.signal.reason)
         else if (tooLarge) reject(new WritingToolError("终端输出过多，请缩小命令处理范围"))
         else if (code !== 0) reject(new WritingToolError(`终端命令执行失败（退出码 ${code ?? "未知"}）${args[0] === "exec" && output.trim() ? `：\n${output.slice(0, 4000)}` : ""}`))
-        else resolve(output.slice(0, 16_000))
+        else resolve(output)
       })
       process.stdin.on("error", () => {})
       process.stdin.end(input)

@@ -69,7 +69,7 @@ function pageTitle(html: string): string {
 }
 
 /** 从浏览器执行后的 DOM 或原始 HTML 中选择正文密度最高的语义容器。 */
-export function extractReadablePage(html: string, articleUrl: string): ReadablePageContent {
+export function extractReadablePage(html: string, articleUrl: string, fullText = false): ReadablePageContent {
   const $ = load(html)
   const seen = new Set<unknown>()
   const candidates: Array<{ selector: string; text: string; score: number; quality: PageTextQuality }> = []
@@ -94,6 +94,6 @@ export function extractReadablePage(html: string, articleUrl: string): ReadableP
   }
   candidates.sort((left, right) => right.score - left.score || right.quality.textLength - left.quality.textLength)
   const best = candidates[0]
-  if (best) return { title: pageTitle(html), text: best.text.slice(0, 24_000), selector: best.selector, quality: best.quality }
+  if (best) return { title: pageTitle(html), text: fullText ? best.text : best.text.slice(0, 24_000), selector: best.selector, quality: best.quality }
   return { title: pageTitle(html), text: "", selector: "", quality: assessPageText("") }
 }

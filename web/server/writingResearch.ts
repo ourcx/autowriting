@@ -38,14 +38,14 @@ export function createWritingWebResearch(config: AIConfig): WritingWebResearch {
   const defaultSearch = !provider || (provider === "serper" && !searchApiKey)
   const deepseek = deepseekReady && (provider === "deepseek" || defaultSearch) ? createDeepSeekClient(deepseekConfig) : undefined
   const read: WritingWebResearch["read"] = async (url, signal) => (await readArticlePage(url, {
-    signal, maxChars: 24_000, jinaApiKey: String(config.jinaApiKey || SERVER_AI_CONFIG.jinaApiKey || ""),
+    signal, fullText: true, jinaApiKey: String(config.jinaApiKey || SERVER_AI_CONFIG.jinaApiKey || ""),
     fetchWithDeepSeek: deepseek ? async (page, deadline) => (await deepseek.fetchUrl(page, deadline)).content : undefined,
   })).content
   const research: WritingWebResearch = {
     read,
     ...(YUANBAO_SEARCH_ENABLED && {
       async findWechatOriginals(query, signal) {
-        const { articles } = await searchYuanbao(query, signal)
+        const { articles } = await searchYuanbao(query, signal, { fullText: true })
         // 元宝只提供入口。只有读取器从公众号原址抓回的正文可以用于写作。
         return articles.flatMap(({ url, title, content, publishedOn }) =>
           content ? [{ url, title, content, publishedOn }] : [])

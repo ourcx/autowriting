@@ -14,6 +14,7 @@ export async function smokeCandidates(base, token) {
   const prompts = []
   const model = createServer((request, response) => {
     let body = ''
+    request.setEncoding('utf8')
     request.on('data', chunk => { body += chunk })
     request.on('end', () => {
       prompts.push(JSON.parse(body))
@@ -40,6 +41,23 @@ export async function smokeCandidates(base, token) {
     assert.equal(unauthorized.status, 401)
     const invalid = await fetch(`${root}/candidates`, { method: 'POST', headers, body: JSON.stringify({ ...input, count: 4 }) })
     assert.equal(invalid.status, 400)
+    const materialParagraphs = ['甲', '乙', '丙', '丁', '戊'].map(label => `第${label}份素材。`.repeat(900))
+    const longInput = {
+      ...input, platform: 'toutiao', count: 1,
+      task: '长任务要求。'.repeat(6500), sourceArticle: '母稿中的已确认事实。'.repeat(11000),
+      selectedRagContext: '选中的参考段落。'.repeat(7000), materials: materialParagraphs.join('\n\n'),
+    }
+    const [longCandidate] = await json(`${root}-long/candidates`, 'POST', longInput)
+    assert.equal(longCandidate.status, 'queued')
+    const longResponse = await fetch(`${root}-long/candidates/${longCandidate.id}/stream`, {
+      method: 'POST', headers, body: JSON.stringify({ aiConfig }),
+    })
+    assert.match(await longResponse.text(), /event: done/)
+    const longPrompt = prompts.at(-1).messages.map(message => message.content).join('\n')
+    for (const key of ['task', 'sourceArticle', 'selectedRagContext']) {
+      assert.ok(longPrompt.includes(longInput[key]), `旧版候选稿应完整传入 ${key}`)
+    }
+    assert.ok(materialParagraphs.every(paragraph => longPrompt.includes(paragraph)), '分类后的长素材应保留每一段')
     await json(root, 'POST', { article: '# 原稿\n\n原稿不能被候选覆盖。', task: input.task, materials: input.materials })
     const rows = await json(`${root}/candidates`, 'POST', input)
     assert.equal(rows.length, 3)
