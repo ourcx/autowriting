@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import sharp from "sharp"
 
 const directory = mkdtempSync(join(tmpdir(), "article-writing-agent-"))
 process.env.DATA_DIR = join(directory, "data")
@@ -13,7 +14,8 @@ const { readWechatArticleWithBrowser } = await import("../server/utils/search/we
 const { assessPageText, extractReadablePage } = await import("../server/utils/search/pageContent.ts")
 const { extractPublicSourceUrls } = await import("../server/utils/search/sourceUrls.ts")
 const { preservesDraftAnchors } = await import("../server/writingAgentPolicy.ts")
-const { articleImageSources } = await import("../server/articleImages.ts")
+const { articleImageSources, prepareArticleImages } = await import("../server/articleImages.ts")
+const { WritingToolSession } = await import("../server/writingTools.ts")
 const { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError } = await import("../server/articleWritingAgent.ts")
 const { checkArticleFacts, reviseArticleDraft } = await import("../server/writingRevision.ts")
 const { findWritingExamples } = await import("../server/rag.ts")
@@ -444,6 +446,49 @@ try {
     ] },
   ])
   assert.deepEqual(imageSources.map(source => source.url), [recoveredWechat, extraImagePage])
+  const newsSite = "https://1.1.1.1"
+  const subjectPage = `${newsSite}/article?id=1`
+  const otherPage = `${newsSite}/article?id=2`
+  const finalPage = `${newsSite}/canonical?story=1`
+  const imageSession = new WritingToolSession(false, false, signal)
+  const requests: string[] = []
+  let modelCatalog = ""
+  try {
+    // 研究会话内已有同路径背景图和主体页面锚点上的图，稍后主体链接又跳转到正式地址。
+    imageSession.addImages([
+      { url: `${newsSite}/other.jpg`, sourceUrl: otherPage, pageTitle: "另一篇报道", alt: "背景照片" },
+      { url: `${newsSite}/subject.jpg`, sourceUrl: subjectPage + "#photos", pageTitle: "主体报道", alt: "主体现场" },
+    ])
+    const photo = await sharp({ create: { width: 300, height: 180, channels: 3, background: "white" } }).jpeg().toBuffer()
+    globalThis.fetch = async input => {
+      const url = String(input)
+      requests.push(url)
+      if (url === subjectPage) return new Response(null, { status: 302, headers: { location: finalPage } })
+      if (url === finalPage) {
+        const response = new Response('<img src="/redirect.jpg" alt="跳转后的主体照片">', { headers: { "Content-Type": "text/html" } })
+        Object.defineProperty(response, "url", { value: finalPage })
+        return response
+      }
+      return new Response(new Uint8Array(photo), { headers: { "Content-Type": "image/jpeg" } })
+    }
+    await prepareArticleImages({
+      articleId: "fixture", task: "为主体报道选图", writingContext: "", mode: "web", count: 2,
+      sources: [{ title: "主体报道", url: subjectPage, read: true }, { title: "背景报道", url: otherPage, read: true, scope: "background" }],
+      tools: imageSession, config: {}, signal, startStep: () => () => {}, progress: () => {}, onImage: () => {},
+      complete: async messages => {
+        const content = messages.at(-1)?.content
+        if (Array.isArray(content) && content[0]?.type === "text") modelCatalog = content[0].text
+        return '{"images":[]}'
+      },
+    })
+    assert.deepEqual(requests, [subjectPage, finalPage, `${newsSite}/subject.jpg`, `${newsSite}/redirect.jpg`])
+    assert.match(modelCatalog, /主体现场/)
+    assert.match(modelCatalog, /跳转后的主体照片/)
+    assert.doesNotMatch(modelCatalog, /另一篇报道|背景照片/)
+  } finally {
+    globalThis.fetch = realFetch
+    await imageSession.dispose()
+  }
   assert.match(recoveredBrief.prompt, /已读网页正文\nBLG 以 3 比 1 赢得决赛/)
   assert.doesNotMatch(recoveredBrief.prompt, /未经核实的搜索摘要/)
   assert.deepEqual(wechatRecoveryTrace.filter(step => ["读取网页正文", "读取公众号原文", "补查公众号原文"].includes(step.title)), [

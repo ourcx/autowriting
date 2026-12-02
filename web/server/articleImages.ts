@@ -9,6 +9,7 @@ import type { ArticleImage, ArticleImageMode, CandidateResearchSource, Candidate
 import type { StartWritingStep, WritingAgentMessage } from "./articleWritingAgent.ts"
 import type { AIConfig } from "./types.ts"
 import { WritingToolSession, readPublicBytes, WritingToolError } from "./writingTools.ts"
+import { publicSourceUrl } from "./writingResearch.ts"
 import { fetchPublicUrl } from "./utils/networkPolicy.ts"
 import { generateOfficialImage } from "./utils/openaiImage.ts"
 import { logger } from "./logger.ts"
@@ -87,19 +88,26 @@ export async function prepareArticleImages(options: ArticleImagesOptions): Promi
   const { tools, mode, count, signal, startStep, progress } = options
   if (mode === "none") return ""
   const eligibleSources = options.sources.filter(source => source.scope !== "background")
-  const pageKey = (value: string) => {
-    try { const url = new URL(value); return `${url.hostname}${url.pathname.replace(/\/$/, "")}` }
-    catch { return "" }
-  }
-  const eligiblePages = new Set(eligibleSources.map(source => pageKey(source.url)).filter(Boolean))
-  const eligibleImages = () => tools.images.filter(image => eligiblePages.has(pageKey(image.sourceUrl)))
+  const eligiblePages = new Set(eligibleSources.map(source => publicSourceUrl(source.url)).filter(Boolean))
+  const backgroundPages = new Set(options.sources.filter(source => source.scope === "background").map(source => publicSourceUrl(source.url)))
+  const collectedIds = new Set<string>()
+  const eligibleImages = () => tools.images.filter(image => {
+    const page = publicSourceUrl(image.sourceUrl)
+    // 常见的 /article?id=... 逐篇区分。跳转只承认本次采集到的图片或浏览器实际落到的页面。
+    return page && !backgroundPages.has(page) && (eligiblePages.has(page) || collectedIds.has(image.id))
+  })
   progress("正在选择与正文相符的真实图片")
   const discovery = startStep("image", "采集原网页图片")
   for (const source of eligibleSources.slice(0, 6)) {
     signal.throwIfAborted()
-    try { await tools.collectImages(source.url, source.title) } catch { signal.throwIfAborted() }
+    try {
+      for (const image of await tools.collectImages(source.url, source.title)) collectedIds.add(image.id)
+    } catch { signal.throwIfAborted() }
     if (tools.browserEnabled && eligibleImages().filter(image => !image.screenshot).length < count) {
-      try { await tools.open(source.url) } catch { signal.throwIfAborted() }
+      try {
+        const page = await tools.open(source.url)
+        eligiblePages.add(publicSourceUrl(page.url))
+      } catch { signal.throwIfAborted() }
     }
   }
   const candidates = eligibleImages()
