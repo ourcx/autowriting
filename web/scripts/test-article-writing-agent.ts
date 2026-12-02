@@ -13,7 +13,7 @@ const { readWechatArticleWithBrowser } = await import("../server/utils/search/we
 const { assessPageText, extractReadablePage } = await import("../server/utils/search/pageContent.ts")
 const { extractPublicSourceUrls } = await import("../server/utils/search/sourceUrls.ts")
 const { preservesDraftAnchors } = await import("../server/writingAgentPolicy.ts")
-const { prepareArticleWriting, WritingAgentModelError, MAX_FINAL_WRITING_PROMPT_CHARS } = await import("../server/articleWritingAgent.ts")
+const { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError, MAX_FINAL_WRITING_PROMPT_CHARS } = await import("../server/articleWritingAgent.ts")
 const { checkArticleFacts, reviseArticleDraft } = await import("../server/writingRevision.ts")
 const { findWritingExamples } = await import("../server/rag.ts")
 const { db, setSetting } = await import("../server/db.ts")
@@ -160,6 +160,40 @@ try {
   assert.deepEqual(scoped.sources.map(source => source.scope), [undefined, "background"])
   assert.match(scoped.prompt, /已读背景资料，只能解释通用概念/)
   assert.match(scoped.prompt, /1 篇背景资料，不能用来证明任务主体/)
+  const notices = [
+    { title: "深圳大学简章", fact: "深圳大学开放线上申请。" },
+    { title: "广州大学招生通知", fact: "广州大学接受跨院报考。" },
+    { title: "广州大学补充公告", fact: "广州大学面试安排在周五。" },
+  ]
+  const middleFacts = [
+    "招生安排已另行通知。", "调剂名单只在院内公布。", "校际联办只面向二年级学生。",
+  ]
+  const noticeActions = ["search", "W1", "W2", "W3", "find"]
+  const noticesBrief = await prepareArticleWriting({
+    ...base, task: "广州大学招生安排与「校际联办」", materials: "",
+    complete: async (_messages, phase) => {
+      if (phase === "outline") return "按两份本校公告整理招生安排。"
+      const id = noticeActions.shift()
+      if (id === "search") return '{"action":"search_web","query":"广州大学招生安排"}'
+      if (id === "find") return '{"action":"find_in_page","id":"W2","term":"调剂名单"}'
+      return id ? JSON.stringify({ action: "read_source", id }) : '{"action":"finish","plan":{}}'
+    },
+    web: {
+      search: async () => notices.map(({ title }, i) => ({ title, url: `https://example.com/${i}`, snippet: "", source: "" })),
+      read: async url => {
+        const i = Number(new URL(url).pathname.slice(1))
+        return notices[i].fact + "以下是报考流程的详细说明。".repeat(380)
+          + middleFacts[i] + "另附往年流程备查。".repeat(550) + "以上为公告全文。"
+      },
+    },
+  })
+  assert.equal(noticesBrief.sources.length, notices.length)
+  for (const { fact } of notices) assert.ok(noticesBrief.prompt.includes(fact), `成稿模型应看到原文：${fact}`)
+  assert.ok(noticesBrief.prompt.indexOf(notices[2].fact) < noticesBrief.prompt.indexOf(notices[0].fact))
+  assert.ok(noticesBrief.prompt.includes(middleFacts[2]), "模型没主动定位时，选题点名的词组仍应带出原文中段")
+  assert.ok(noticesBrief.prompt.includes(middleFacts[1]), "保留模型主动定位的原句")
+  assert.ok(!noticesBrief.prompt.includes(middleFacts[0]), "不要用泛化的词匹配无关中段")
+  assert.equal(noticesBrief.prompt.split("以上为公告全文。").length - 1, notices.length, "每份长公告都应保留原文结尾")
   const realFetch = globalThis.fetch
   const publicUrl = "https://1.1.1.1/fixture"
   try {
@@ -244,6 +278,72 @@ try {
   })
   assert.deepEqual(fallbackCalls, ["公开项目 最新 官方进展", "https://example.com/official"])
   assert.equal(fallback.sources.length, 1)
+  const weakCalls: string[] = []
+  const weakPhases: string[] = []
+  const weak = await prepareArticleWriting({
+    ...base, task: "- **文章主题**：广州大学招生公告\n核对 https://example.com/reference", materials: "个人笔记里的未公开数据",
+    complete: async (messages, phase) => {
+      weakPhases.push(phase)
+      if (weakPhases.length === 1) {
+        assert.match(messages[0].content, /search_web/)
+        assert.doesNotMatch(messages[0].content, /terminal_exec|compare_sources|browser_open/)
+      }
+      if (phase === "query") {
+        assert.doesNotMatch(messages.map(message => message.content).join(" "), /个人笔记里的未公开数据/)
+        return '{"action":"finish","plan":{}}'
+      }
+      return phase === "decision" ? "动作格式错误" : "以校方公告的招生范围为准。"
+    },
+    web: {
+      search: async query => {
+        weakCalls.push(query)
+        return [{ title: "广州大学招生公告", url: "https://example.com/official", snippet: "未经核实的搜索摘要", source: "学校" }]
+      },
+      read: async url => {
+        weakCalls.push(url)
+        return url.endsWith("/reference") ? "中山大学公布了本校的招生范围。" : "广州大学本年度招生面向全国。"
+      },
+    },
+  })
+  assert.deepEqual(weakPhases, ["decision", "query", "decision", "outline"])
+  assert.deepEqual(weakCalls, ["广州大学招生公告", "https://example.com/reference", "https://example.com/official"])
+  assert.deepEqual(weak.sources.map(source => source.scope), ["background", undefined])
+  assert.match(weak.prompt, /广州大学本年度招生面向全国/)
+  assert.doesNotMatch(weak.prompt, /未经核实的搜索摘要/)
+
+  for (const [task, rawQuery, expectedQuery] of [
+    ["写一篇关于广州大学招生政策的文章", "{}", "广州大学招生政策"],
+    ["搜索 2026-12-02 广州大学公开公告", "{}", "2026-12-02 广州大学公开公告"],
+    ["写一篇关于锂电池的文章", "锂电池内部结构 公告编号20261202123456", "锂电池内部结构 公告编号20261202123456"],
+    ["文章主题：广州大学招生政策", "", ""],
+    ["文章主题：广州大学招生政策", "没有可公开检索的主题", ""],
+    ["文章主题：未公开实习名单", "{}", ""],
+    ["文章主题：报名联系13800138000", "{}", ""],
+    ["文章主题：会议报名 415-555-0198", "{}", ""],
+    ["根据素材写一篇个人回忆", "{}", ""],
+    ["文章主题：广州大学招生政策\n不要联网，已有链接 https://example.com/private", "广州大学", ""],
+    ["只使用我提供的素材。https://example.com/private", "广州大学", ""],
+  ]) {
+    const searched: string[] = []
+    const result = await prepareArticleWriting({
+      ...base, task, materials: "已有用户素材", web: {
+        search: async query => { searched.push(query); return [] },
+        read: async () => { throw new Error("这个输入不应该触发网页读取") },
+      },
+      complete: async (messages, phase) => phase === "decision" ? JSON.stringify({
+        action: "finish", plan: {}, followup_query: !rawQuery && messages.length > 2 ? "公开公告" : undefined,
+      })
+        : phase === "query" ? rawQuery : "使用现有素材。",
+      startStep: kind => () => { if (kind === "read") assert.fail("不应产生网页读取轨迹") },
+    })
+    assert.deepEqual(searched, expectedQuery ? [expectedQuery] : [], task)
+    assert.equal(result.sources.length, 0)
+  }
+  assert.equal(taskRestrictsWebResearch("不要只使用我提供的素材，还要核对官网"), false)
+  assert.equal(taskRestrictsWebResearch("请搜索《不要联网》这篇文章"), false)
+  assert.equal(taskRestrictsWebResearch("文章主题：为什么不用联网也能导航"), false)
+  assert.equal(taskRestrictsWebResearch("根据稿件改写，请不要联网"), true)
+  assert.equal(taskRestrictsWebResearch("- **资料要求**：禁止搜索网页"), true)
   const followupActions = [
     '{"action":"search_web","query":"产品 官方版本"}',
     '{"action":"read_source","id":"W1"}',
@@ -328,13 +428,19 @@ try {
     { title: "补查公众号原文", status: undefined },
   ])
   const failedTrace: { kind: string; status?: string }[] = []
+  let repeatedDecisions = 0
   const failedWeb = await prepareArticleWriting({
     ...base,
-    complete: async (_messages, phase) => phase === "decision" ? '{"action":"search_web","query":"校舍建设 官方公告"}' : "只采用已有素材",
+    complete: async (_messages, phase) => {
+      if (phase !== "decision") return "只采用已有素材"
+      repeatedDecisions++
+      return '{"action":"search_web","query":"校舍建设 官方公告"}'
+    },
     startStep: kind => result => failedTrace.push({ kind, ...result }),
     web: { search: async () => { throw new Error("timeout") }, read: async () => "" },
   })
   assert.match(failedWeb.prompt, /本次没有成功完成联网搜索/)
+  assert.equal(repeatedDecisions, 3, "给一次改正重复查询的机会，连续重复后停止空转")
   assert.ok(failedTrace.some(step => step.kind === "search" && step.status === "failed"))
   await assert.rejects(() => prepareArticleWriting({ ...base, materials: "", complete: async () => '{"action":"finish","plan":{}}' }), /没有可用素材/)
   const requestEvidence: string[] = []
@@ -349,7 +455,7 @@ try {
         throw new WritingAgentModelError("模型请求失败（HTTP 429）。")
       }
       const last = messages.at(-1)!.content
-      if (!messages.some(message => message.role === "assistant")) return '{"action":"search_web","query":"公开项目公告"}'
+      if (messages.filter(message => message.role === "assistant").length < 2) return '{"action":"search_web","query":"公开项目公告"}'
       if (!last.includes("W1「无法访问的公告」读取失败") && !last.includes("W1 · 无法访问的公告 · 读取失败")) return '{"action":"read_source","id":"W1"}'
       requestEvidence.push(last)
       if (requestEvidence.length === 1) return "这不是 JSON：fixture-private-content"

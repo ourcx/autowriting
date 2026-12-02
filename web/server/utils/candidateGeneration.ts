@@ -14,7 +14,7 @@ import { logger } from "../logger.ts"
 import type { AIConfig } from "../types.ts"
 import { buildWritingContext } from "../writingContext.ts"
 import { hasArticleApiKey } from "./providerKeys.ts"
-import { prepareArticleWriting, WritingAgentModelError, type StartWritingStep, type WritingAgentMessage } from "../articleWritingAgent.ts"
+import { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError, type StartWritingStep, type WritingAgentMessage } from "../articleWritingAgent.ts"
 import { buildCandidateSearchQuery, findWritingExamples } from "../rag.ts"
 import { createWritingWebResearch } from "../writingResearch.ts"
 import { checkArticleFacts, reviseArticleDraft } from "../writingRevision.ts"
@@ -92,6 +92,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
     checkpoint()
     send("candidate", { candidate: publicCandidate(candidate) })
     const { input } = candidate
+    const restrictWeb = input.writingAgent && taskRestrictsWebResearch(input.task)
     let sourceArticle = input.sourceArticle
     if (input.platform === "toutiao" && input.sourceCandidateId) {
       const motherDraft = readCandidate(userId, articleId, input.sourceCandidateId)
@@ -225,7 +226,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
         materialSections: materialLibrary?.sections,
         materialsOriginalLength: input.materialsOriginalLength,
         platform: candidate.platform, examples, writingContext: context, web, progress, startStep, signal: controller.signal,
-        tools, imageCount: input.imageMode !== "none" && input.imageMode ? input.imageCount : undefined,
+        tools, imageCount: !restrictWeb && input.imageMode !== "none" && input.imageMode ? input.imageCount : undefined,
         complete: messages => completeStep(messages, "generate", 60_000),
       })
       controller.signal.throwIfAborted()
@@ -253,12 +254,14 @@ ${input.task}
 ${boundedCandidateText(legacyMaterials)}
 ${hasSourceArticle ? `# 公众号事实与观点母稿\n${sourceArticle}` : ""}`
     }
-    const imageMode = input.imageMode === "generate" ? "generate" : input.imageMode ? (input.imageMode === "none" ? "none" : "web") : "none"
+    // 用户重试时只补查网页图片，已经尝试过的计费生成不再重复。
+    const imageMode = input.imageMode === "generate" && !candidate.imagesPrepared ? "generate"
+      : input.imageMode && input.imageMode !== "none" ? "web" : "none"
     const targetImages = Math.max(2, input.imageCount || 3)
     const missingImages = targetImages - (candidate.images?.length || 0)
-    if (imageMode !== "none" && missingImages > 0) {
-      // 用户重试时重新采集缺少的真实图；已经尝试过的计费生成不再重复。
-      const collectionMode = candidate.imagesPrepared ? "web" : imageMode
+    if (restrictWeb && imageMode === "web" && missingImages > 0) {
+      candidate.imageMessage = "按本篇任务要求，已跳过网页配图。"
+    } else if (imageMode !== "none" && missingImages > 0) {
       const imageSources = [...(candidate.researchSources || [])]
       for (const step of [...(candidate.trace || [])].reverse()) {
         if (!["search", "read", "browser"].includes(step.kind)) continue
@@ -273,8 +276,8 @@ ${hasSourceArticle ? `# 公众号事实与观点母稿\n${sourceArticle}` : ""}`
       checkpoint()
       try {
         candidate.imageMessage = await prepareArticleImages({
-        articleId, task: input.task, writingContext, mode: collectionMode, count: missingImages,
-        sources: imageSources, tools, config, signal: controller.signal, existingImages: candidate.images,
+        articleId, task: input.task, writingContext, mode: imageMode, count: missingImages,
+        sources: restrictWeb ? [] : imageSources, tools, config, signal: controller.signal, existingImages: candidate.images,
         complete: messages => completeStep(messages, "generate", 60_000), startStep, progress,
         onImage(image) {
           candidate.images = [...(candidate.images || []), image]
