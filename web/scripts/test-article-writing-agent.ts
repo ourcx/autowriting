@@ -151,6 +151,18 @@ try {
   assert.equal(extracted.selector, "#text_content")
   assert.match(extracted.text, /广州大学团队完成大豆实收测产/)
   assert.doesNotMatch(extracted.text, /导航|相关推荐/)
+  const wikiParagraph = "这段正文记载了车站启用日期与出入口位置。".repeat(1400)
+  const wiki = extractReadablePage(`<main role="main"><h1>交通词条</h1><p>工具栏文字</p>
+    <div id="mw-content-text"><div class="mw-parser-output"><div class="toc">站内目录</div>
+    <p>${wikiParagraph}</p><table><tr><td>出口 A</td><td><a href="/index.php?title=Station">旧站名</a></td></tr></table>
+    <a href="/index.php/Line">换乘线路</a><figure><a href="/wiki/File:Station.jpg"><img src="/thumb.png" alt="站厅平面图"></a>
+    <figcaption>拍摄于开通当日</figcaption></figure><a href="https://news.example.com/notice">开通公告</a>
+    <p>词条的最后一个段落。</p></div></div></main>`, "https://wiki.example.org/index.php?title=Test", true)
+  assert.ok(wiki.text.includes(wikiParagraph))
+  for (const label of ["旧站名", "换乘线路", "出口 A", "站厅平面图", "拍摄于开通当日", "https://news.example.com/notice", "词条的最后一个段落"]) {
+    assert.ok(wiki.text.includes(label), label)
+  }
+  assert.doesNotMatch(wiki.text, /工具栏文字|站内目录|index\.php|File:Station|thumb\.png/)
   const malformed = await prepareArticleWriting({ ...base, complete: async (_messages, phase) => phase === "decision" ? "无效动作" : "根据现有素材写作" })
   assert.match(malformed.prompt, /根据现有素材写作/)
   const scopedActions = [
@@ -489,10 +501,13 @@ try {
       }
       return new Response(new Uint8Array(photo), { headers: { "Content-Type": "image/jpeg" } })
     }
-    await prepareArticleImages({
+    const imageFixture = {
       articleId: "fixture", task: "为主体报道选图", writingContext: "", mode: "web", count: 2,
       sources: [{ title: "主体报道", url: subjectPage, read: true }, { title: "背景报道", url: otherPage, read: true, scope: "background" }],
       tools: imageSession, config: {}, signal, startStep: () => () => {}, progress: () => {}, onImage: () => {},
+    } satisfies Omit<Parameters<typeof prepareArticleImages>[0], "complete">
+    await prepareArticleImages({
+      ...imageFixture,
       complete: async messages => {
         const content = messages.at(-1)?.content
         if (Array.isArray(content) && content[0]?.type === "text") modelCatalog = content[0].text
@@ -503,6 +518,25 @@ try {
     assert.match(modelCatalog, /主体现场/)
     assert.match(modelCatalog, /跳转后的主体照片/)
     assert.doesNotMatch(modelCatalog, /另一篇报道|背景照片/)
+
+    const safeReason = "DeepSeek 请求失败（HTTP 400）：输入超过模型上下文长度限制"
+    for (const [error, expected] of [
+      [new WritingAgentModelError(safeReason), safeReason],
+      [new Error("私有上游正文"), "未能取得有效的配图方案。"],
+    ] as const) {
+      const failedSteps: Array<{ title: string; output?: string }> = []
+      const message = await prepareArticleImages({
+        ...imageFixture,
+        complete: async () => { throw error },
+        startStep: (_kind, title) => result => {
+          if (result.status === "failed") failedSteps.push({ title, output: result.output })
+        },
+      })
+      assert.deepEqual(failedSteps, [{ title: "选择配图和插入位置", output: expected }])
+      assert.ok(message.includes(expected))
+      assert.match(message, /继续生成正文/)
+      assert.doesNotMatch(message, /私有上游正文|支持图片输入/)
+    }
   } finally {
     globalThis.fetch = realFetch
     await imageSession.dispose()

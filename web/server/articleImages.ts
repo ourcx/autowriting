@@ -6,7 +6,7 @@ import { z } from "zod"
 import { DATA_DIR } from "./config.ts"
 import { addImageToLibrary, addUploadedImage } from "./db.ts"
 import type { ArticleImage, ArticleImageMode, CandidateResearchSource, CandidateTraceStep } from "../shared/generationCandidate.ts"
-import type { StartWritingStep, WritingAgentMessage } from "./articleWritingAgent.ts"
+import { WritingAgentModelError, type StartWritingStep, type WritingAgentMessage } from "./articleWritingAgent.ts"
 import type { AIConfig } from "./types.ts"
 import { WritingToolSession, readPublicBytes, WritingToolError } from "./writingTools.ts"
 import { publicSourceUrl } from "./writingResearch.ts"
@@ -162,10 +162,12 @@ ${mode === "generate" ? "用户本次已明确允许 AI 配图，真实图片不
     if (mode !== "generate" && plan.images.some(image => image.source === "generated")) throw new WritingToolError("本次没有授权生成图片")
     finishPlan({ status: plan.images.length ? "done" : "failed",
       output: plan.images.length ? `计划配 ${plan.images.length} 张图，真实图片优先。` : "未选到与正文相关的可用图片，本次没有可插入的原图。" })
-  } catch {
+  } catch (error) {
     signal.throwIfAborted()
-    finishPlan({ status: "failed", output: "配图模型未完成看图选择，请确认本次模型支持图片输入。已保留文章写作任务。" })
-    return "配图模型未完成看图选择，请确认本次模型支持图片输入。本次未添加图片。"
+    // 只有模型适配层整理过的错误可展示，原始异常可能含请求或上游正文。
+    const reason = error instanceof WritingAgentModelError ? error.message : "未能取得有效的配图方案。"
+    finishPlan({ status: "failed", output: reason })
+    return `${reason} 本次未添加图片，继续生成正文。`
   }
 
   let saved = 0

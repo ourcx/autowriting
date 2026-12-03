@@ -152,6 +152,7 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
   const modelBodies = []
   let stopReason = 'length'
   let continuation = false
+  let rejectDraft = false
   let hasFactConflict = false
   const draft = '# 校舍建设进展\n\n目前能确定的只有一件事：5 月 10 日已公示设计招标。至于“谁更快”，开工时间仍未知。'
   const rewritten = '# 校舍建设进展\n\n学校于 5 月 10 日公示设计招标，开工日期尚未公布。'
@@ -162,6 +163,11 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     const input = JSON.parse(raw)
     modelBodies.push(input)
     if (input.stream) {
+      if (rejectDraft) {
+        response.writeHead(400)
+        response.end()
+        return
+      }
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       const content = continuation ? '开工时间仍未知。' : stopReason === 'stop' ? draft : draft.replace('开工时间仍未知。', '')
       response.end(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: stopReason }] })}\n\n`)
@@ -287,6 +293,44 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     assert.equal(restored.status, 'complete')
     assert.equal(restored.content, rewritten)
     assert.ok((await json(root, { article: restored.content, selectedCandidateId: restored.id })).workflow)
+
+    const outline = legacy.trace.find(step => step.kind === 'outline')
+    const failedOutline = { ...outline, status: 'failed' }
+    const reuseSteps = Array.from({ length: 39 }, (_, i) => ({
+      ...outline, kind: 'context', title: '复用本篇调研和提纲', attempt: 2, id: `2-${i + 1}`,
+    }))
+    const savedImage = { id: 'saved', url: '/api/images/uploads/saved.jpg', source: 'web', alt: '已保存的照片', placement: '开头' }
+    const oldBrief = '旧版缓存的备用提纲'
+    const retryFixture = {
+      ...legacy, input: { ...legacy.input, task: '校舍建设。请不要联网。', imageMode: 'none' },
+      message: '模型请求失败', status: 'interrupted', draftComplete: false, content: '',
+      writingBrief: oldBrief, trace: [failedOutline, ...reuseSteps], images: [savedImage],
+    }
+    rejectDraft = true
+    await writeFile(file, JSON.stringify(retryFixture))
+    const retry = await run(pending.id)
+    assert.match(retry, /event: error/)
+    const retried = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(retried.content, '')
+    assert.deepEqual(retried.images, [savedImage])
+    assert.match(retried.writingBrief, /先讲已经公示的招标/)
+    assert.ok(retried.trace.some(step => step.attempt === 3 && step.kind === 'outline' && step.status === 'done'))
+    assert.ok(retried.trace.some(step => step.attempt === 3 && step.kind === 'search' && step.status === 'skipped' && step.output.includes('只用现有资料')))
+    assert.doesNotMatch(modelBodies.at(-1).messages[1].content, /旧版缓存的备用提纲/)
+
+    // 正文依然未产出，但刚刚已成功生成提纲，此时恢复只需再次请求正文。
+    let calls = modelBodies.length
+    assert.match(await run(pending.id), /event: error/)
+    assert.equal(modelBodies.length - calls, 1)
+    assert.ok(modelBodies.at(-1).messages[1].content.includes(retried.writingBrief))
+
+    // 有部分正文的旧稿即使使用过备用提纲，也须保留原上下文续写。
+    await writeFile(file, JSON.stringify({ ...retryFixture, content: '中断前已写出的正文。' }))
+    calls = modelBodies.length
+    assert.match(await run(pending.id), /event: error/)
+    assert.equal(modelBodies.length - calls, 1)
+    assert.ok(modelBodies.at(-1).messages[1].content.includes(oldBrief))
+    assert.equal(modelBodies.at(-1).messages.at(-2).content, '中断前已写出的正文。')
   } finally {
     model.closeAllConnections()
     await new Promise(resolve => model.close(resolve))

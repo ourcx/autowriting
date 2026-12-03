@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { consumeOpenAiContentStream } from '../server/utils/openAiStream.ts'
-import { createDeepSeekClient, DeepSeekOutputLengthError } from '../server/utils/deepseek.ts'
+import { createDeepSeekClient, DeepSeekError, DeepSeekOutputLengthError } from '../server/utils/deepseek.ts'
 
 const requests: Array<{ url: string; init: RequestInit }> = []
 let responseBody: unknown = {}
@@ -52,6 +52,37 @@ const before = requests.length
 await assert.rejects(() => client.search('test'), /429/)
 assert.equal(requests.length, before + 1, 'Paid calls must never retry automatically')
 responseStatus = 200
+
+const refusal = 'DeepSeek 请求失败（HTTP 400）'
+const privateText = 'private text from the original request'
+const errorCases = [
+  { body: JSON.stringify({ error: { code: 'context_length_exceeded', message: privateText } }), reason: '输入超过模型上下文长度限制' },
+  { body: JSON.stringify({ error: { message: "This model's maximum context length is 100 tokens." } }), reason: '输入超过模型上下文长度限制' },
+  { body: JSON.stringify({ error: { message: `Content Exists Risk: ${privateText}` } }), reason: '输入内容未通过安全检查' },
+  { body: `Failed to parse the request body as JSON: lone leading surrogate in hex escape. ${privateText}`, reason: '请求 JSON 或字符编码格式有误' },
+  { body: JSON.stringify({ error: { code: 'invalid_json', message: privateText } }), reason: '请求 JSON 或字符编码格式有误' },
+  { body: JSON.stringify({ error: { code: 'invalid_request_error', message: privateText }, prompt: 'Content Exists Risk' }), reason: '' },
+  { body: '{malformed error body', reason: '' },
+]
+for (const { body: errorBody, reason } of errorCases) {
+  const failure = createDeepSeekClient({ enabled: true, apiKey: 'test-placeholder' }, async () => new Response(errorBody, { status: 400 }))
+  await assert.rejects(() => failure.complete({ messages: [] }), {
+    name: 'DeepSeekError', status: 502, message: refusal + (reason ? `：${reason}` : ''),
+  })
+}
+let canceledErrorBody = false
+let chunksRead = 0
+const oversized = createDeepSeekClient({ enabled: true, apiKey: 'test-placeholder' }, async () => new Response(new ReadableStream<Uint8Array>({
+  pull(controller) {
+    chunksRead++
+    assert.ok(chunksRead < 4, 'stop reading the oversized upstream error')
+    controller.enqueue(new Uint8Array(8192))
+  },
+  cancel() { canceledErrorBody = true },
+}, { highWaterMark: 0 }), { status: 400 }))
+await assert.rejects(() => oversized.complete({ messages: [] }), error => error instanceof DeepSeekError && error.message === refusal)
+assert.equal(canceledErrorBody, true)
+assert.equal(chunksRead, 2)
 
 const file = { name: 'example.pdf', bytes: new Uint8Array([37, 80, 68, 70]), mimeType: 'application/pdf' }
 responseBody = { id: 'file-api-example' }

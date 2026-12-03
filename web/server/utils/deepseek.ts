@@ -54,6 +54,51 @@ function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
 function string(value: unknown): string { return typeof value === 'string' ? value : '' }
+
+async function badRequestReason(response: Response): Promise<string> {
+  const reader = response.body?.getReader()
+  if (!reader) return ''
+  // 上游错误可能回显用户材料。只辨认短错误说明，向调用方返回固定文案。
+  const decoder = new TextDecoder()
+  let text = ''
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > 8192) return ''
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+  } catch {
+    return ''
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+
+  let message = text.trim()
+  let code = ''
+  if (message.startsWith('{')) {
+    try {
+      const error = object(object(JSON.parse(message)).error)
+      message = string(error.message).trim()
+      code = string(error.code)
+    } catch {
+      return ''
+    }
+  }
+  if (code === 'content_exists_risk' || /^Content Exists Risk\b/i.test(message)) return '输入内容未通过安全检查'
+  if (code === 'context_length_exceeded' || /^(?:(?:this model's )?maximum context length (?:is|exceeded)|context length exceeded|input length\b.*\bexceeds (?:the )?(?:model's )?(?:maximum )?context length)/i.test(message)) {
+    return '输入超过模型上下文长度限制'
+  }
+  if (code === 'invalid_json' || /^(?:invalid (?:JSON|Unicode|UTF-8)\b|failed to (?:parse|deserialize) (?:the )?(?:request body as JSON|JSON body)\b|lone (?:leading|trailing) surrogate\b)/i.test(message)) {
+    return '请求 JSON 或字符编码格式有误'
+  }
+  return ''
+}
+
 function requireText(value: string, maximum: number, label: string): void {
   if (typeof value !== 'string' || !value.trim() || [...value].length > maximum) {
     throw new DeepSeekError(`${label}必须为 1–${maximum} 个字符`, 400)
@@ -100,8 +145,10 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
       throw new DeepSeekError('DeepSeek 请求失败或超时；未自动重试，以避免重复计费')
     }
     if (!response.ok) {
-      await response.body?.cancel()
-      throw new DeepSeekError(`DeepSeek 请求失败（HTTP ${response.status}）`, response.status === 429 ? 429 : 502)
+      const reason = response.status === 400 ? await badRequestReason(response) : ''
+      if (response.status !== 400) await response.body?.cancel()
+      const message = `DeepSeek 请求失败（HTTP ${response.status}）${reason ? `：${reason}` : ''}`
+      throw new DeepSeekError(message, response.status === 429 ? 429 : 502)
     }
     return response
   }

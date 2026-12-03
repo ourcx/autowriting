@@ -78,6 +78,11 @@ export async function streamCandidate(userId: string, articleId: string, id: str
     response.setHeader("X-Accel-Buffering", "no")
     response.flushHeaders()
     startSseHeartbeat(response)
+    // 旧候选也可能保存了失败时的备用提纲。先于本轮 trace 裁剪作判断，撤销这个检查点后即使重做中途取消，下次仍会重新准备。
+    if (candidate.input.writingAgent && candidate.writingBrief && !initialLength && !candidate.draftComplete
+      && [...priorTrace].reverse().find(step => step.kind === "outline")?.status === "failed") {
+      delete candidate.writingBrief
+    }
     candidate.status = "generating"
     delete candidate.finishedAt
     interruptCandidateTrace(candidate)

@@ -68,12 +68,34 @@ function pageTitle(html: string): string {
     .replace(/\s+/g, " ").trim().slice(0, 180)
 }
 
+function mediaWikiText(html: string, articleUrl: string): string {
+  const $ = load(html, {}, false)
+  $(".toc, .navbox, .mw-editsection, [role='navigation']").remove()
+  // 词条正文保留站名、表格、图注和外部参考文献。缩略图文件和重复的站内跳转由配图、浏览工具单独读取。
+  $("img").each((_index, image) => { $(image).replaceWith($("<span>").text($(image).attr("alt") || "")) })
+  const origin = new URL(articleUrl).origin
+  $("a[href]").each((_index, link) => {
+    const node = $(link)
+    const href = node.attr("href") || ""
+    if (!URL.canParse(href, articleUrl)) return
+    const target = new URL(href, articleUrl)
+    const wikiLink = target.pathname.startsWith("/wiki/") || /\/index\.php\//.test(target.pathname)
+      || (target.pathname.endsWith("/index.php") && target.searchParams.has("title"))
+    if (!node.text().trim() || (target.origin === origin && (href.startsWith("#") || wikiLink || node.hasClass("mw-file-description")))) {
+      node.replaceWith(node.contents())
+    }
+  })
+  return toMarkdown($.html(), articleUrl)
+}
+
 /** 从浏览器执行后的 DOM 或原始 HTML 中选择正文密度最高的语义容器。 */
 export function extractReadablePage(html: string, articleUrl: string, fullText = false): ReadablePageContent {
   const $ = load(html)
+  const wikiSelector = "#mw-content-text .mw-parser-output, #mw-content-text.mw-parser-output"
+  const selectors = $(wikiSelector).length ? [wikiSelector] : MAIN_SELECTORS
   const seen = new Set<unknown>()
   const candidates: Array<{ selector: string; text: string; score: number; quality: PageTextQuality }> = []
-  for (const selector of MAIN_SELECTORS) {
+  for (const selector of selectors) {
     $(selector).each((_index, element) => {
       if (seen.has(element)) return
       seen.add(element)
@@ -82,7 +104,8 @@ export function extractReadablePage(html: string, articleUrl: string, fullText =
       const linkLength = node.find("a").text().replace(/\s/g, "").length
       const plainLength = node.text().replace(/\s/g, "").length
       const paragraphCount = node.find("p").filter((_row, paragraph) => $(paragraph).text().trim().length >= 24).length
-      const text = toMarkdown(node.html() || "", articleUrl)
+      const inner = node.html() || ""
+      const text = selector === wikiSelector ? mediaWikiText(inner, articleUrl) : toMarkdown(inner, articleUrl)
       const quality = assessPageText(text)
       if (!quality.usable) return
       const linkRatio = plainLength ? linkLength / plainLength : 1
