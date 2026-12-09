@@ -139,7 +139,7 @@ export function formatCreatorExperiences(userId: string): string {
   })
   return `
 # 作者已确认的写作取舍
-以下内容来自作者对模型稿的手动修改与明确确认。只复用取舍，不复制旧文章事实。已有规则没有执行时，应执行原规则，不要添加重复规则。
+以下内容来自作者对模型稿的手动修改与明确确认，写作时参考这些表达取舍，不照搬旧文章事实。
 ${rows.join("\n")}
 `
 }

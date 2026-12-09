@@ -53,6 +53,7 @@ export async function reviseArticleDraft({ draft, signal, model, startStep, prog
   progress("独立审稿正在检查初稿")
   const finishReview = startStep("review", "独立审稿", model)
   let notes: string[] = []
+  let reviewFailed = false
   try {
     const raw = await complete(WRITING_REVIEW_RULES, draft, 45_000)
     signal.throwIfAborted()
@@ -60,13 +61,19 @@ export async function reviseArticleDraft({ draft, signal, model, startStep, prog
     notes = review.issues.filter(issue => draft.includes(issue.excerpt)).map(issue => `原句：${issue.excerpt}\n修改建议：${issue.action}`)
     finishReview({
       status: notes.length ? "changes_requested" : "done",
-      output: notes.length ? notes.join("\n\n") : "未发现需要定向修改的句子，交给优化 Agent 做最后通读。",
+      output: notes.length ? notes.join("\n\n") : "初稿表达自然流畅，无需二次改写，直接保留初稿。",
     })
   } catch (error) {
     signal.throwIfAborted()
+    reviewFailed = true
     const reason = error instanceof SyntaxError ? "审稿回复不是有效 JSON。"
       : error instanceof z.ZodError ? "审稿回复缺少有效的原句或修改建议。" : describeWritingModelFailure(error)
     finishReview({ status: "failed", output: `${reason} 优化 Agent 会按文章表达规则独立通读。` })
+  }
+
+  // 审稿正常完成且未发现需要修改的问题时，直接保留初稿文气，避免无意义的全文重写。
+  if (!reviewFailed && notes.length === 0) {
+    return { content: draft, approved: true }
   }
 
   const protectedQuotes = protectedDraftQuotes(draft, quoteSources)

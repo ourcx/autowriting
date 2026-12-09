@@ -220,12 +220,13 @@ function markdownLabel(text: string): string {
 }
 
 export function articleImagesPrompt(images: ArticleImage[], writingMode: "standard" | "image_story"): string {
+  if (!images.length && writingMode === "standard") return ""
   const mode = writingMode === "image_story"
-    ? "采用多图少字的公众号写法：用图片顺序展开内容，开头简短，每张图附近只写必要说明，正文以 300–600 字为目标（不计标题、图片地址），避免长篇背景和重复解释。"
-    : "采用正常图文文章写法，图片靠近它所解释的段落，不把所有图片堆在末尾。"
+    ? "采用多图少字的公众号写法：按图片顺序展开，开头简短，每张图旁只写必要说明，正文以 300–600 字为目标。"
+    : "将下面已保存的图片自然穿插在对应段落附近，不要全部堆在文末。"
+  if (!images.length) return mode
   return `${mode}
-正文只能使用下面已保存的图片，不编造图片地址，不输出占位图或生成提示词。每张配图至多出现一次，按指定位置自然插入。不写来源、出处链接或参考资料；来源只保存在后台。没有已保存图片时只输出正文。
-配图以至少两张为底线要求，实际未取得足够图片时仍必须完成正文，不能用缺图说明代替文章。
+只能使用下面列出的图片地址，每张至多出现一次，不编造图片链接或额外写图片来源。
 ${images.map(image => `${image.placement}\n![${markdownLabel(image.alt)}](${image.url})${image.source === "generated" ? "\n*AI 生成示意图*" : ""}`).join("\n\n")}`
 }
 
