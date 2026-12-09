@@ -294,7 +294,7 @@ ${hasSourceArticle ? `# 公众号事实与观点母稿\n${sourceArticle}` : ""}`
 当前日期：${nowDay()}。
 ${candidate.label}，独立组织开头和结构。直接输出最终 Markdown，只有一个 H1，正文有完整结尾。
 ${hasSourceArticle ? "按今日头条的阅读节奏改写母稿，确保事实准确、开头抓人、节奏紧凑。" : "基于素材和已读网页把事情讲透、把观点立住，不凭空编造事实。"}
-${input.writingAgent ? "直接写给本篇读者，不要汇报调研过程，也不要在正文里写免责声明或“公开资料暂未披露”之类的防御废话；没查到的细节自然略过即可。出处链接留在后台，正文不附参考资料。" : ""}${imageContext ? `\n\n# 本次配图与文章形式\n${imageContext}` : ""}`
+${input.writingAgent ? "直接写给本篇读者，写成有画面、有共鸣、有锐度的深度评论，不要写成资料清单或申论对策书；严格遵守本篇任务的每一条显式禁令；不汇报调研过程，不写免责废话，出处链接留在后台，正文不附参考资料。" : ""}${imageContext ? `\n\n# 本次配图与文章形式\n${imageContext}` : ""}`
 
     const messages = [
       { role: "system", content: instruction + sourcePolicy + "\n本次任务优先：不要 emoji 或表情包。" },
