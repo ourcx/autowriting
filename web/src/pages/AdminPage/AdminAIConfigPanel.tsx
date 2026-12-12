@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react"
 import axios from "axios"
-import { CheckCircle2, Database, Image, KeyRound, Loader2, PenTool, Save, Search, ShieldCheck, Sliders, Trash2, XCircle } from "lucide-react"
+import { CheckCircle2, Database, Download, Image, KeyRound, Loader2, PenTool, Save, Search, ShieldCheck, Sliders, Trash2, XCircle } from "lucide-react"
 import Button from "../../components/Button/Button"
 import { Checkbox, Input, Select } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
 import { fetchServerStatus } from "../../store/useConfigStore"
+import {
+  buildLegacyBrowserImportPayload,
+  inspectLegacyBrowserAiConfig,
+  type LegacyBrowserAiSnapshot,
+} from "../../utils/migrateLegacyBrowserAiConfig"
 import {
   IMAGE_PROVIDER_CATALOG,
   type PlatformAIConfigUpdateInput,
@@ -40,6 +45,8 @@ export default function AdminAIConfigPanel() {
   const [clearList, setClearList] = useState<PlatformSecretKey[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [importingLegacy, setImportingLegacy] = useState(false)
+  const [legacyBrowser, setLegacyBrowser] = useState<LegacyBrowserAiSnapshot>(() => inspectLegacyBrowserAiConfig())
   const [testing, setTesting] = useState<string | null>(null)
   const [testFeedback, setTestFeedback] = useState<Record<string, { ok: boolean; msg: string }>>({})
 
@@ -50,10 +57,38 @@ export default function AdminAIConfigPanel() {
       setView(res.data.config)
       setSecretInputs({})
       setClearList([])
+      setLegacyBrowser(inspectLegacyBrowserAiConfig())
     } catch {
       toast.error("加载平台 AI 配置失败")
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleImportLegacyBrowser(onlyMissingSecrets: boolean) {
+    if (!view || !legacyBrowser.hasSecrets) return
+    setImportingLegacy(true)
+    try {
+      const { payload, importedSecrets } = buildLegacyBrowserImportPayload(
+        legacyBrowser.raw,
+        view,
+        { onlyMissingSecrets },
+      )
+      if (!importedSecrets.length) {
+        toast.info("本机浏览器中的密钥在服务端均已配置，无需重复补全；如需覆盖可点「覆盖导入」")
+        return
+      }
+      const res = await axios.put<{ config: PlatformAIConfigView }>("/api/admin/ai-config", payload)
+      setView(res.data.config)
+      setSecretInputs({})
+      setClearList([])
+      void fetchServerStatus()
+      toast.success(`已从本机浏览器导入 ${importedSecrets.length} 项历史 AI 密钥与模型配置，并加密托管至服务端`)
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "导入失败"
+      toast.error(msg)
+    } finally {
+      setImportingLegacy(false)
     }
   }
 
@@ -176,6 +211,37 @@ export default function AdminAIConfigPanel() {
           所有 AI 凭据统一由管理员在服务端 AES-256-GCM 加密托管，永不明文下发前端；普通用户注册即用，无需配置 API Key。
         </span>
       </div>
+
+      {legacyBrowser.hasSecrets && (
+        <div className="aic-legacy-card">
+          <div className="aic-legacy-copy">
+            <strong>检测到本机浏览器存有 {legacyBrowser.secretKeys.length} 项历史 AI 密钥</strong>
+            <span>
+              包含：{legacyBrowser.secretLabels.slice(0, 6).join("、")}
+              {legacyBrowser.secretLabels.length > 6 ? ` 等 ${legacyBrowser.secretLabels.length} 项` : ""}。可直接复用并同步到服务端，无需手动重填。
+            </span>
+          </div>
+          <div className="aic-legacy-actions">
+            <Button
+              variant="brand"
+              type="button"
+              onClick={() => void handleImportLegacyBrowser(true)}
+              disabled={importingLegacy || saving}
+            >
+              {importingLegacy ? <Loader2 size={14} className="aic-spin" /> : <Download size={14} />}
+              一键补全未配置项
+            </Button>
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => void handleImportLegacyBrowser(false)}
+              disabled={importingLegacy || saving}
+            >
+              全量覆盖导入
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="aic-tabs" role="tablist" aria-label="AI 平台配置分区">
         {[

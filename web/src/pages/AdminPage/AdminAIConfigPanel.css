@@ -1,3 +1,5 @@
+/* ===== AdminAIConfigPanel — Dashy Warm-Stone + Editorial Emerald ===== */
+
 .aic-root {
   display: flex;
   flex-direction: column;
@@ -15,11 +17,52 @@
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
-  border-radius: 10px;
-  background: var(--brand-50, #edf6f1);
-  color: var(--brand-800, #1f4d3b);
+  border-radius: var(--rounded-md);
+  border: 1px solid var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-800);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.aic-legacy-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--rounded-md);
+  border: 1px solid var(--amber-200);
+  background: var(--amber-50);
+  box-shadow: var(--shadow-xs);
+}
+
+.aic-legacy-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.aic-legacy-copy strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--amber-800);
+}
+
+.aic-legacy-copy span {
+  font-size: 12.5px;
+  color: var(--color-body);
+  line-height: 1.45;
+}
+
+.aic-legacy-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .aic-tabs {
@@ -33,26 +76,36 @@
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border, #e5e0d5);
-  background: var(--color-surface, #fff);
-  color: var(--color-muted, #555);
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  color: var(--color-muted);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.aic-tab:hover {
+  color: var(--color-ink);
+  border-color: var(--neutral-300);
+  background: var(--neutral-50);
 }
 
 .aic-tab.is-active {
-  background: var(--color-ink, #141414);
-  color: #fff;
-  border-color: var(--color-ink, #141414);
+  background: var(--color-ink);
+  color: var(--color-on-primary);
+  border-color: var(--color-ink);
+  box-shadow: var(--shadow-btn-primary);
 }
 
 .aic-panel {
-  border: 1px solid var(--color-border, #e5e0d5);
-  border-radius: 12px;
-  background: var(--color-surface, #fff);
-  padding: 20px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  padding: 22px;
 }
 
 .aic-section {
@@ -72,21 +125,23 @@
 .aic-section-head h3 {
   margin: 0;
   font-size: 16px;
+  font-weight: 650;
+  color: var(--color-ink);
 }
 
 .aic-section-head p {
   margin: 4px 0 0;
   font-size: 13px;
-  color: var(--color-muted, #666);
+  color: var(--color-muted);
 }
 
 .aic-subhead {
   margin: 8px 0 0;
   font-size: 13px;
   font-weight: 600;
-  color: var(--color-ink, #141414);
-  padding-top: 12px;
-  border-top: 1px dashed var(--color-border, #e5e0d5);
+  color: var(--color-ink);
+  padding-top: 14px;
+  border-top: 1px dashed var(--color-hairline);
 }
 
 .aic-grid {
@@ -96,8 +151,8 @@
 }
 
 .aic-grid--secrets {
-  padding-top: 12px;
-  border-top: 1px dashed var(--color-border, #e5e0d5);
+  padding-top: 14px;
+  border-top: 1px dashed var(--color-hairline);
 }
 
 .aic-field {
@@ -107,9 +162,9 @@
 }
 
 .aic-field label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--color-ink, #222);
+  color: var(--color-body-strong);
 }
 
 .aic-field--checkbox label {
@@ -133,13 +188,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
-  color: var(--color-muted, #777);
+  font-size: 11.5px;
+  color: var(--color-muted);
 }
 
 .aic-secret-badge.is-set {
-  color: #1f6d4c;
-  font-weight: 500;
+  color: var(--brand-700);
+  font-weight: 600;
 }
 
 .aic-secret-input-row {
@@ -150,34 +205,37 @@
 
 .aic-clear-btn {
   padding: 8px 10px;
-  border: 1px solid var(--color-border, #ddd);
-  border-radius: 8px;
-  color: var(--color-muted, #666);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-sm);
+  color: var(--color-muted);
+  background: var(--color-surface);
 }
 
 .aic-clear-btn.is-active {
-  background: #fdecec;
-  border-color: #e25555;
-  color: #b42318;
+  background: var(--rose-50);
+  border-color: var(--rose-200);
+  color: var(--rose-800);
 }
 
 .aic-test-result {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 10px 14px;
+  border-radius: var(--rounded-sm);
   font-size: 13px;
 }
 
 .aic-test-result.is-ok {
-  background: #edf7f1;
-  color: #1b5e40;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-800);
 }
 
 .aic-test-result.is-err {
-  background: #fef2f2;
-  color: #b42318;
+  background: var(--rose-50);
+  border: 1px solid var(--rose-200);
+  color: var(--rose-800);
 }
 
 .aic-footer {
@@ -186,18 +244,19 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  padding-top: 6px;
 }
 
 .aic-updated {
   font-size: 12px;
-  color: var(--color-muted, #777);
+  color: var(--color-muted);
 }
 
 .aic-spin {
-  animation: aic-rotate 1s linear infinite;
+  animation: aicSpin 0.8s linear infinite;
 }
 
-@keyframes aic-rotate {
+@keyframes aicSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }

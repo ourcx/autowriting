@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { buildLegacyBrowserImportPayload, parseLegacyBrowserAiRaw } from "../shared/legacyBrowserAiConfig.ts"
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashy-platform-config-test-"))
 process.env.DATA_DIR = tmpDir
@@ -113,6 +114,32 @@ try {
 
   assert.deepEqual(maskSecret(""), { configured: false, masked: "" })
   assert.equal(maskSecret("short").configured, true)
+
+  // 4. 浏览器旧 localStorage 配置映射：自动保留全部历史 Key，忽略 gencli，默认不覆盖已存在服务端密钥
+  const legacyRaw = {
+    articleProvider: "deepseek",
+    articleModel: "deepseek-chat",
+    deepseekApiKey: "sk-legacy-ds-123456",
+    zhipuApiKey: "zp-legacy-999999",
+    siliconflowApiKey: "sf-legacy-888888",
+    coverProvider: "gencli",
+    searchProvider: "zhipu",
+    embeddingModel: "embedding-3",
+  }
+  const snap = parseLegacyBrowserAiRaw(legacyRaw)
+  assert.equal(snap.hasSecrets, true)
+  assert.deepEqual(snap.secretKeys, ["deepseekApiKey", "zhipuApiKey", "siliconflowApiKey"])
+  const partialImport = buildLegacyBrowserImportPayload(legacyRaw, saved, { onlyMissingSecrets: true })
+  // deepseekApiKey 与 zhipuApiKey 已在 saved 中配置，onlyMissingSecrets=true 应跳过它们，仅补入 siliconflowApiKey
+  assert.equal(partialImport.payload.secrets?.deepseekApiKey, undefined)
+  assert.equal(partialImport.payload.secrets?.zhipuApiKey, undefined)
+  assert.equal(partialImport.payload.secrets?.siliconflowApiKey, "sf-legacy-888888")
+  assert.equal(partialImport.payload.image?.coverProvider, undefined)
+  assert.equal(partialImport.payload.rag?.allowLocalFallback, false)
+
+  const fullImport = buildLegacyBrowserImportPayload(legacyRaw, saved, { onlyMissingSecrets: false })
+  assert.equal(fullImport.payload.secrets?.deepseekApiKey, "sk-legacy-ds-123456")
+  assert.equal(fullImport.payload.secrets?.zhipuApiKey, "zp-legacy-999999")
 
   console.log("✅ test-platform-ai-config: 全部断言通过")
 } finally {

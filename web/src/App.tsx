@@ -4,11 +4,13 @@ import DashboardPage from './pages/DashboardPage/DashboardPage'
 import LoginPage from './pages/LoginPage/LoginPage'
 import PublicHomePage from './pages/PublicHomePage/PublicHomePage'
 import PrivateRoute from './components/PrivateRoute/PrivateRoute'
-import ToastProvider from './components/Toast/Toast'
+import ToastProvider, { toast } from './components/Toast/Toast'
 import IconTooltipProvider from './components/IconTooltipProvider/IconTooltipProvider'
 import SeoMetadata from './components/SeoMetadata/SeoMetadata'
 import { syncAIConfigFromServer } from './utils/aiConfig'
+import { autoSyncLegacyBrowserAiConfigForAdmin, resetLegacyBrowserAutoSyncGuard } from './utils/migrateLegacyBrowserAiConfig'
 import { initAuth, useAuth } from './store/useAuth'
+import { fetchServerStatus } from './store/useConfigStore'
 import { articleWorkspacePath, type ArticleWorkspace } from '../shared/articleUrl'
 
 // Keep the landing workspace light; editors and administrative tools load on entry.
@@ -45,14 +47,28 @@ function LegacyArticleRoute({ workspace }: { workspace: ArticleWorkspace }) {
 }
 
 export default function App() {
-  const { initialized, isLoggedIn } = useAuth()
+  const { initialized, isLoggedIn, isAdmin } = useAuth()
 
   useEffect(() => {
-    // 先恢复登录态，再同步 AI 配置
+    // 先恢复登录态，再同步 AI 配置与平台状态
     initAuth().then((isAuthenticated) => {
       if (isAuthenticated) syncAIConfigFromServer().catch(() => {})
+      void fetchServerStatus()
     })
   }, [])
+
+  useEffect(() => {
+    if (!initialized) return
+    if (!isAdmin) {
+      resetLegacyBrowserAutoSyncGuard()
+      return
+    }
+    void autoSyncLegacyBrowserAiConfigForAdmin().then((result) => {
+      if (result.migrated) {
+        toast.success(`已自动复用本机浏览器历史 AI 配置（含 ${result.secretCount} 项密钥）并加密同步至平台服务端`)
+      }
+    })
+  }, [initialized, isAdmin])
 
   return (
     <BrowserRouter>
