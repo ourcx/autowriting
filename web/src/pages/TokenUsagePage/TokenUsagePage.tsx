@@ -94,11 +94,32 @@ function pct(a: number, b: number) {
   return b === 0 ? 0 : Math.round((a / b) * 100)
 }
 
+/* ── Tooltip 类型定义 ── */
+interface TrendTooltipEntry {
+  dataKey?: string | number
+  value?: number
+}
+interface TrendTooltipProps {
+  active?: boolean
+  payload?: TrendTooltipEntry[]
+  label?: string | number
+}
+interface OpChartRow extends ByOperation {
+  label: string
+}
+interface OpTooltipEntry {
+  payload?: OpChartRow
+}
+interface OpTooltipProps {
+  active?: boolean
+  payload?: OpTooltipEntry[]
+}
+
 /* ── 自定义 Tooltip（趋势图）── */
-function TrendTooltip({ active, payload, label }: any) {
+function TrendTooltip({ active, payload, label }: TrendTooltipProps) {
   if (!active || !payload?.length) return null
-  const tokens = payload.find((p: any) => p.dataKey === 'total_tokens')?.value ?? 0
-  const calls  = payload.find((p: any) => p.dataKey === 'call_count')?.value ?? 0
+  const tokens = payload.find(p => p.dataKey === 'total_tokens')?.value ?? 0
+  const calls  = payload.find(p => p.dataKey === 'call_count')?.value ?? 0
   return (
     <div className="tu-tooltip">
       <div className="tu-tt-date">{label}</div>
@@ -117,9 +138,10 @@ function TrendTooltip({ active, payload, label }: any) {
 }
 
 /* ── 自定义 Tooltip（操作图）── */
-function OpTooltip({ active, payload }: any) {
+function OpTooltip({ active, payload }: OpTooltipProps) {
   if (!active || !payload?.length) return null
-  const row = payload[0].payload
+  const row = payload[0]?.payload
+  if (!row) return null
   return (
     <div className="tu-tooltip">
       <div className="tu-tt-date">{OP_LABELS[row.operation] ?? row.operation}</div>
@@ -253,15 +275,20 @@ export default function TokenUsagePage() {
       {/* ══ 空态 ══ */}
       {!loading && data && !hasUsage && (
         <div className="tu-empty">
-          <BarChart3 size={24} strokeWidth={1.5} aria-hidden="true" />
-          <h1 className="tu-empty-title">该时段暂无用量</h1>
+          <div className="tu-empty-icon">
+            <BarChart3 size={22} strokeWidth={1.75} aria-hidden="true" />
+          </div>
+          <h2 className="tu-empty-title">该时段暂无用量</h2>
           <p className="tu-empty-sub">生成文章、分析内容后，这里会显示消耗统计</p>
         </div>
       )}
 
       {!loading && !data && (
         <div className="tu-empty" role="status">
-          <h1 className="tu-empty-title">暂时无法读取用量</h1>
+          <div className="tu-empty-icon">
+            <BarChart3 size={22} strokeWidth={1.75} aria-hidden="true" />
+          </div>
+          <h2 className="tu-empty-title">暂时无法读取用量</h2>
           <p className="tu-empty-sub">请稍后刷新页面重试。</p>
         </div>
       )}
@@ -493,10 +520,10 @@ export default function TokenUsagePage() {
                     margin={{ top: 0, right: 64, left: 0, bottom: 0 }}
                     barCategoryGap="28%"
                   >
-                    <CartesianGrid horizontal={false} stroke="#e5e5e5" strokeDasharray="3 3" />
+                    <CartesianGrid horizontal={false} stroke="#eaeae5" strokeDasharray="3 3" />
                     <XAxis
                       type="number"
-                      tick={{ fontSize: 10, fill: '#9a9a9a' }}
+                      tick={{ fontSize: 11, fill: '#9d9d94' }}
                       axisLine={false}
                       tickLine={false}
                       tickFormatter={v => fmtNum(v)}
@@ -505,11 +532,11 @@ export default function TokenUsagePage() {
                       type="category"
                       dataKey="label"
                       width={72}
-                      tick={{ fontSize: 12, fill: '#3a3a3a', fontWeight: 500 }}
+                      tick={{ fontSize: 12, fill: '#363632', fontWeight: 500 }}
                       axisLine={false}
                       tickLine={false}
                     />
-                    <Tooltip content={<OpTooltip />} cursor={{ fill: '#f5f0e022' }} />
+                    <Tooltip content={<OpTooltip />} cursor={{ fill: 'rgba(6, 95, 70, 0.05)' }} />
                     <Bar dataKey="total_tokens" radius={[0, 4, 4, 0]} maxBarSize={20}>
                       {opChartData.map((entry) => (
                         <Cell
@@ -568,7 +595,7 @@ export default function TokenUsagePage() {
                           <td>
                             <span
                               className="tu-op-tag"
-                              style={{ background: `${color}30`, color: '#1a1a1a' }}
+                              style={{ background: `${color}18`, color: '#232320', borderColor: `${color}33` }}
                             >
                               {OP_LABELS[row.operation] ?? row.operation}
                             </span>

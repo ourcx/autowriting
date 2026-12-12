@@ -104,7 +104,7 @@ export default function WeChatPreview() {
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                 <rect x="3" y="5" width="18" height="14" rx="4" />
-                <path d="M8 9h8v2H8zm0 4h5v2H8z" fill="#fffaf0" />
+                <path d="M8 9h8v2H8zm0 4h5v2H8z" fill="#ffffff" />
               </svg>
               小红书长文
             </Button>
@@ -132,12 +132,12 @@ export default function WeChatPreview() {
           <div className="preview-empty">
             <AlertTriangle size={24} />
             <p>{loadError}</p>
-            <Button variant="plain" onClick={returnToEditor}>返回编辑器</Button>
+            <Button variant="primary" onClick={returnToEditor}>返回编辑器</Button>
           </div>
         ) : platformMode === 'toutiao' && !data.articleToutiao ? (
           <div className="preview-empty">
             <p>今日头条版本尚未生成</p>
-            <Button variant="plain" onClick={() => navigate(`${articleEditorUrl(articleId || '', { title: articleTitle })}?tab=toutiao`)}>返回编辑器生成</Button>
+            <Button variant="primary" onClick={() => navigate(`${articleEditorUrl(articleId || '', { title: articleTitle })}?tab=toutiao`)}>返回编辑器生成</Button>
           </div>
         ) : (
           <WeChatRenderer content={activeContent} title={title} articleId={articleId} platformMode={platformMode} />

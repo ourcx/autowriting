@@ -388,7 +388,7 @@ export default function StyleEditor() {
                 disabled={isBuiltin}
               />
             </div>
-            <div className="se-meta-field">
+            <div className="se-meta-field se-meta-field-desc">
               <label className="se-meta-label" htmlFor="style-template-description">描述</label>
               <Input
                 id="style-template-description"
@@ -479,7 +479,7 @@ export default function StyleEditor() {
                       : <><Wand2 size={14} /> 生成 CSS</>
                     }
                   </Button>
-                  {aiPreviewCss && <Button variant="plain" className="se-ai-btn-apply" onClick={() => setAiPreviewCss('')}>取消预览</Button>}
+                  {aiPreviewCss && <Button variant="plain" className="se-ai-btn-cancel" onClick={() => setAiPreviewCss('')}>取消预览</Button>}
                   {aiPreviewCss && (
                     <Button variant="plain"
                       className="se-ai-btn-apply"

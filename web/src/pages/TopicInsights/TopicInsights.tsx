@@ -40,9 +40,9 @@ import "./TopicInsights.css"
 
 const CHART_COLORS = {
   readers: "#065f46",
-  sharers: "#ff6b5a",
-  collectors: "#b8a4ed",
-  sources: "#065f46",
+  sharers: "#d97706",
+  collectors: "#4f46e5",
+  sources: "#059669",
 }
 
 const ARTICLE_PAGE_SIZE = 10
@@ -232,13 +232,17 @@ export default function TopicInsights() {
     {error && <div role="alert" className="topic-error"><span>{error}</span><Button onClick={() => void load()}>重新加载</Button></div>}
     <Collapse className="topic-import" label={<><Upload size={16} />导入离线快照</>}>
       <p>仅在本机浏览器无法连接时使用。快照不应包含 Cookie、登录链接或 Token。</p>
-      <Input type="file" accept=".json,application/json" aria-label="选择数据快照" onChange={event => {
-        const file = event.target.files?.[0]
-        if (file && file.size <= 1000000) void file.text().then(setRaw).catch(() => setError("文件读取失败"))
-        else if (file) setError("快照文件不能超过 1 MB")
-      }}/>
-      <Textarea aria-label="数据快照 JSON" value={raw} onChange={event => setRaw(event.target.value)} placeholder="粘贴浏览器采集的 JSON 数据" maxLength={1000000}/>
-      <Button variant="primary" disabled={busy || !raw.trim()} onClick={() => void importSnapshot()}>保存数据快照</Button>
+      <div className="topic-import-fields">
+        <Input type="file" accept=".json,application/json" aria-label="选择数据快照" onChange={event => {
+          const file = event.target.files?.[0]
+          if (file && file.size <= 1000000) void file.text().then(setRaw).catch(() => setError("文件读取失败"))
+          else if (file) setError("快照文件不能超过 1 MB")
+        }}/>
+        <Textarea aria-label="数据快照 JSON" value={raw} onChange={event => setRaw(event.target.value)} placeholder="粘贴浏览器采集的 JSON 数据" maxLength={1000000}/>
+        <div className="topic-import-actions">
+          <Button variant="primary" disabled={busy || !raw.trim()} onClick={() => void importSnapshot()}>保存数据快照</Button>
+        </div>
+      </div>
     </Collapse>
     {snapshot && analysis ? <>
       <div className="topic-period">
@@ -264,11 +268,11 @@ export default function TopicInsights() {
               <div className="topic-chart-frame">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={dailyChartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid vertical={false} stroke="#e5e5e5" strokeDasharray="3 3"/>
-                    <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
-                    <YAxis yAxisId="readers" axisLine={false} tickLine={false} width={44} tickFormatter={value => formatCompactNumber(Number(value))} tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
-                    <YAxis yAxisId="engagement" orientation="right" axisLine={false} tickLine={false} width={36} tickFormatter={value => formatCompactNumber(Number(value))} tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
-                    <Tooltip cursor={{ fill: "#f2f2ef" }} contentStyle={{ border: "1px solid #e2e2dc", borderRadius: 10, background: "#ffffff", boxShadow: "0 4px 12px rgba(22,22,20,0.08)", fontSize: 12 }} labelFormatter={label => `日期 ${String(label)}`}/>
+                    <CartesianGrid vertical={false} stroke="#eaeae5" strokeDasharray="3 3"/>
+                    <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" tick={{ fontSize: 11, fill: "#6f6f67" }}/>
+                    <YAxis yAxisId="readers" axisLine={false} tickLine={false} width={44} tickFormatter={value => formatCompactNumber(Number(value))} tick={{ fontSize: 11, fill: "#6f6f67" }}/>
+                    <YAxis yAxisId="engagement" orientation="right" axisLine={false} tickLine={false} width={36} tickFormatter={value => formatCompactNumber(Number(value))} tick={{ fontSize: 11, fill: "#6f6f67" }}/>
+                    <Tooltip cursor={{ fill: "rgba(6, 95, 70, 0.05)" }} contentStyle={{ border: "1px solid #e2e2dc", borderRadius: 10, background: "#ffffff", boxShadow: "0 4px 12px rgba(22,22,20,0.08)", fontSize: 12 }} labelFormatter={label => `日期 ${String(label)}`}/>
                     <Legend wrapperStyle={{ fontSize: 12 }}/>
                     <Bar yAxisId="readers" dataKey="readers" name="阅读人数" fill={CHART_COLORS.readers} radius={[4, 4, 0, 0]} maxBarSize={24}/>
                     <Line yAxisId="engagement" type="monotone" dataKey="sharers" name="分享人数" stroke={CHART_COLORS.sharers} strokeWidth={2} dot={false} activeDot={{ r: 4 }}/>
@@ -283,10 +287,10 @@ export default function TopicInsights() {
               <div className="topic-chart-frame">
                 {sourceChartData.length ? <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={sourceChartData} layout="vertical" margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
-                    <CartesianGrid horizontal={false} stroke="#e5e5e5" strokeDasharray="3 3"/>
-                    <XAxis type="number" domain={[0, 100]} axisLine={false} tickLine={false} tickFormatter={value => `${value}%`} tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
-                    <YAxis type="category" dataKey="name" width={72} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#3a3a3a" }}/>
-                    <Tooltip cursor={{ fill: "#f2f2ef" }} contentStyle={{ border: "1px solid #e2e2dc", borderRadius: 10, background: "#ffffff", boxShadow: "0 4px 12px rgba(22,22,20,0.08)", fontSize: 12 }}/>
+                    <CartesianGrid horizontal={false} stroke="#eaeae5" strokeDasharray="3 3"/>
+                    <XAxis type="number" domain={[0, 100]} axisLine={false} tickLine={false} tickFormatter={value => `${value}%`} tick={{ fontSize: 11, fill: "#6f6f67" }}/>
+                    <YAxis type="category" dataKey="name" width={72} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#363632" }}/>
+                    <Tooltip cursor={{ fill: "rgba(6, 95, 70, 0.05)" }} contentStyle={{ border: "1px solid #e2e2dc", borderRadius: 10, background: "#ffffff", boxShadow: "0 4px 12px rgba(22,22,20,0.08)", fontSize: 12 }}/>
                     <Bar dataKey="percent" name="阅读人数占比" fill={CHART_COLORS.sources} radius={[0, 4, 4, 0]} maxBarSize={20}/>
                   </BarChart>
                 </ResponsiveContainer> : <div className="topic-chart-empty">本次同步没有返回阅读来源。</div>}
@@ -377,7 +381,7 @@ export default function TopicInsights() {
             <span>第 {articlePage} / {articlePageCount} 页 · 共 {analysis.articles.length} 篇</span>
             <Button disabled={articlePage === articlePageCount} onClick={() => setArticlePage(current => Math.min(articlePageCount, current + 1))}>下一页</Button>
           </nav>}
-          {!analysis.articles.length && <p>没有匹配的标题，换一个关键词试试。</p>}
+          {!analysis.articles.length && <p className="topic-filter-empty">没有匹配的标题，换一个关键词试试。</p>}
           <p className="topic-note">{analysis.observation} 下一次对比应固定发布后的观察时长，并记录账号体量和流量来源。</p>
         </div>
         <aside className="topic-brief"><h2>选题任务</h2>
@@ -387,7 +391,11 @@ export default function TopicInsights() {
           <small>会保存本次筛选的观察依据和素材缺口，下一步继续收集素材。</small>
         </aside>
       </section>
-    </> : <div className="topic-empty"><h2>暂无文章数据</h2><p>同步微信数据或导入离线快照，即可按主题筛选文章并整理选题。</p></div>}
+    </> : <div className="topic-empty">
+      <img className="topic-empty-img" src="/assets/ui/empty-desk.webp" alt="" aria-hidden="true" />
+      <h2>暂无文章数据</h2>
+      <p>同步微信数据或导入离线快照，即可按主题筛选文章并整理选题。</p>
+    </div>}
       </div>
     </main>
   </WorkspaceLayout>

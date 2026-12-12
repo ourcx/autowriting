@@ -705,8 +705,13 @@ export default function AccountPage() {
                   onClick={() => setWritingSection(id)}
                 >
                   <span className="ap-writing-nav-icon">{icon}</span>
-                  <span><b>{label}</b><small>{description}</small></span>
-                  <em>{step}</em>
+                  <span className="ap-writing-nav-copy">
+                    <span className="ap-writing-nav-top">
+                      <b>{label}</b>
+                      <em className="ap-writing-nav-step">{step}</em>
+                    </span>
+                    <small>{description}</small>
+                  </span>
                 </Button>
               ))}
             </div>
@@ -884,7 +889,7 @@ export default function AccountPage() {
             <section className="ap-asset-section" aria-labelledby="ap-memory-title">
               <div className="ap-asset-section-head">
                 <div><span>稳定事实</span><h3 id="ap-memory-title">长期背景记忆</h3></div>
-                <p>{globalMemory.length} 字，生成时最多读取前 12000 字</p>
+                <p className="ap-asset-count">{globalMemory.length} 字，生成时最多读取前 12000 字</p>
               </div>
               <Textarea
                 className="ap-memory-editor"
@@ -912,10 +917,10 @@ export default function AccountPage() {
                 <div><BarChart3 size={17} /><strong>{assetOverview?.summary.highPerformanceCount ?? 0}/{assetOverview?.summary.lowPerformanceCount ?? 0}</strong><span>高 / 低表现</span></div>
               </div>
               <div className="ap-asset-links">
-                <Button variant="plain" onClick={() => navigate("/prompts")}><Zap size={18} /><span><strong>提示词</strong><small>{assetOverview?.summary.promptCount ?? 0} 条，管理生成与审核指令</small></span><ExternalLink size={14} /></Button>
-                <Button variant="plain" onClick={() => navigate("/rag")}><Database size={18} /><span><strong>素材与往期文章</strong><small>{assetOverview?.summary.materialArticleCount ?? 0} 篇含素材，可按主题检索</small></span><ExternalLink size={14} /></Button>
-                <Button variant="plain" onClick={() => navigate("/")}><GitBranch size={18} /><span><strong>候选池</strong><small>{assetOverview?.summary.candidateCount ?? 0} 篇候选，在对应文章中选用</small></span><ExternalLink size={14} /></Button>
-                <Button variant="plain" onClick={() => navigate("/insights")}><BarChart3 size={18} /><span><strong>高低表现文章</strong><small>{assetOverview?.summary.highPerformanceCount ?? 0} 篇高表现，{assetOverview?.summary.lowPerformanceCount ?? 0} 篇低表现</small></span><ExternalLink size={14} /></Button>
+                <Button variant="plain" onClick={() => navigate("/prompts")}><span className="ap-asset-link-icon"><Zap size={17} /></span><span className="ap-asset-link-copy"><strong>提示词</strong><small>{assetOverview?.summary.promptCount ?? 0} 条，管理生成与审核指令</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                <Button variant="plain" onClick={() => navigate("/rag")}><span className="ap-asset-link-icon"><Database size={17} /></span><span className="ap-asset-link-copy"><strong>素材与往期文章</strong><small>{assetOverview?.summary.materialArticleCount ?? 0} 篇含素材，可按主题检索</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                <Button variant="plain" onClick={() => navigate("/")}><span className="ap-asset-link-icon"><GitBranch size={17} /></span><span className="ap-asset-link-copy"><strong>候选池</strong><small>{assetOverview?.summary.candidateCount ?? 0} 篇候选，在对应文章中选用</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                <Button variant="plain" onClick={() => navigate("/insights")}><span className="ap-asset-link-icon"><BarChart3 size={17} /></span><span className="ap-asset-link-copy"><strong>高低表现文章</strong><small>{assetOverview?.summary.highPerformanceCount ?? 0} 篇高表现，{assetOverview?.summary.lowPerformanceCount ?? 0} 篇低表现</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
               </div>
             </section>
             )}
@@ -924,7 +929,7 @@ export default function AccountPage() {
             <section className="ap-asset-section" aria-labelledby="ap-decisions-title">
               <div className="ap-asset-section-head">
                 <div><span>人工确认</span><h3 id="ap-decisions-title">作者已确认的取舍</h3></div>
-                <p>{assetOverview?.summary.confirmedChoiceCount ?? 0} 条</p>
+                <p className="ap-asset-count">{assetOverview?.summary.confirmedChoiceCount ?? 0} 条</p>
               </div>
               <div className="ap-decision-list">
                 {assetOverview?.recentConfirmedChoices.length ? assetOverview.recentConfirmedChoices.map(item => (

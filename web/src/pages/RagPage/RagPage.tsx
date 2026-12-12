@@ -1,4 +1,4 @@
-import { searchRagWithModel } from "../../utils/apiHelpers"
+import { fetchJson, searchRagWithModel } from "../../utils/apiHelpers"
 import { Collapse, Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 /**
@@ -8,7 +8,7 @@ import Button from "../../components/Button/Button"
  * - 索引状态 + 一键重建（异步轮询）
  * - 相似度搜索测试
  */
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import {
   Database, RefreshCw, Search,
   FileText, Layers, BookOpen, AlertCircle, CheckCircle,
@@ -143,21 +143,9 @@ export default function RagPage() {
     zhipuKnowledgeRerank: knowledgeRerank,
   }
 
-  useEffect(() => {
-    fetchStatus()
-    return () => { if (pollRef.current) clearInterval(pollRef.current) }
-  }, [])
-
-  function authHeaders(): Record<string, string> {
-    const token = localStorage.getItem('auth_token')
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  }
-
-  async function fetchStatus() {
+  const fetchStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/rag/status', { headers: authHeaders() })
-      if (res.status === 401) { setStatus({ indexed: false }); return }
-      const data: IndexStatus = await res.json()
+      const data = await fetchJson<IndexStatus>('/api/rag/status')
       setStatus(data)
       if (!data.building && pollRef.current) {
         clearInterval(pollRef.current)
@@ -173,11 +161,16 @@ export default function RagPage() {
     } catch {
       setStatus({ indexed: false })
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    void fetchStatus()
+    return () => { if (pollRef.current) clearInterval(pollRef.current) }
+  }, [fetchStatus])
 
   function startPolling() {
     if (pollRef.current) return
-    pollRef.current = setInterval(fetchStatus, 1500)
+    pollRef.current = setInterval(() => { void fetchStatus() }, 1500)
   }
 
   function mark() { setEmbDirty(true) }
@@ -210,12 +203,11 @@ export default function RagPage() {
     setBuilding(true)
     setBuildLog(null)
     try {
-      const res  = await fetch('/api/rag/index', {
+      const data = await fetchJson<{ error?: string }>('/api/rag/index', {
         method:  'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ aiConfig: embAiConfig }),
       })
-      const data = await res.json()
       if (data.error) throw new Error(data.error)
       await fetchStatus()
       startPolling()
@@ -289,7 +281,7 @@ export default function RagPage() {
               本地模型
               {!hasKey && <span className="rp-tab-dot rp-tab-dot--ok" />}
             </Button>
-            {embDirty && <span className="rp-badge-dirty" style={{ marginLeft: 'auto' }}>未保存</span>}
+            {embDirty && <span className="rp-badge-dirty">未保存</span>}
           </div>
 
           {/* ── 远端 API ── */}
@@ -386,7 +378,7 @@ export default function RagPage() {
                   />
                 </div>
 
-                <div className="rp-field">
+                <div className="rp-field rp-field--span2">
                   <label className="rp-field-label">
                     Extra Headers
                     <span className="rp-field-hint">JSON 格式，如 Gitee AI 的 X-Failover-Enabled</span>
@@ -499,17 +491,16 @@ export default function RagPage() {
                   <div className="rp-local-model-radio">
                     <div className={`rp-radio-dot${isCustomLocal ? ' rp-radio-dot--on' : ''}`} />
                   </div>
-                  <div className="rp-local-model-info" style={{ flex: 1 }}>
+                  <div className="rp-local-model-info">
                     <div className="rp-local-model-name">自定义模型 ID</div>
                     <Input
-                      className="rp-input rp-input-mono"
-                      style={{ marginTop: 6, height: 36 }}
+                      className="rp-input rp-input-mono rp-custom-model-input"
                       placeholder="Xenova/your-model"
                       value={isCustomLocal ? localModel : ''}
                       onChange={e => { setLocalModel(e.target.value); mark() }}
                       onClick={e => e.stopPropagation()}
                     />
-                    <div className="rp-local-model-meta" style={{ marginTop: 4 }}>
+                    <div className="rp-local-model-meta">
                       需 Xenova/ 前缀，来自{' '}
                       <a href="https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction" target="_blank" rel="noreferrer" className="rp-inline-link">
                         HuggingFace Transformers.js
@@ -581,7 +572,7 @@ export default function RagPage() {
                   disabled={knowledgeMode === 'off'}
                 />
               </div>
-              <label className="rp-local-model-item" style={{ gridColumn: 'span 2' }}>
+              <label className="rp-local-model-item rp-checkbox-item rp-field--span2">
                 <Input
                   type="checkbox"
                   checked={knowledgeRerank}

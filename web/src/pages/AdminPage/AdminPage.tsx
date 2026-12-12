@@ -192,12 +192,12 @@ export default function AdminPage() {
           </div>
           <div className="admin-header-actions">
             {activeTab === 'users' ? (
-              <Button variant="plain" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({ tab: 'ai' }, { replace: true })}>
+              <Button variant="secondary" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({ tab: 'ai' }, { replace: true })}>
                 <Settings size={15} />
                 AI 平台配置
               </Button>
             ) : (
-              <Button variant="plain" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({}, { replace: true })}>
+              <Button variant="secondary" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({}, { replace: true })}>
                 <Users size={15} />
                 用户与额度
               </Button>
@@ -207,7 +207,7 @@ export default function AdminPage() {
               系统监控
             </Link>
             {activeTab === 'users' && (
-              <Button variant="plain" className="admin-create-btn" onClick={openCreate}>
+              <Button variant="brand" className="admin-create-btn" onClick={openCreate}>
                 <UserPlus size={15} />
                 新建用户
               </Button>
@@ -287,9 +287,9 @@ export default function AdminPage() {
                     <td>
                       {u.articleCount > 0
                         ? <Button variant="plain" className="btn-link" onClick={() => openArticles(u)}>{u.articleCount} 篇</Button>
-                        : <span style={{ color: 'var(--color-muted-soft)' }}>—</span>}
+                        : <span className="admin-muted-dash">—</span>}
                     </td>
-                    <td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
+                    <td className="admin-date-cell">
                       {new Date(u.created_at).toLocaleDateString('zh-CN')}
                     </td>
                     <td>
@@ -309,8 +309,9 @@ export default function AdminPage() {
                           className="btn-icon"
                           onClick={() => openReset(u)}
                           title="重置密码"
+                          aria-label={`重置 ${u.username} 的密码`}
                         >
-                          <RotateCcw size={13} />
+                          <RotateCcw size={13} aria-hidden="true" />
                         </Button>
 
                         {/* 删除 */}
@@ -319,8 +320,9 @@ export default function AdminPage() {
                           disabled={u.id === me?.id}
                           onClick={() => setModal({ type: 'delete', user: u })}
                           title={u.id === me?.id ? '不能删除自己' : '删除用户'}
+                          aria-label={`删除用户 ${u.username}`}
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={13} aria-hidden="true" />
                         </Button>
                       </div>
                     </td>
@@ -342,10 +344,10 @@ export default function AdminPage() {
           <div className="admin-modal" onClick={e => e.stopPropagation()}>
             <div className="admin-modal-header">
               <div className="admin-modal-header-left">
-                <FileText size={15} />
+                <FileText size={15} aria-hidden="true" />
                 <h2>{modal.user.username} 的文章</h2>
               </div>
-              <Button variant="plain" className="admin-modal-close" onClick={() => setModal(null)}><X size={14} /></Button>
+              <Button variant="plain" className="admin-modal-close" aria-label="关闭弹窗" onClick={() => setModal(null)}><X size={15} /></Button>
             </div>
             <div className="admin-modal-body">
               {modal.loading ? (
@@ -373,18 +375,19 @@ export default function AdminPage() {
           <div className="admin-modal admin-modal--form" onClick={e => e.stopPropagation()}>
             <div className="admin-modal-header">
               <div className="admin-modal-header-left">
-                <UserPlus size={15} />
+                <UserPlus size={15} aria-hidden="true" />
                 <h2>新建用户</h2>
               </div>
-              <Button variant="plain" className="admin-modal-close" onClick={() => setModal(null)}><X size={14} /></Button>
+              <Button variant="plain" className="admin-modal-close" aria-label="关闭弹窗" onClick={() => setModal(null)}><X size={15} /></Button>
             </div>
             <div className="admin-modal-body">
               <form className="admin-form" onSubmit={handleCreate}>
                 {createError && <div className="admin-form-error">{createError}</div>}
 
                 <div className="admin-form-field">
-                  <label>用户名</label>
+                  <label htmlFor="admin-new-username">用户名</label>
                   <Input
+                    id="admin-new-username"
                     type="text"
                     placeholder="3-20 个字符"
                     value={newUsername}
@@ -395,8 +398,9 @@ export default function AdminPage() {
                 </div>
 
                 <div className="admin-form-field">
-                  <label>初始密码</label>
+                  <label htmlFor="admin-new-password">初始密码</label>
                   <Input
+                    id="admin-new-password"
                     type="password"
                     placeholder="至少 6 位"
                     value={newPassword}
@@ -422,8 +426,8 @@ export default function AdminPage() {
                 </div>
 
                 <div className="admin-form-actions">
-                  <Button variant="plain" type="button" className="admin-form-cancel" onClick={() => setModal(null)}>取消</Button>
-                  <Button variant="plain" type="submit" className="admin-form-submit" disabled={createLoading}>
+                  <Button variant="secondary" type="button" onClick={() => setModal(null)}>取消</Button>
+                  <Button variant="brand" type="submit" disabled={createLoading}>
                     {createLoading ? '创建中...' : '创建用户'}
                   </Button>
                 </div>
@@ -439,19 +443,20 @@ export default function AdminPage() {
           <div className="admin-modal admin-modal--form" onClick={e => e.stopPropagation()}>
             <div className="admin-modal-header">
               <div className="admin-modal-header-left">
-                <RotateCcw size={15} />
+                <RotateCcw size={15} aria-hidden="true" />
                 <h2>重置密码 · {modal.user.username}</h2>
               </div>
-              <Button variant="plain" className="admin-modal-close" onClick={() => setModal(null)}><X size={14} /></Button>
+              <Button variant="plain" className="admin-modal-close" aria-label="关闭弹窗" onClick={() => setModal(null)}><X size={15} /></Button>
             </div>
             <div className="admin-modal-body">
               <form className="admin-form" onSubmit={handleReset}>
                 {resetError && <div className="admin-form-error">{resetError}</div>}
 
                 <div className="admin-form-field">
-                  <label>新密码</label>
+                  <label htmlFor="admin-reset-password">新密码</label>
                   <div className="admin-pwd-row">
                     <Input
+                      id="admin-reset-password"
                       type={showPwd ? 'text' : 'password'}
                       placeholder="至少 6 位"
                       value={resetPwd}
@@ -459,15 +464,21 @@ export default function AdminPage() {
                       required
                       autoFocus
                     />
-                    <Button variant="plain" type="button" className="admin-pwd-toggle" onClick={() => setShowPwd(v => !v)}>
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="admin-pwd-toggle"
+                      aria-label={showPwd ? '隐藏密码' : '显示密码'}
+                      onClick={() => setShowPwd(v => !v)}
+                    >
                       {showPwd ? <EyeOff size={14} /> : <Eye size={14} />}
                     </Button>
                   </div>
                 </div>
 
                 <div className="admin-form-actions">
-                  <Button variant="plain" type="button" className="admin-form-cancel" onClick={() => setModal(null)}>取消</Button>
-                  <Button variant="plain" type="submit" className="admin-form-submit" disabled={resetLoading}>
+                  <Button variant="secondary" type="button" onClick={() => setModal(null)}>取消</Button>
+                  <Button variant="brand" type="submit" disabled={resetLoading}>
                     {resetLoading ? '重置中...' : '确认重置'}
                   </Button>
                 </div>
@@ -483,14 +494,14 @@ export default function AdminPage() {
           <div className="admin-modal admin-modal--form" onClick={e => e.stopPropagation()}>
             <div className="admin-modal-header">
               <div className="admin-modal-header-left">
-                <Sliders size={15} />
+                <Sliders size={15} aria-hidden="true" />
                 <h2>调整生成额度 · {modal.user.username}</h2>
               </div>
-              <Button variant="plain" className="admin-modal-close" onClick={() => setModal(null)}><X size={14} /></Button>
+              <Button variant="plain" className="admin-modal-close" aria-label="关闭弹窗" onClick={() => setModal(null)}><X size={15} /></Button>
             </div>
             <div className="admin-modal-body">
               <form className="admin-form" onSubmit={handleSaveQuota}>
-                <div className="admin-form-field">
+                <div className="admin-form-field admin-form-field--checkbox">
                   <Checkbox
                     checked={quotaUnlimited}
                     onCheckedChange={setQuotaUnlimited}
@@ -500,8 +511,9 @@ export default function AdminPage() {
                 </div>
                 {!quotaUnlimited && (
                   <div className="admin-form-field">
-                    <label>总免费篇数（已使用 {modal.user.quota?.used ?? 0} 篇）</label>
+                    <label htmlFor="admin-quota-input">总免费篇数（已使用 {modal.user.quota?.used ?? 0} 篇）</label>
                     <Input
+                      id="admin-quota-input"
                       type="number"
                       min={0}
                       max={100000}
@@ -512,8 +524,8 @@ export default function AdminPage() {
                   </div>
                 )}
                 <div className="admin-form-actions">
-                  <Button variant="plain" type="button" className="admin-form-cancel" onClick={() => setModal(null)}>取消</Button>
-                  <Button variant="plain" type="submit" className="admin-form-submit" disabled={quotaSaving}>
+                  <Button variant="secondary" type="button" onClick={() => setModal(null)}>取消</Button>
+                  <Button variant="brand" type="submit" disabled={quotaSaving}>
                     {quotaSaving ? '保存中...' : '保存额度'}
                   </Button>
                 </div>
@@ -529,10 +541,10 @@ export default function AdminPage() {
           <div className="admin-modal admin-modal--confirm" onClick={e => e.stopPropagation()}>
             <div className="admin-modal-header">
               <div className="admin-modal-header-left">
-                <Trash2 size={15} />
+                <Trash2 size={15} aria-hidden="true" />
                 <h2>删除用户</h2>
               </div>
-              <Button variant="plain" className="admin-modal-close" onClick={() => setModal(null)}><X size={14} /></Button>
+              <Button variant="plain" className="admin-modal-close" aria-label="关闭弹窗" onClick={() => setModal(null)}><X size={15} /></Button>
             </div>
             <div className="admin-modal-body">
               <p className="admin-confirm-text">
@@ -540,8 +552,8 @@ export default function AdminPage() {
                 该操作不可撤销，用户数据将永久移除（服务端文章目录不受影响）。
               </p>
               <div className="admin-form-actions">
-                <Button variant="plain" className="admin-form-cancel" onClick={() => setModal(null)}>取消</Button>
-                <Button variant="plain" className="admin-form-submit admin-form-submit--danger" onClick={handleDelete}>
+                <Button variant="secondary" type="button" onClick={() => setModal(null)}>取消</Button>
+                <Button variant="plain" type="button" className="admin-form-submit admin-form-submit--danger" onClick={handleDelete}>
                   确认删除
                 </Button>
               </div>

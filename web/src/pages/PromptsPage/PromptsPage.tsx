@@ -3,7 +3,7 @@ import Button from "../../components/Button/Button"
 import { useState, useEffect } from 'react'
 import {
   Plus, Edit2, Trash2, Copy, History, Eye, EyeOff,
-  RotateCcw, CheckCircle, Zap, Search,
+  RotateCcw, CheckCircle, Zap, Search, FileText,
 } from 'lucide-react'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import { fetchJson } from '../../utils/apiHelpers'
@@ -547,8 +547,13 @@ export default function PromptsPage() {
     /* 空状态 */
     return (
       <div className="pp-empty">
-        <h2>选择一条提示词</h2>
-        <p>查看当前内容、编辑自定义版本或恢复历史版本。</p>
+        <div className="pp-empty-card">
+          <div className="pp-empty-icon" aria-hidden="true">
+            <FileText size={20} />
+          </div>
+          <h2>选择一条提示词</h2>
+          <p>查看当前内容、编辑自定义版本或恢复历史版本。</p>
+        </div>
       </div>
     )
   })()

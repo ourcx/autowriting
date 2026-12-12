@@ -95,6 +95,11 @@
   transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
 
+.ui-input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.ui-select-default {
+  width: 100%;
+}
+
 .ui-select-trigger:hover:not(:disabled),
 .ui-input:hover:not(:disabled),
 .ui-select-default:hover:not(:disabled) {
