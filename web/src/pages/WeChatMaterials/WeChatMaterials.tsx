@@ -111,7 +111,8 @@ function hasWxCreds(): boolean {
 
 function wxImg(url: string | null | undefined): string | null {
   if (!url) return null
-  return `/api/wechat/proxy-img?url=${encodeURIComponent(url)}`
+  const normalized = url.replace(/^http:\/\/((?:[a-z0-9-]+\.)?(?:mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|wx\.qlogo\.cn))(?=\/|$)/i, 'https://$1')
+  return `/api/wechat/proxy-img?url=${encodeURIComponent(normalized)}`
 }
 
 function formatTime(ts: number): string {

@@ -18,8 +18,10 @@ const LOG_LEVELS: Record<string, number> = {
 // 当前日志级别（从环境变量读取，默认 INFO）
 const CURRENT_LEVEL = LOG_LEVELS[process.env.LOG_LEVEL || "INFO"] ?? LOG_LEVELS.INFO
 
-// 日志文件路径
-const LOG_FILE = path.join(LOG_DIR, `app-${new Date().toISOString().split("T")[0]}.log`)
+// 动态解析当日日志文件路径，避免跨天后仍写入进程启动当日文件
+export function getLogFilePath(now = new Date()): string {
+  return path.join(LOG_DIR, `app-${now.toISOString().split("T")[0]}.log`)
+}
 
 // 确保日志目录存在
 if (!fs.existsSync(LOG_DIR)) {
@@ -72,7 +74,7 @@ function formatLog(level: string, module: string, message: string, data: unknown
 function writeToFile(logEntry: LogEntry): void {
   try {
     const logLine = JSON.stringify(logEntry) + "\n"
-    fs.appendFileSync(LOG_FILE, logLine, "utf8")
+    fs.appendFileSync(getLogFilePath(), logLine, "utf8")
   } catch (e: unknown) {
     const err = e as Error
     console.error("[Logger] 写入日志文件失败:", err.message)
@@ -166,7 +168,7 @@ export async function monitor<T>(operationName: string, fn: () => Promise<T>, mo
  */
 export function getLogContent(lines = 100): (LogEntry | { raw: string })[] {
   try {
-    const content = fs.readFileSync(LOG_FILE, "utf8")
+    const content = fs.readFileSync(getLogFilePath(), "utf8")
     const logLines = content.trim().split("\n")
     return logLines.slice(-lines).map((line) => {
       try {
@@ -192,7 +194,7 @@ interface LogStats {
  */
 export function getLogStats(): LogStats {
   try {
-    const content = fs.readFileSync(LOG_FILE, "utf8")
+    const content = fs.readFileSync(getLogFilePath(), "utf8")
     const logLines = content.trim().split("\n")
 
     const stats: LogStats = {

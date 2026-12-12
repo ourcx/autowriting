@@ -18,25 +18,51 @@ const metrics: {
   errors: [],
 }
 
+const SCANNER_404_PATTERNS = [
+  /\/\.env(?:\.|$)/i,
+  /\/\.git(?:\/|$)/i,
+  /\.php(?:$|\?)/i,
+  /\/wp-(?:admin|login|content|includes)/i,
+  /\/xmlrpc\.php/i,
+  /\/vendor\/phpunit/i,
+  /\/(?:api\/)?(?:mcp|healthz|healthcheck|phpinfo|config|status|v\d+\/(?:version|\.env))\/?$/i,
+]
+
+function isScannerProbe404(pathname: string, statusCode: number): boolean {
+  return statusCode === 404 && SCANNER_404_PATTERNS.some((pattern) => pattern.test(pathname))
+}
+
+function getRequestPath(req: Request): string {
+  const raw = req.originalUrl || req.path || "/"
+  const queryIndex = raw.indexOf("?")
+  return queryIndex >= 0 ? raw.slice(0, queryIndex) : raw
+}
+
 /**
  * 性能监控中间件
  */
 export function performanceMonitorMiddleware(req: Request, res: Response, next: NextFunction): void {
   const startTime = Date.now()
   const startMemory = process.memoryUsage().heapUsed
+  let metricRecorded = false
 
-  // 保存原始的 res.json 和 res.send
+  const recordOnce = (data: unknown): void => {
+    if (metricRecorded) return
+    metricRecorded = true
+    recordMetric(req, res, startTime, startMemory, data)
+  }
+
+  // 保存原始的 res.json 和 res.send（Express 中 res.json 内部会调用 res.send，需去重）
   const originalJson = res.json.bind(res)
   const originalSend = res.send.bind(res)
 
-  // 拦截响应
   res.json = function (data: unknown) {
-    recordMetric(req, res, startTime, startMemory, data)
+    recordOnce(data)
     return originalJson(data)
   } as typeof res.json
 
   res.send = function (data: unknown) {
-    recordMetric(req, res, startTime, startMemory, data)
+    recordOnce(data)
     return originalSend(data)
   } as typeof res.send
 
@@ -56,13 +82,14 @@ export function performanceMonitorMiddleware(req: Request, res: Response, next: 
 function recordMetric(req: Request, res: Response, startTime: number, startMemory: number, _data: unknown): void {
   const duration = Date.now() - startTime
   const memoryDelta = process.memoryUsage().heapUsed - startMemory
-  const endpoint = `${req.method} ${req.path}`
+  const pathname = getRequestPath(req)
+  const endpoint = `${req.method} ${pathname}`
 
   const metric: PerformanceMetric = {
     timestamp: new Date().toISOString(),
     endpoint,
     method: req.method,
-    path: req.path,
+    path: pathname,
     statusCode: res.statusCode,
     duration,
     memory: Math.round(memoryDelta / 1024), // KB
@@ -110,7 +137,13 @@ function recordMetric(req: Request, res: Response, startTime: number, startMemor
  */
 function recordError(req: Request, res: Response, startTime: number): void {
   const duration = Date.now() - startTime
-  const endpoint = `${req.method} ${req.path}`
+  const pathname = getRequestPath(req)
+  const endpoint = `${req.method} ${pathname}`
+
+  if (isScannerProbe404(pathname, res.statusCode)) {
+    logger.debug("API", `忽略扫描探测 404: ${endpoint}`, { statusCode: res.statusCode, duration: `${duration}ms` })
+    return
+  }
 
   const error = {
     timestamp: new Date().toISOString(),
@@ -132,10 +165,17 @@ function recordError(req: Request, res: Response, startTime: number): void {
     metrics.errors.shift()
   }
 
-  logger.error("API", `请求失败: ${endpoint}`, {
-    statusCode: res.statusCode,
-    duration: `${duration}ms`,
-  })
+  if (res.statusCode >= 500) {
+    logger.error("API", `请求失败: ${endpoint}`, {
+      statusCode: res.statusCode,
+      duration: `${duration}ms`,
+    })
+  } else {
+    logger.warn("API", `客户端请求异常: ${endpoint}`, {
+      statusCode: res.statusCode,
+      duration: `${duration}ms`,
+    })
+  }
 }
 
 /**

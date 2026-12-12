@@ -42,10 +42,11 @@ function htmlToMarkdown(html: string): string {
   return walk(tmp).replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/* ── 微信图片通过服务端代理访问（绕过防盗链）── */
+/* ── 微信图片通过服务端代理访问（绕过防盗链，并将微信 API 返回的 http 链接升为 https）── */
 function wxImg(url: string | null | undefined): string | null {
   if (!url) return null
-  return `/api/wechat/proxy-img?url=${encodeURIComponent(url)}`
+  const normalized = url.replace(/^http:\/\/((?:[a-z0-9-]+\.)?(?:mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|wx\.qlogo\.cn))(?=\/|$)/i, 'https://$1')
+  return `/api/wechat/proxy-img?url=${encodeURIComponent(normalized)}`
 }
 
 /* ── 从 localStorage 读取公众号凭据，生成请求 Header ── */

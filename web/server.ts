@@ -74,6 +74,7 @@ function scheduleCleanup(): void {
       const cutoff = new Date(Date.now() - CACHE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString()
       const deleted = (db.prepare("DELETE FROM cover_cache WHERE cached_at < ?").run(cutoff) as { changes: number }).changes
       const debugCleanup = cleanupXiaohongshuDebugArtifacts()
+      try { db.pragma("wal_checkpoint(TRUNCATE)") } catch { /* 忽略 WAL 正在被占用 */ }
       logger.info("CLEANUP", "清理任务完成", { coverCacheDeleted: deleted, ...debugCleanup })
     } catch (error: unknown) {
       logger.error("CLEANUP", "清理任务失败", {
@@ -117,6 +118,8 @@ app.use([
   "/api/generate-cover",
   "/api/generate-covers-batch",
   "/api/toutiao/publish",
+  "/api/wechat/upload-thumb",
+  "/api/wechat/draft",
   "/api/canvas",
 ], express.json({ limit: requestBodyLimits.largeJson }))
 app.use(express.json({ limit: requestBodyLimits.defaultJson }))
