@@ -1,8 +1,8 @@
-import Button from "../Button/Button"
-import React, { useState, useEffect } from 'react'
-import { Trash2, RefreshCw, Download, Copy } from 'lucide-react'
-import axios from 'axios'
-import { toast, showConfirm } from '../Toast/Toast'
+import React, { useCallback, useEffect, useState } from 'react'
+import { Copy, Download, History, ImageOff, RefreshCw, Trash2 } from 'lucide-react'
+import Button from '../Button/Button'
+import { showConfirm, toast } from '../Toast/Toast'
+import { fetchJson } from '../../utils/apiHelpers'
 import './CoverHistory.css'
 
 interface HistoryItem {
@@ -17,37 +17,66 @@ interface HistoryItem {
   cached: boolean
 }
 
+interface CacheStats {
+  historyCount: number
+  cacheCount: number
+  cacheSize: string
+}
+
+const STYLE_LABELS: Record<string, string> = {
+  modern: '现代风格',
+  minimalist: '极简风格',
+  gradient: '渐变风格',
+  illustration: '插画风格',
+  photography: '摄影风格',
+  abstract: '抽象风格',
+}
+
+const COLOR_LABELS: Record<string, string> = {
+  matcha: '抹茶绿',
+  slushie: '冰沙蓝',
+  lemon: '柠檬黄',
+  ube: '紫薯紫',
+  pomegranate: '石榴红',
+  blueberry: '蓝莓蓝',
+}
+
+function buildDownloadFilename(title: string): string {
+  return `cover-${title || 'untitled'}-${Date.now()}.png`
+}
+
 export const CoverHistory: React.FC = () => {
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [stats, setStats] = useState({ historyCount: 0, cacheCount: 0, cacheSize: '0 MB' })
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({})
+  const [stats, setStats] = useState<CacheStats>({ historyCount: 0, cacheCount: 0, cacheSize: '0 MB' })
 
-  async function fetchHistory() {
+  const fetchHistory = useCallback(async () => {
     try {
       setLoading(true)
-      const response = await axios.get('/api/cover-history')
-      setHistory(response.data)
+      const data = await fetchJson<HistoryItem[]>('/api/cover-history')
+      setHistory(Array.isArray(data) ? data : [])
     } catch (error) {
       console.error('Failed to fetch history:', error)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  async function fetchStats() {
+  const fetchStats = useCallback(async () => {
     try {
-      const response = await axios.get('/api/cache-stats')
-      setStats(response.data)
+      const data = await fetchJson<CacheStats>('/api/cache-stats')
+      if (data) setStats(data)
     } catch (error) {
       console.error('Failed to fetch stats:', error)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    fetchHistory()
-    fetchStats()
-  }, [])
+    void fetchHistory()
+    void fetchStats()
+  }, [fetchHistory, fetchStats])
 
   const handleDelete = (id: string) => {
     showConfirm({
@@ -56,9 +85,9 @@ export const CoverHistory: React.FC = () => {
       danger: true,
       onConfirm: async () => {
         try {
-          await axios.delete(`/api/cover-history/${id}`)
-          fetchHistory()
-          fetchStats()
+          await fetchJson(`/api/cover-history/${id}`, { method: 'DELETE' })
+          void fetchHistory()
+          void fetchStats()
         } catch (error) {
           console.error('Failed to delete history:', error)
         }
@@ -74,9 +103,9 @@ export const CoverHistory: React.FC = () => {
       danger: true,
       onConfirm: async () => {
         try {
-          await axios.delete('/api/cover-history')
+          await fetchJson('/api/cover-history', { method: 'DELETE' })
           setHistory([])
-          fetchStats()
+          void fetchStats()
         } catch (error) {
           console.error('Failed to clear history:', error)
         }
@@ -87,52 +116,47 @@ export const CoverHistory: React.FC = () => {
   const handleDownload = (imageUrl: string, title: string) => {
     const link = document.createElement('a')
     link.href = imageUrl
-    link.download = `cover-${title}-${Date.now()}.png` // eslint-disable-line react-hooks/purity
+    link.download = buildDownloadFilename(title)
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
   }
 
   const handleCopyUrl = (imageUrl: string) => {
-    navigator.clipboard.writeText(imageUrl)
+    void navigator.clipboard.writeText(imageUrl)
     toast.info('图片 URL 已复制到剪贴板')
   }
 
-  const getStyleLabel = (style: string) => {
-    const labels: Record<string, string> = {
-      modern: '现代风格',
-      minimalist: '极简风格',
-      gradient: '渐变风格',
-      illustration: '插画风格',
-      photography: '摄影风格',
-      abstract: '抽象风格'
-    }
-    return labels[style] || style
-  }
-
-  const getColorLabel = (color: string) => {
-    const labels: Record<string, string> = {
-      matcha: '抹茶绿',
-      slushie: '冰沙蓝',
-      lemon: '柠檬黄',
-      ube: '紫薯紫',
-      pomegranate: '石榴红',
-      blueberry: '蓝莓蓝'
-    }
-    return labels[color] || color
+  const markBroken = (key: string) => {
+    setBrokenImages(prev => (prev[key] ? prev : { ...prev, [key]: true }))
   }
 
   return (
     <div className="cover-history">
       <div className="history-header">
-        <h3>📜 生成历史</h3>
+        <div className="history-title">
+          <History size={18} aria-hidden="true" />
+          <h3>生成历史</h3>
+        </div>
         <div className="header-actions">
-          <Button variant="plain" className="btn-icon" onClick={fetchHistory} title="刷新">
-            <RefreshCw size={18} />
+          <Button
+            variant="secondary"
+            className="btn-icon"
+            onClick={() => void fetchHistory()}
+            title="刷新"
+            aria-label="刷新生成历史"
+          >
+            <RefreshCw size={15} aria-hidden="true" />
           </Button>
           {history.length > 0 && (
-            <Button variant="plain" className="btn-icon danger" onClick={handleClearAll} title="清除所有">
-              <Trash2 size={18} />
+            <Button
+              variant="danger"
+              className="btn-icon"
+              onClick={handleClearAll}
+              title="清除所有"
+              aria-label="清除所有生成历史"
+            >
+              <Trash2 size={15} aria-hidden="true" />
             </Button>
           )}
         </div>
@@ -162,63 +186,88 @@ export const CoverHistory: React.FC = () => {
         </div>
       ) : (
         <div className="history-list">
-          {history.map((item) => (
-            <div
-              key={item.id}
-              className={`history-item ${selectedId === item.id ? 'selected' : ''}`}
-              onClick={() => setSelectedId(item.id)}
-            >
-              <div className="item-preview">
-                <img src={item.imageUrl} alt={`《${item.title || '未命名文章'}》历史封面`} />
-                {item.cached && <span className="cached-badge">缓存</span>}
-              </div>
-              <div className="item-info">
-                <h4>{item.title}</h4>
-                <div className="item-meta">
-                  <span className="meta-tag">{getStyleLabel(item.style)}</span>
-                  <span className="meta-tag" style={{ backgroundColor: item.color }}>
-                    {getColorLabel(item.color)}
-                  </span>
-                  <span className="meta-tag">{item.provider}</span>
+          {history.map((item) => {
+            const imageKey = `${item.id}:${item.imageUrl}`
+            const isBroken = !item.imageUrl || Boolean(brokenImages[imageKey])
+
+            return (
+              <div
+                key={item.id}
+                className={`history-item ${selectedId === item.id ? 'selected' : ''}`}
+                onClick={() => setSelectedId(item.id)}
+              >
+                <div className="item-preview">
+                  {isBroken ? (
+                    <div className="item-preview-fallback">
+                      <ImageOff size={18} aria-hidden="true" />
+                    </div>
+                  ) : (
+                    <img
+                      src={item.imageUrl}
+                      alt={`《${item.title || '未命名文章'}》历史封面`}
+                      onError={() => markBroken(imageKey)}
+                    />
+                  )}
+                  {item.cached && <span className="cached-badge">缓存</span>}
                 </div>
-                <p className="item-time">
-                  {new Date(item.createdAt).toLocaleString('zh-CN')}
-                </p>
+                <div className="item-info">
+                  <h4 title={item.title}>{item.title || '未命名文章'}</h4>
+                  <div className="item-meta">
+                    {item.style && (
+                      <span className="meta-tag">{STYLE_LABELS[item.style] || item.style}</span>
+                    )}
+                    {item.color && (
+                      <span className="meta-tag">{COLOR_LABELS[item.color] || item.color}</span>
+                    )}
+                    {item.provider && (
+                      <span className="meta-tag meta-tag--provider">{item.provider}</span>
+                    )}
+                  </div>
+                  <p className="item-time">
+                    {new Date(item.createdAt).toLocaleString('zh-CN')}
+                  </p>
+                </div>
+                <div className="item-actions">
+                  <Button
+                    variant="secondary"
+                    className="btn-action"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleDownload(item.imageUrl, item.title)
+                    }}
+                    title="下载"
+                    aria-label={`下载《${item.title || '未命名文章'}》封面`}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="btn-action"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleCopyUrl(item.imageUrl)
+                    }}
+                    title="复制 URL"
+                    aria-label="复制图片 URL"
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="danger"
+                    className="btn-action"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleDelete(item.id)
+                    }}
+                    title="删除"
+                    aria-label={`删除《${item.title || '未命名文章'}》记录`}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </Button>
+                </div>
               </div>
-              <div className="item-actions">
-                <Button variant="plain"
-                  className="btn-action"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleDownload(item.imageUrl, item.title)
-                  }}
-                  title="下载"
-                >
-                  <Download size={16} />
-                </Button>
-                <Button variant="plain"
-                  className="btn-action"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleCopyUrl(item.imageUrl)
-                  }}
-                  title="复制 URL"
-                >
-                  <Copy size={16} />
-                </Button>
-                <Button variant="plain"
-                  className="btn-action danger"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleDelete(item.id)
-                  }}
-                  title="删除"
-                >
-                  <Trash2 size={16} />
-                </Button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

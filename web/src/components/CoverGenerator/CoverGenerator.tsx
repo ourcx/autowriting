@@ -1,7 +1,7 @@
-import { Textarea } from "../FormControls/FormControls"
-import Button from "../Button/Button"
-import React, { useState, useEffect, useCallback, useRef } from 'react'
-
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { BookmarkPlus, ClipboardPaste, Download, ImageOff, RefreshCw, Sparkles } from 'lucide-react'
+import Button from '../Button/Button'
+import { Select, Textarea } from '../FormControls/FormControls'
 import { toast } from '../Toast/Toast'
 import './CoverGenerator.css'
 import { loadAIConfig, loadGenCliPairingCode, type CoverProvider } from '../../utils/aiConfig'
@@ -84,23 +84,62 @@ function defaultCoverPrompt(title: string): string {
   return `生成一个微信公众号文章封面，画幅 2.35:1，简约、有设计感，不使用写实物体，不添加 Logo 或水印。文章标题是：${title.trim() || '公众号文章标题'}。`
 }
 
+function buildTimestampedFilename(prefix: string, ext: string): string {
+  return `${prefix}-${Date.now()}.${ext}`
+}
+
 export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   title,
   content,
   articleId,
   onCoverGenerated,
 }) => {
-  const [providers,      setProviders]      = useState<ProviderOption[]>(() => buildFallbackProviders())
-  const [provider,       setProvider]       = useState<CoverProvider>(() => loadAIConfig().coverProvider || 'local')
-  const [customPrompt,   setCustomPrompt]   = useState(() => defaultCoverPrompt(title))
-  const [isGenerating,   setIsGenerating]   = useState(false)
+  const [providers, setProviders] = useState<ProviderOption[]>(() => buildFallbackProviders())
+  const [provider, setProvider] = useState<CoverProvider>(() => loadAIConfig().coverProvider || 'local')
+  const [customPrompt, setCustomPrompt] = useState(() => defaultCoverPrompt(title))
+  const [isGenerating, setIsGenerating] = useState(false)
   const [generatedImage, setGeneratedImage] = useState<string | null>(null)
-  const [error,          setError]          = useState<string | null>(null)
-  const [missingKey,     setMissingKey]     = useState<string | null>(null)
+  const [previewBroken, setPreviewBroken] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [missingKey, setMissingKey] = useState<string | null>(null)
   const [isSavingToLibrary, setIsSavingToLibrary] = useState(false)
-  const [isDragOver,        setIsDragOver]        = useState(false)
+  const [isDragOver, setIsDragOver] = useState(false)
   const pasteZoneRef = useRef<HTMLDivElement>(null)
   const previousDefaultPromptRef = useRef(defaultCoverPrompt(title))
+
+  const sortedProviders = useMemo(
+    () => [...providers].sort((a, b) => Number(b.ready) - Number(a.ready)),
+    [providers],
+  )
+
+  const providerSelectOptions = useMemo(
+    () => sortedProviders.map(p => ({
+      value: p.id,
+      label: `${p.name} · ${p.vendor}${p.ready ? '（已就绪）' : '（未配置）'}`,
+    })),
+    [sortedProviders],
+  )
+
+  const quickPickProviders = useMemo(() => {
+    const ready = sortedProviders.filter(p => p.ready)
+    if (ready.length <= 5) return ready
+    const top = ready.slice(0, 4)
+    const localItem = ready.find(p => p.id === 'local')
+    if (localItem && !top.some(p => p.id === 'local')) {
+      return [...top, localItem]
+    }
+    return ready.slice(0, 5)
+  }, [sortedProviders])
+
+  const selectedProviderValue = useMemo(
+    () => (sortedProviders.some(p => p.id === provider) ? provider : (sortedProviders[0]?.id ?? 'local')),
+    [sortedProviders, provider],
+  )
+
+  const currentProvider = useMemo(
+    () => providers.find(p => p.id === selectedProviderValue),
+    [providers, selectedProviderValue],
+  )
 
   // 拉取平台已配置的生图引擎目录，默认优先切到平台已就绪的封面引擎
   useEffect(() => {
@@ -137,6 +176,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     const saved = localStorage.getItem(key)
     if (saved) {
       setGeneratedImage(saved)
+      setPreviewBroken(false)
       onCoverGenerated?.(saved)
     }
   }, [articleId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -164,6 +204,15 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     setMissingKey(hasLocalFallback ? null : `${prov.vendor} API Key`)
   }, [provider, providers])
 
+  // 将封面图片 URL 持久化到 localStorage，供发布预览页读取
+  const persistCover = useCallback((dataUrl: string) => {
+    const key = coverStorageKey(articleId)
+    if (key) {
+      try { localStorage.setItem(key, dataUrl) } catch { /* quota exceeded */ }
+    }
+    onCoverGenerated?.(dataUrl)
+  }, [articleId, onCoverGenerated])
+
   const handleGenerate = async () => {
     if (!title.trim()) {
       setError('文章标题为空，无法生成封面')
@@ -177,6 +226,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       if (provider === 'gencli') {
         const { imageUrl } = await generateCoverWithLocalGenCli(customPrompt, loadGenCliPairingCode())
         setGeneratedImage(imageUrl)
+        setPreviewBroken(false)
         persistCover(imageUrl)
         return
       }
@@ -190,16 +240,16 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         customPrompt: customPrompt.trim(),
         aiConfig: {
           siliconflowApiKey: aiConfig.siliconflowApiKey,
-          siliconflowModel:  aiConfig.siliconflowModel,
-          doubaoApiKey:      aiConfig.doubaoApiKey,
-          doubaoBaseUrl:     aiConfig.doubaoBaseUrl,
-          doubaoModel:       aiConfig.doubaoModel,
-          coverApiKey:       aiConfig.coverApiKey,
-          openaiImageModel:  aiConfig.openaiImageModel,
-          articleApiKey:     aiConfig.articleApiKey,
-          zhipuApiKey:       aiConfig.zhipuApiKey,
-          zhipuImageApiKey:  aiConfig.zhipuImageApiKey,
-          glmApiKey:         aiConfig.glmApiKey,
+          siliconflowModel: aiConfig.siliconflowModel,
+          doubaoApiKey: aiConfig.doubaoApiKey,
+          doubaoBaseUrl: aiConfig.doubaoBaseUrl,
+          doubaoModel: aiConfig.doubaoModel,
+          coverApiKey: aiConfig.coverApiKey,
+          openaiImageModel: aiConfig.openaiImageModel,
+          articleApiKey: aiConfig.articleApiKey,
+          zhipuApiKey: aiConfig.zhipuApiKey,
+          zhipuImageApiKey: aiConfig.zhipuImageApiKey,
+          glmApiKey: aiConfig.glmApiKey,
         },
       }
       // Qwen-Edit：带入当前封面作为基图
@@ -219,7 +269,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
           const uploaded = await uploadBase64Image({
             data: data.imageUrl,
             mimeType: 'image/png',
-            originalName: `cover-${title}-${Date.now()}.png`,
+            originalName: buildTimestampedFilename(`cover-${title}`, 'png'),
             articleId,
           })
           data = {
@@ -232,19 +282,16 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         }
       }
 
-      // ── 响应诊断日志 ──────────────────────────────────────────────────────
-      console.group('[CoverGenerator] 服务端响应')
-      console.log('imageUrl前80:', data.imageUrl?.slice(0, 80))
-      console.log('是SVG兜底   :', data.imageUrl?.startsWith('data:image/svg'))
-      if (data.warning) console.warn('warning:', data.warning)
-      console.groupEnd()
-      // ──────────────────────────────────────────────────────────────────────
+      if (data.warning) {
+        console.warn('[CoverGenerator] warning:', data.warning)
+      }
 
       if (!data.imageUrl) {
         throw new Error('服务端未返回图片 URL')
       }
 
       setGeneratedImage(data.imageUrl)
+      setPreviewBroken(false)
       persistCover(data.imageUrl)
     } catch (err) {
       setError(err instanceof Error ? err.message : '生成封面失败，请重试')
@@ -257,7 +304,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     if (!generatedImage) return
     const a = document.createElement('a')
     a.href = generatedImage
-    a.download = `cover-${Date.now()}.${generatedImage.startsWith('data:image/jpeg;') ? 'jpg' : 'png'}`
+    a.download = buildTimestampedFilename('cover', generatedImage.startsWith('data:image/jpeg;') ? 'jpg' : 'png')
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
@@ -271,7 +318,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       await uploadBase64Image({
         data: generatedImage,
         mimeType: jpeg ? 'image/jpeg' : 'image/png',
-        originalName: `cover-${title}-${Date.now()}.${jpeg ? 'jpg' : 'png'}`,
+        originalName: buildTimestampedFilename(`cover-${title}`, jpeg ? 'jpg' : 'png'),
       })
       toast.success('已保存到图片库')
     } catch (err) {
@@ -280,17 +327,6 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       setIsSavingToLibrary(false)
     }
   }
-
-  const currentProvider = providers.find(p => p.id === provider)
-
-  // 将封面图片 URL 持久化到 localStorage，供发布预览页读取
-  const persistCover = useCallback((dataUrl: string) => {
-    const key = coverStorageKey(articleId)
-    if (key) {
-      try { localStorage.setItem(key, dataUrl) } catch { /* quota exceeded */ }
-    }
-    onCoverGenerated?.(dataUrl)
-  }, [articleId, onCoverGenerated])
 
   // 将 File 对象读成 base64 data URL，保存到本地图片库后设为当前封面。
   const applyImageFile = useCallback((file: File) => {
@@ -304,19 +340,21 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       // 先保存浏览器内的图片，再异步上传图片库。用户立即切到发布页时，
       // 首次草稿也能读取封面，不必等上传接口返回后再推第二次。
       setGeneratedImage(dataUrl)
+      setPreviewBroken(false)
       persistCover(dataUrl)
       try {
         const ext = file.type.split('/')[1] || 'png'
         const uploaded = await uploadBase64Image({
           data: dataUrl,
           mimeType: file.type,
-          originalName: `cover-paste-${Date.now()}.${ext}`,
+          originalName: buildTimestampedFilename('cover-paste', ext),
           articleId,
         })
         const serverUrl = uploaded.url.startsWith('http')
           ? uploaded.url
           : `${window.location.origin}${uploaded.url}`
         setGeneratedImage(serverUrl)
+        setPreviewBroken(false)
         persistCover(serverUrl)
         toast.success('封面已保存到本地图片库，发布预览页将自动使用')
       } catch {
@@ -355,6 +393,8 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     pasteZoneRef.current?.focus()
   }, [])
 
+  const isEngineReady = !missingKey
+
   return (
     <div className="cg-root">
 
@@ -367,24 +407,51 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
           <div className="cg-title-chip">{title || '（未填写标题）'}</div>
         </div>
 
-        {/* 模型选择 */}
+        {/* 生成模型选择器 */}
         <div className="cg-field">
-          <span className="cg-label">生成模型 <span className="cg-label-opt">（国内优先 · 管理员统一托管）</span></span>
-          <div className="cg-provider-grid">
-            {providers.map(p => (
-              <Button variant="plain"
-                key={p.id}
-                className={`cg-provider-card ${provider === p.id ? 'active' : ''} ${p.ready ? 'is-ready' : 'is-unready'}`}
-                onClick={() => setProvider(p.id)}
-              >
-                <span className="cg-provider-head">
-                  <span className="cg-provider-name">{p.name}</span>
-                  <span className={`cg-provider-dot ${p.ready ? 'ready' : ''}`} title={p.ready ? '已就绪' : '未配置'} />
+          <span className="cg-label">
+            生成模型
+            <span className="cg-label-opt">国内优先 · 管理员统一托管</span>
+          </span>
+
+          <Select
+            label="生成模型"
+            value={selectedProviderValue}
+            onValueChange={(value) => setProvider(value as CoverProvider)}
+            options={providerSelectOptions}
+          />
+
+          {/* 已就绪模型快捷切换行 */}
+          {quickPickProviders.length > 0 && (
+            <div className="cg-quick-chips" role="group" aria-label="快捷切换已就绪生图引擎">
+              {quickPickProviders.map(p => (
+                <Button
+                  variant="plain"
+                  key={p.id}
+                  className={`cg-quick-chip cg-provider-card ${selectedProviderValue === p.id ? 'is-active active' : ''}`}
+                  onClick={() => setProvider(p.id)}
+                  aria-pressed={selectedProviderValue === p.id}
+                >
+                  <span className="cg-status-dot is-ready" aria-hidden="true" />
+                  <span>{p.name}</span>
+                </Button>
+              ))}
+            </div>
+          )}
+
+          {/* 当前选中引擎详情信息盒 */}
+          {currentProvider && (
+            <div className="cg-engine-info">
+              <div className="cg-engine-meta">
+                <span className="cg-engine-vendor">{currentProvider.vendor}</span>
+                <span className={`cg-engine-badge ${isEngineReady ? 'cg-engine-badge--ready' : 'cg-engine-badge--warn'}`}>
+                  <span className={`cg-status-dot ${isEngineReady ? 'is-ready' : 'is-warn'}`} aria-hidden="true" />
+                  {isEngineReady ? '已就绪' : '需配置 Key'}
                 </span>
-                <span className="cg-provider-desc">{p.desc}</span>
-              </Button>
-            ))}
-          </div>
+              </div>
+              <p className="cg-engine-desc">{currentProvider.desc}</p>
+            </div>
+          )}
         </div>
 
         {/* Key 缺失提示 */}
@@ -421,11 +488,11 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         <div className="cg-field">
           <span className="cg-label">图像提示词</span>
           <Textarea
-            className="cg-prompt-input"
+            className="ui-textarea cg-prompt-input"
             value={customPrompt}
             onChange={e => setCustomPrompt(e.target.value)}
             placeholder="描述需要生成的画面"
-            rows={5}
+            rows={3}
           />
         </div>
 
@@ -437,48 +504,76 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         )}
 
         {/* 生成按钮 */}
-        <Button variant="plain"
+        <Button
+          variant="brand"
           className="cg-generate-btn"
           onClick={handleGenerate}
           disabled={isGenerating || !title.trim() || !customPrompt.trim() || !!missingKey}
         >
-          {isGenerating
-            ? <><span className="cg-spinner" /> 生成中…</>
-            : provider === 'qwen-edit' && generatedImage
-              ? '精修封面'
-              : '生成封面'
-          }
+          {isGenerating ? (
+            <>
+              <span className="cg-spinner" aria-hidden="true" />
+              生成中…
+            </>
+          ) : (
+            <>
+              <Sparkles size={15} aria-hidden="true" />
+              {provider === 'qwen-edit' && generatedImage ? '精修封面' : '生成封面'}
+            </>
+          )}
         </Button>
 
       </div>
 
-      {/* ── 右列：预览 ── */}
+      {/* ── 右列：预览画廊卡片 ── */}
       <div className="cg-preview">
+        <div className="cg-preview-header">
+          <span className="cg-preview-title">公众号封面预览</span>
+          <span className="cg-ratio-badge">2.35 : 1</span>
+        </div>
+
         {generatedImage ? (
           <>
             <div className="cg-preview-frame">
-              <img src={generatedImage} alt={`《${title.trim() || '未命名文章'}》封面预览`} className="cg-preview-img" />
+              {previewBroken ? (
+                <div className="cg-preview-fallback">
+                  <ImageOff size={28} aria-hidden="true" />
+                  <span>封面图片加载失败，可重新生成或粘贴新图片替换</span>
+                </div>
+              ) : (
+                <img
+                  src={generatedImage}
+                  alt={`《${title.trim() || '未命名文章'}》封面预览`}
+                  className="cg-preview-img"
+                  onError={() => setPreviewBroken(true)}
+                />
+              )}
             </div>
+
             <div className="cg-preview-actions">
-              <Button variant="plain" className="cg-action-btn cg-action-btn--primary" onClick={handleDownload}>
+              <Button variant="brand" onClick={handleDownload} disabled={previewBroken}>
+                <Download size={14} aria-hidden="true" />
                 下载封面
               </Button>
-              <Button variant="plain"
-                className="cg-action-btn"
+              <Button
+                variant="secondary"
                 onClick={handleSaveToLibrary}
-                disabled={isSavingToLibrary}
+                disabled={isSavingToLibrary || previewBroken}
               >
+                <BookmarkPlus size={14} aria-hidden="true" />
                 {isSavingToLibrary ? '保存中...' : '保存到图片库'}
               </Button>
-              <Button variant="plain"
-                className="cg-action-btn"
+              <Button
+                variant="secondary"
                 onClick={handleGenerate}
                 disabled={isGenerating}
               >
+                <RefreshCw size={14} aria-hidden="true" />
                 重新生成
               </Button>
             </div>
-            {/* 已有封面时也保留粘贴区，方便替换 */}
+
+            {/* 已有封面时保留紧凑粘贴替换区 */}
             <div
               ref={pasteZoneRef}
               className={`cg-paste-zone cg-paste-zone--compact ${isDragOver ? 'drag-over' : ''}`}
@@ -489,12 +584,13 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
             >
-              粘贴或拖入图片替换封面（Ctrl+V）
+              <ClipboardPaste size={14} aria-hidden="true" />
+              <span>粘贴或拖入图片替换封面（Ctrl+V）</span>
             </div>
           </>
         ) : (
           <>
-            {/* 空状态：粘贴区作为主入口 */}
+            {/* 空状态：粘贴/拖入区作为主画布入口 */}
             <div
               ref={pasteZoneRef}
               className={`cg-paste-zone ${isDragOver ? 'drag-over' : ''}`}
@@ -506,20 +602,15 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
               onDrop={handleDrop}
             >
               <div className="cg-paste-icon">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="9" y="2" width="6" height="4" rx="1"/>
-                  <path d="M9 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2h-3"/>
-                  <path d="M12 11v6M9 14l3-3 3 3"/>
-                </svg>
+                <ClipboardPaste size={28} strokeWidth={1.6} aria-hidden="true" />
               </div>
               <p className="cg-paste-title">粘贴剪贴板图片</p>
               <p className="cg-paste-hint">点击此处后按 Ctrl+V，或直接拖入图片文件</p>
             </div>
+
             <div className="cg-preview-empty">
-              <div className="cg-empty-inner">
-                <p className="cg-empty-title">或配置左侧选项后点击「生成封面」</p>
-                <p className="cg-empty-hint">公众号 / 今日头条推荐比例 2.35:1 · 小红书长文可复用此封面</p>
-              </div>
+              <p className="cg-empty-title">或配置左侧模型与提示词后点击「生成封面」</p>
+              <p className="cg-empty-hint">公众号 / 今日头条推荐比例 2.35:1 · 小红书长文可复用此封面</p>
             </div>
           </>
         )}

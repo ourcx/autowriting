@@ -135,7 +135,9 @@ export default function ProductionGuidance({ article, materials, articleToutiao,
         <label className="pg-feedback-label">下次还想保留的表达（从正文粘贴，每行一条，最多 10 条）
           <Textarea value={expressions} onChange={event => setExpressions(event.target.value)} placeholder="只填你明确认可的表达；留空也可以。"/>
         </label>
-        <Button variant="plain" className="btn btn-secondary" onClick={() => void saveFeedback()} disabled={!articleId || savingFeedback}>{savingFeedback ? "保存中…" : "保存写作取舍"}</Button>
+        <div className="pg-feedback-actions">
+          <Button variant="brand" className="pg-submit-btn" onClick={() => void saveFeedback()} disabled={!articleId || savingFeedback}>{savingFeedback ? "保存中…" : "保存写作取舍"}</Button>
+        </div>
         {!articleId && <p className="pg-help">此稿仅保存在浏览器中，移到服务器后可积累账号经验。</p>}
         {insights?.creatorExperiences?.slice(0, 3).map(item => <p className="pg-help" key={item.articleId}>
           <a href={`${articleEditorUrl(item.articleId)}?tab=analysis`}>{item.articleId}</a> · {item.layer === "general" ? "综合取舍" : WRITING_DNA_LAYER_LABELS[item.layer]}：{item.note || "已记录保留表达"}

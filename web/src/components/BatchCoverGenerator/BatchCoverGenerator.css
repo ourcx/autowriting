@@ -1,87 +1,82 @@
+/* ── BatchCoverGenerator — Dashy Editorial Studio ─────────────────────────── */
+
 .batch-modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(10, 10, 10, 0.3);
+  inset: 0;
+  background: rgba(22, 22, 20, 0.42);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  padding: var(--spacing-lg);
+  padding: 24px;
 }
 
 .batch-modal {
-  background: var(--color-canvas);
-  border-radius: var(--rounded-xl);
-  box-shadow: 0 10px 40px rgba(10, 10, 10, 0.15);
-  max-width: 600px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-lg);
+  max-width: 620px;
   width: 100%;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-hairline);
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-lg);
-  border-bottom: 1px solid var(--color-hairline);
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--neutral-200);
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ink);
 }
 
 .modal-header h2 {
   margin: 0;
-  font-family: 'Inter', sans-serif;
-  font-size: 24px;
+  font-family: var(--font-ui);
+  font-size: 18px;
   font-weight: 600;
   color: var(--color-ink);
-  letter-spacing: -0.3px;
+  letter-spacing: -0.015em;
 }
 
 .btn-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  min-height: 34px;
   padding: 0;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--color-ink);
-  transition: all 0.2s ease;
-  border-radius: var(--rounded-md);
-}
-
-.btn-close:hover {
-  background: var(--color-surface-card);
 }
 
 .modal-content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--spacing-lg);
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: 20px;
 }
 
-/* 表单部分 */
+/* ── Form sections ────────────────────────────────────────────────────────── */
+
 .form-section {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: 10px;
 }
 
 .form-label {
   font-family: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-body-strong);
 }
 
 .section-header {
@@ -91,80 +86,100 @@
 }
 
 .count-badge {
-  display: inline-block;
-  padding: 4px 12px;
-  background: var(--color-brand-teal);
-  color: var(--color-on-dark);
-  border-radius: var(--rounded-md);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-800);
+  border-radius: var(--rounded-pill);
+  font-size: 11.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-/* API 提供商选择 */
+/* ── Provider options ─────────────────────────────────────────────────────── */
+
 .provider-options {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: 8px;
 }
 
 .radio-option {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) var(--spacing-sm);
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--color-canvas);
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
   cursor: pointer;
-  border-radius: var(--rounded-md);
-  transition: all 0.2s ease;
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
 
 .radio-option:hover {
-  background: var(--color-surface-card);
+  border-color: var(--neutral-300);
 }
 
-.radio-option input[type='radio'] {
-  cursor: pointer;
-  accent-color: var(--color-brand-teal);
+.radio-option.is-selected {
+  background: var(--brand-50);
+  border-color: var(--brand-300);
 }
 
 .radio-option span {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--color-ink);
+  font-weight: 500;
 }
 
-/* 封面列表 */
+.provider-ready-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  background: var(--brand-100);
+  border-radius: var(--rounded-pill);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand-800);
+}
+
+/* ── Cover config list ────────────────────────────────────────────────────── */
+
 .covers-list {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: 12px;
 }
 
 .cover-config {
   display: grid;
-  grid-template-columns: 40px 1fr auto;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
-  background: var(--color-surface-card);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-lg);
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 14px;
+  background: var(--color-canvas);
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-md);
 }
 
 .config-number {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  background: var(--color-brand-teal);
-  color: var(--color-on-dark);
-  border-radius: var(--rounded-md);
+  width: 32px;
+  height: 32px;
+  background: var(--brand-800);
+  color: var(--color-on-primary);
+  border-radius: var(--rounded-sm);
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .config-fields {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: 10px;
+  min-width: 0;
 }
 
 .field-group {
@@ -176,102 +191,47 @@
 .field-group label {
   font-size: 12px;
   font-weight: 500;
-  color: var(--color-body);
-}
-
-.input-field,
-.textarea-field,
-.select-field {
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
-  color: var(--color-ink);
-  background: var(--color-canvas);
-  transition: all 0.2s ease;
-}
-
-.input-field:focus,
-.textarea-field:focus,
-.select-field:focus {
-  outline: none;
-  border-color: var(--color-brand-teal);
-  box-shadow: 0 0 0 2px rgba(26, 58, 58, 0.1);
-}
-
-.textarea-field {
-  resize: vertical;
-  min-height: 60px;
+  color: var(--color-muted);
 }
 
 .field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-sm);
+  gap: 10px;
 }
 
 .btn-remove {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  min-height: 34px;
   padding: 0;
-  background: transparent;
-  border: 1px solid var(--color-error);
-  border-radius: var(--rounded-md);
-  cursor: pointer;
-  color: var(--color-error);
-  transition: all 0.2s ease;
-}
-
-.btn-remove:hover {
-  background: var(--color-error);
-  color: var(--color-on-primary);
 }
 
 .btn-add-cover {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-sm);
-  background: transparent;
-  border: 2px dashed var(--color-hairline);
-  border-radius: var(--rounded-lg);
-  cursor: pointer;
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 500;
-  transition: all 0.2s ease;
+  width: 100%;
+  min-height: 38px;
+  border-style: dashed;
 }
 
-.btn-add-cover:hover {
-  border-color: var(--color-brand-teal);
-  color: var(--color-brand-teal);
-  background: rgba(26, 58, 58, 0.05);
-}
+/* ── Progress bar ─────────────────────────────────────────────────────────── */
 
-/* 进度条 */
 .progress-section {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: 6px;
 }
 
 .progress-bar {
   width: 100%;
-  height: 8px;
-  background: var(--color-hairline);
-  border-radius: 4px;
+  height: 6px;
+  background: var(--neutral-200);
+  border-radius: var(--rounded-pill);
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--color-brand-teal), var(--color-brand-mint));
-  transition: width 0.3s ease;
+  background: linear-gradient(90deg, var(--brand-800), var(--brand-500));
+  transition: width 240ms var(--ease-out);
 }
 
 .progress-text {
@@ -279,41 +239,57 @@
   font-size: 12px;
   color: var(--color-muted);
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 结果展示 */
+/* ── Results view ─────────────────────────────────────────────────────────── */
+
 .results-container {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--spacing-sm);
-  padding: var(--spacing-lg);
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+  padding: 20px 22px;
   overflow-y: auto;
   max-height: 500px;
 }
 
 .result-item {
   position: relative;
-  border-radius: var(--rounded-lg);
+  border-radius: var(--rounded-md);
   overflow: hidden;
-  background: var(--color-surface-card);
-  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
 }
 
 .result-item img {
   width: 100%;
-  height: 150px;
+  aspect-ratio: 16 / 10;
   object-fit: cover;
   display: block;
 }
 
+.result-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--neutral-100);
+  color: var(--color-muted);
+  font-size: 11.5px;
+}
+
 .result-info {
-  padding: var(--spacing-xs);
-  background: var(--color-canvas);
+  padding: 10px;
+  background: var(--color-surface);
 }
 
 .result-info h4 {
   margin: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--color-ink);
   overflow: hidden;
@@ -323,91 +299,50 @@
 
 .cached-badge {
   display: inline-block;
-  margin-top: 4px;
+  margin-top: 6px;
   padding: 2px 6px;
-  background: var(--color-brand-teal);
-  color: var(--color-on-dark);
-  font-size: 10px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-800);
+  font-size: 10.5px;
   font-weight: 600;
   border-radius: var(--rounded-xs);
 }
 
 .warning {
-  margin: 4px 0 0 0;
+  margin: 6px 0 0;
   font-size: 11px;
-  color: var(--color-error);
+  color: var(--rose-700);
 }
 
-/* 底部按钮 */
+/* ── Modal footer ─────────────────────────────────────────────────────────── */
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-lg);
-  border-top: 1px solid var(--color-hairline);
-  background: var(--color-surface-card);
-}
-
-.btn {
-  padding: 10px 20px;
-  border: none;
-  border-radius: var(--rounded-md);
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  height: 44px;
-}
-
-.btn-secondary {
-  background: transparent;
-  color: var(--color-ink);
-  border: 1px solid var(--color-hairline);
-}
-
-.btn-secondary:hover:not(:disabled) {
+  gap: 10px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--neutral-200);
   background: var(--color-canvas);
-  border-color: var(--color-brand-teal);
-  color: var(--color-brand-teal);
 }
 
-.btn-primary {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
+/* ── Responsive ───────────────────────────────────────────────────────────── */
 
-.btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-active);
-  box-shadow: 0 4px 12px rgba(10, 10, 10, 0.15);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* 响应式设计 */
 @media (max-width: 600px) {
+  .batch-modal-overlay {
+    padding: 12px;
+  }
+
   .batch-modal {
     max-width: 100%;
-    max-height: 100vh;
+    max-height: 96vh;
   }
 
-  .modal-header {
-    padding: var(--spacing-md);
-  }
-
-  .modal-header h2 {
-    font-size: 20px;
-  }
-
-  .modal-content {
-    padding: var(--spacing-md);
-    gap: var(--spacing-md);
+  .modal-header,
+  .modal-content,
+  .results-container,
+  .modal-footer {
+    padding: 16px;
   }
 
   .field-row {
@@ -415,17 +350,14 @@
   }
 
   .results-container {
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    padding: var(--spacing-md);
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   }
 
   .modal-footer {
-    padding: var(--spacing-md);
     flex-direction: column-reverse;
   }
 
-  .btn {
+  .modal-footer .ui-button {
     width: 100%;
-    justify-content: center;
   }
 }

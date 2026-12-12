@@ -238,8 +238,10 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
           </div>
           <div className={`gc-drafts${comparing ? " gc-drafts--compare" : ""}`}>
       {view === "setup" && <div className="gc-settings">
-        <h3>本次生成设置</h3>
-        <p>选好平台、形式和配图方式后开始生成，候选稿会保留在左侧。</p>
+        <div className="gc-settings-head">
+          <h3>本次生成设置</h3>
+          <p>选好平台、形式和配图方式后开始生成，候选稿会保留在左侧。</p>
+        </div>
         <div className="gc-settings-controls">
           <fieldset className="gc-choice">
             <legend>生成平台</legend>
@@ -314,10 +316,12 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             <Checkbox checked={terminalTools} onCheckedChange={setTerminalTools}>终端整理资料</Checkbox>
           </div>
         </div>
-        <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "真实图片不足时将自动调用平台已配置的生图模型（通义万相 / 豆包 / 智谱 / SiliconFlow 等）补图，并在图注明示 AI 生成。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
-        {writingMode === "image_story" && <p>默认目标 6 张图，要求模型至少配 2 张；正文以 300–600 字为目标。缺图不会中断正文生成。</p>}
-        <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。生成开始时，AI 会按实际内容场景建立 Markdown 目录和文件；写作时只读取当前任务需要的文件，原素材不会被修改。</p>
-        <p>先查历史文章和公开网页，再写作、审稿和优化。浏览器验证码处理需要当前模型支持看图。</p>
+        <div className="gc-settings-notes">
+          <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "真实图片不足时将自动调用平台已配置的生图模型（通义万相 / 豆包 / 智谱 / SiliconFlow 等）补图，并在图注明示 AI 生成。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
+          {writingMode === "image_story" && <p>默认目标 6 张图，要求模型至少配 2 张；正文以 300–600 字为目标。缺图不会中断正文生成。</p>}
+          <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。生成开始时，AI 会按实际内容场景建立 Markdown 目录和文件；写作时只读取当前任务需要的文件，原素材不会被修改。</p>
+          <p>先查历史文章和公开网页，再写作、审稿和优化。浏览器验证码处理需要当前模型支持看图。</p>
+        </div>
       </div>}
             {view === "trace" && active && <CandidateTrajectory key={active.id} candidate={active} now={now} />}
             {(view === "draft" || comparing) && shown.map(row => <article className="gc-draft" key={row.id}>

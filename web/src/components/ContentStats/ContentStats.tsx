@@ -1,3 +1,4 @@
+import axios from 'axios'
 import Button from "../Button/Button"
 import { useState, useEffect, useRef } from 'react'
 import {
@@ -236,16 +237,16 @@ function ScoreBar({ label, score, dim }: { label: string; score: number; dim: st
 
 function IssueItem({ issue }: { issue: Issue }) {
   const [open, setOpen] = useState(false)
-  const levelMap = {
-    error: { label: '严重', color: 'var(--color-error)',   bg: '#fff5f5', border: '#fca5a5' },
-    warn:  { label: '警告', color: 'var(--color-warning)', bg: '#fffbeb', border: '#fcd34d' },
-    info:  { label: '建议', color: 'var(--color-muted)',   bg: 'var(--color-surface-soft)', border: 'var(--color-hairline)' },
-  }
-  const lv = levelMap[issue.level]
+  const levelLabelMap = {
+    error: '严重',
+    warn:  '警告',
+    info:  '建议',
+  } as const
+  const label = levelLabelMap[issue.level]
   return (
-    <div className="issue-item" style={{ borderLeftColor: lv.color, background: lv.bg }}>
+    <div className={`issue-item issue-item--${issue.level}`}>
       <div className="issue-header" onClick={() => setOpen(v => !v)}>
-        <span className="issue-badge" style={{ color: lv.color }}>{lv.label}</span>
+        <span className={`issue-badge issue-badge--${issue.level}`}>{label}</span>
         <span className="issue-type">{issue.type}</span>
         {issue.quote && (
           <span className="issue-quote">「{issue.quote.slice(0, 22)}{issue.quote.length > 22 ? '……' : ''}」</span>
@@ -262,25 +263,26 @@ function IssueItem({ issue }: { issue: Issue }) {
   )
 }
 
-// ── Clay 设计系统：动态 UI 块渲染器 ──────────────────────────────────────────
-// 每种 block 对应一张饱和色卡片，颜色循环：pink → lavender → peach → teal → ochre
+// ── Warm-Stone + Editorial Emerald：动态诊断卡片渲染器 ────────────────────────
 
-const BLOCK_THEMES = {
-  'cliche-diff':     { bg: '#ff4d8b', text: '#fff',    accent: 'rgba(255,255,255,0.25)', label: '套话修改' },
-  'data-suggestion': { bg: '#b8a4ed', text: '#0a0a0a', accent: 'rgba(10,10,10,0.12)',   label: '数据补充' },
-  'lead-rewrite':    { bg: '#ffb084', text: '#0a0a0a', accent: 'rgba(10,10,10,0.12)',   label: '开头改写' },
-  'structure-map':   { bg: '#1a3a3a', text: '#fff',    accent: 'rgba(255,255,255,0.2)', label: '结构诊断' },
-  'highlight-quote': { bg: '#e8b94a', text: '#0a0a0a', accent: 'rgba(10,10,10,0.12)',   label: '文章金句' },
-  'html':            { bg: '#2d3748', text: '#fff',    accent: 'rgba(255,255,255,0.15)', label: '自定义面板' },
+const BLOCK_META = {
+  'cliche-diff':     { variant: 'cliche',    label: '套话修改' },
+  'data-suggestion': { variant: 'data',      label: '数据补充' },
+  'lead-rewrite':    { variant: 'lead',      label: '开头改写' },
+  'structure-map':   { variant: 'structure', label: '结构诊断' },
+  'highlight-quote': { variant: 'quote',     label: '文章金句' },
+  'html':            { variant: 'html',      label: '自定义面板' },
 } as const
 
 // Skeleton 占位块（流式加载中）
 function UIBlockSkeleton({ type }: { type: string }) {
-  const theme = BLOCK_THEMES[type as keyof typeof BLOCK_THEMES] || BLOCK_THEMES['cliche-diff']
+  const meta = BLOCK_META[type as keyof typeof BLOCK_META] || BLOCK_META['cliche-diff']
   return (
-    <div className="clay-card clay-card--skeleton" style={{ background: theme.bg }}>
-      <div className="clay-card-label" style={{ color: theme.text, opacity: 0.6 }}>{theme.label}</div>
-      <div className="clay-skeleton-lines" style={{ '--accent': theme.accent } as React.CSSProperties}>
+    <div className={`clay-card clay-card--${meta.variant} clay-card--skeleton`}>
+      <div className="clay-card-header">
+        <span className="clay-card-label">{meta.label}</span>
+      </div>
+      <div className="clay-skeleton-lines">
         <div className="clay-skel-line clay-skel-line--title" />
         <div className="clay-skel-line" />
         <div className="clay-skel-line clay-skel-line--short" />
@@ -290,27 +292,25 @@ function UIBlockSkeleton({ type }: { type: string }) {
 }
 
 function UIBlockClicheDiffRenderer({ block }: { block: UIBlockClicheDiff }) {
-  const theme = BLOCK_THEMES['cliche-diff']
+  const meta = BLOCK_META['cliche-diff']
   return (
-    <div className="clay-card clay-card--cliche" style={{ background: theme.bg }}>
+    <div className="clay-card clay-card--cliche">
       <div className="clay-card-header">
-        <span className="clay-card-label" style={{ color: theme.text }}>{theme.label}</span>
-        <span className="clay-card-count" style={{ background: theme.accent, color: theme.text }}>
-          {block.items.length} 处
-        </span>
+        <span className="clay-card-label">{meta.label}</span>
+        <span className="clay-card-count">{block.items.length} 处</span>
       </div>
-      <div className="clay-card-title" style={{ color: theme.text }}>{block.title}</div>
+      <div className="clay-card-title">{block.title}</div>
       <div className="clay-cliche-list">
         {block.items.map((item, i) => (
           <div key={i} className="clay-cliche-item">
             <div className="clay-cliche-bad">
-              <span className="clay-cliche-tag" style={{ background: 'rgba(0,0,0,0.2)', color: theme.text }}>原文</span>
-              <span className="clay-cliche-text" style={{ color: theme.text }}>「{item.original}」</span>
+              <span className="clay-cliche-tag clay-cliche-tag--bad">原文</span>
+              <span className="clay-cliche-text">「{item.original}」</span>
             </div>
-            <div className="clay-cliche-arrow" style={{ color: theme.text }}>↓</div>
-            <div className="clay-cliche-good" style={{ background: 'rgba(255,255,255,0.18)', borderRadius: 10 }}>
-              <span className="clay-cliche-tag" style={{ background: 'rgba(255,255,255,0.3)', color: theme.text }}>改为</span>
-              <span className="clay-cliche-text" style={{ color: theme.text }}>{item.suggestion}</span>
+            <div className="clay-cliche-arrow">↓</div>
+            <div className="clay-cliche-good">
+              <span className="clay-cliche-tag clay-cliche-tag--good">改为</span>
+              <span className="clay-cliche-text">{item.suggestion}</span>
             </div>
           </div>
         ))}
@@ -320,23 +320,21 @@ function UIBlockClicheDiffRenderer({ block }: { block: UIBlockClicheDiff }) {
 }
 
 function UIBlockDataSuggestionRenderer({ block }: { block: UIBlockDataSuggestion }) {
-  const theme = BLOCK_THEMES['data-suggestion']
+  const meta = BLOCK_META['data-suggestion']
   return (
-    <div className="clay-card clay-card--data" style={{ background: theme.bg }}>
+    <div className="clay-card clay-card--data">
       <div className="clay-card-header">
-        <span className="clay-card-label" style={{ color: theme.text }}>{theme.label}</span>
-        <span className="clay-card-count" style={{ background: theme.accent, color: theme.text }}>
-          {block.items.length} 处
-        </span>
+        <span className="clay-card-label">{meta.label}</span>
+        <span className="clay-card-count">{block.items.length} 处</span>
       </div>
-      <div className="clay-card-title" style={{ color: theme.text }}>{block.title}</div>
+      <div className="clay-card-title">{block.title}</div>
       <div className="clay-data-list">
         {block.items.map((item, i) => (
-          <div key={i} className="clay-data-item" style={{ background: theme.accent, borderRadius: 12 }}>
-            <div className="clay-data-claim" style={{ color: theme.text }}>
+          <div key={i} className="clay-data-item">
+            <div className="clay-data-claim">
               <span className="clay-data-tag">空泛</span>「{item.claim}」
             </div>
-            <div className="clay-data-hint" style={{ color: theme.text, opacity: 0.85 }}>
+            <div className="clay-data-hint">
               建议补充：{item.dataHint}
             </div>
           </div>
@@ -347,27 +345,27 @@ function UIBlockDataSuggestionRenderer({ block }: { block: UIBlockDataSuggestion
 }
 
 function UIBlockStructureMapRenderer({ block }: { block: UIBlockStructureMap }) {
-  const theme = BLOCK_THEMES['structure-map']
-  const statusDot = {
-    good:  { bg: '#22c55e', label: '好' },
-    warn:  { bg: '#f59e0b', label: '注意' },
-    error: { bg: '#ef4444', label: '问题' },
-  }
+  const meta = BLOCK_META['structure-map']
+  const statusLabel = {
+    good:  '好',
+    warn:  '注意',
+    error: '问题',
+  } as const
   return (
-    <div className="clay-card clay-card--structure" style={{ background: theme.bg }}>
+    <div className="clay-card clay-card--structure">
       <div className="clay-card-header">
-        <span className="clay-card-label" style={{ color: theme.text }}>{theme.label}</span>
+        <span className="clay-card-label">{meta.label}</span>
       </div>
-      <div className="clay-card-title" style={{ color: theme.text }}>{block.title}</div>
+      <div className="clay-card-title">{block.title}</div>
       <div className="clay-struct-list">
         {block.sections.map((sec, i) => {
-          const dot = statusDot[sec.status] || statusDot.warn
+          const status = sec.status in statusLabel ? sec.status : 'warn'
           return (
             <div key={i} className="clay-struct-item">
-              <div className="clay-struct-dot" style={{ background: dot.bg }} title={dot.label} />
+              <div className={`clay-struct-dot clay-struct-dot--${status}`} title={statusLabel[status]} />
               <div className="clay-struct-content">
-                <div className="clay-struct-heading" style={{ color: theme.text }}>{sec.heading}</div>
-                <div className="clay-struct-note" style={{ color: theme.text, opacity: 0.75 }}>{sec.note}</div>
+                <div className="clay-struct-heading">{sec.heading}</div>
+                <div className="clay-struct-note">{sec.note}</div>
               </div>
             </div>
           )
@@ -378,7 +376,7 @@ function UIBlockStructureMapRenderer({ block }: { block: UIBlockStructureMap }) 
 }
 
 function UIBlockLeadRewriteRenderer({ block }: { block: UIBlockLeadRewrite }) {
-  const theme = BLOCK_THEMES['lead-rewrite']
+  const meta = BLOCK_META['lead-rewrite']
   const [copied, setCopied] = useState(false)
   const handleCopy = () => {
     navigator.clipboard.writeText(block.rewritten).then(() => {
@@ -387,24 +385,23 @@ function UIBlockLeadRewriteRenderer({ block }: { block: UIBlockLeadRewrite }) {
     })
   }
   return (
-    <div className="clay-card clay-card--lead" style={{ background: theme.bg }}>
+    <div className="clay-card clay-card--lead">
       <div className="clay-card-header">
-        <span className="clay-card-label" style={{ color: theme.text }}>{theme.label}</span>
+        <span className="clay-card-label">{meta.label}</span>
       </div>
-      <div className="clay-card-title" style={{ color: theme.text }}>{block.title}</div>
+      <div className="clay-card-title">{block.title}</div>
       <div className="clay-lead-panels">
-        <div className="clay-lead-panel clay-lead-panel--before" style={{ background: 'rgba(0,0,0,0.1)' }}>
-          <div className="clay-lead-tag" style={{ color: theme.text, opacity: 0.6 }}>原开头</div>
-          <div className="clay-lead-text" style={{ color: theme.text, opacity: 0.8 }}>{block.original}</div>
+        <div className="clay-lead-panel clay-lead-panel--before">
+          <div className="clay-lead-tag">原开头</div>
+          <div className="clay-lead-text">{block.original}</div>
         </div>
-        <div className="clay-lead-divider" style={{ color: theme.text }}>AI 改写 ↓</div>
-        <div className="clay-lead-panel clay-lead-panel--after" style={{ background: 'rgba(255,255,255,0.22)' }}>
-          <div className="clay-lead-tag" style={{ color: theme.text }}>改写后</div>
-          <div className="clay-lead-text" style={{ color: theme.text, fontWeight: 500 }}>{block.rewritten}</div>
+        <div className="clay-lead-divider">AI 改写 ↓</div>
+        <div className="clay-lead-panel clay-lead-panel--after">
+          <div className="clay-lead-tag">改写后</div>
+          <div className="clay-lead-text clay-lead-text--after">{block.rewritten}</div>
           <Button variant="plain"
             className="clay-lead-copy"
             onClick={handleCopy}
-            style={{ background: theme.text, color: theme.bg }}
           >
             {copied ? '已复制' : '复制'}
           </Button>
@@ -415,17 +412,17 @@ function UIBlockLeadRewriteRenderer({ block }: { block: UIBlockLeadRewrite }) {
 }
 
 function UIBlockHighlightQuoteRenderer({ block }: { block: UIBlockHighlightQuote }) {
-  const theme = BLOCK_THEMES['highlight-quote']
+  const meta = BLOCK_META['highlight-quote']
   return (
-    <div className="clay-card clay-card--quote" style={{ background: theme.bg }}>
+    <div className="clay-card clay-card--quote">
       <div className="clay-card-header">
-        <span className="clay-card-label" style={{ color: theme.text }}>{theme.label}</span>
+        <span className="clay-card-label">{meta.label}</span>
       </div>
-      <div className="clay-card-title" style={{ color: theme.text }}>{block.title}</div>
+      <div className="clay-card-title">{block.title}</div>
       <div className="clay-quote-list">
         {block.quotes.map((q, i) => (
-          <div key={i} className="clay-quote-item" style={{ borderLeftColor: theme.text }}>
-            <span className="clay-quote-text" style={{ color: theme.text }}>{q}</span>
+          <div key={i} className="clay-quote-item">
+            <span className="clay-quote-text">{q}</span>
           </div>
         ))}
       </div>
@@ -469,14 +466,14 @@ function DynamicUIBlocks({
             case 'lead-rewrite':    return <UIBlockLeadRewriteRenderer    key={i} block={block} />
             case 'highlight-quote': return <UIBlockHighlightQuoteRenderer key={i} block={block} />
             case 'html': {
-              const theme = BLOCK_THEMES['html']
+              const meta = BLOCK_META['html']
               return (
-                <div className="clay-card clay-card--html" style={{ background: theme.bg }} key={i}>
+                <div className="clay-card clay-card--html" key={i}>
                   <div className="clay-card-header">
-                    <span className="clay-card-label" style={{ color: theme.text }}>{theme.label}</span>
+                    <span className="clay-card-label">{meta.label}</span>
                   </div>
                   {block.title && (
-                    <div className="clay-card-title" style={{ color: theme.text }}>{block.title}</div>
+                    <div className="clay-card-title">{block.title}</div>
                   )}
                   <div
                     className="clay-html-content"
@@ -527,15 +524,13 @@ export default function ContentStats({ content, title, articleId, task, onArticl
   // 挂载时加载最近一次分析结果
   useEffect(() => {
     if (!articleId) return
-    const token = localStorage.getItem('auth_token')
-    fetch(`/api/articles/${articleId}/analyses?limit=1`, {
-      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-    })
-      .then(r => r.ok ? r.json() : null)
-      .then((data: AnalysisResult[] | null) => {
-        if (data && data[0]) setResult(data[0])
+    let cancelled = false
+    axios.get<AnalysisResult[]>(`/api/articles/${articleId}/analyses?limit=1`)
+      .then(({ data }) => {
+        if (!cancelled && Array.isArray(data) && data[0]) setResult(data[0])
       })
       .catch(() => {})
+    return () => { cancelled = true }
   }, [articleId])
 
   const checks = runChecks(content, title, task)
@@ -643,7 +638,6 @@ export default function ContentStats({ content, title, articleId, task, onArticl
         const decoder = new TextDecoder('utf-8')
         let   lineBuf  = ''
         let   curEvent = ''
-        let   accumulated = ''
 
         while (true) {
           const { done, value } = await reader.read()
@@ -665,8 +659,6 @@ export default function ContentStats({ content, title, articleId, task, onArticl
 
               if (evt === 'progress') {
                 setAnalyzeProgress(payload.message as string)
-              } else if (evt === 'chunk') {
-                accumulated += payload.text as string
               } else if (evt === 'partial-result') {
                 // 增量更新：流式渲染已解析的部分
                 setResult(prev => ({
@@ -1101,7 +1093,7 @@ export default function ContentStats({ content, title, articleId, task, onArticl
               </div>
             )}
 
-            {/* ── 动态 UI 块（Clay 设计系统，流式渲染） ── */}
+            {/* ── 动态诊断卡片（流式渲染） ── */}
             <DynamicUIBlocks blocks={result.uiBlocks} analyzing={analyzing} />
 
           </div>

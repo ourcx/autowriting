@@ -1,4 +1,4 @@
-import { Input, Textarea } from "../FormControls/FormControls"
+import { Checkbox, Collapse, Input, Textarea } from "../FormControls/FormControls"
 import Button from "../Button/Button"
 import React, { useState, useRef, useCallback, useEffect } from 'react'
 import { toast } from '../Toast/Toast'
@@ -819,13 +819,15 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
             {receipt.status === "succeeded" ? <>
               <Check size={14} /><span>最近一次已保存到微信草稿箱 · {new Date(receipt.at).toLocaleString()}</span>
               <a href="/drafts">查看微信草稿</a>
-              <details><summary>回执详情</summary><code>{receipt.mediaId}</code></details>
+              <Collapse className="wr-receipt-details" label="回执详情">
+                <code>{receipt.mediaId}</code>
+              </Collapse>
             </>
               : receipt.status === "failed" ? "上次推送未成功，可以重试。" : <>
                 上次请求的结果尚未确认。请先打开<a href="/drafts" target="_blank" rel="noreferrer">微信草稿箱</a>核对。
-                <Input aria-label="草稿 media_id" value={confirmationId} onChange={event => setConfirmationId(event.target.value)} placeholder="已找到草稿的 media_id" />
-                <Button variant="plain" className="btn btn-secondary btn-small" disabled={pushing || !confirmationId.trim()} onClick={() => void confirmReceipt()}>核对回执</Button>
-                <Button variant="plain" className="btn btn-secondary btn-small" disabled={pushing} onClick={() => void confirmReceipt(true)}>已核对，草稿未生成</Button>
+                <Input className="wr-receipt-input" aria-label="草稿 media_id" value={confirmationId} onChange={event => setConfirmationId(event.target.value)} placeholder="已找到草稿的 media_id" />
+                <Button variant="secondary" className="wr-receipt-btn" disabled={pushing || !confirmationId.trim()} onClick={() => void confirmReceipt()}>核对回执</Button>
+                <Button variant="secondary" className="wr-receipt-btn" disabled={pushing} onClick={() => void confirmReceipt(true)}>已核对，草稿未生成</Button>
               </>}
           </div>}
           {/* 顶部工具栏 */}
@@ -1284,9 +1286,9 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
               </div>
               <div className="wr-xhs-settings-card wr-xhs-settings-card--mint">
                 <div className="wr-xhs-settings-title"><Sparkles size={15} /><span>封面信息</span></div>
-                <label className="wr-xhs-toggle"><Input type="checkbox" checked={xhsShowAuthor} onChange={event => setXhsShowAuthor(event.target.checked)} /> 显示作者</label>
-                <label className="wr-xhs-toggle"><Input type="checkbox" checked={xhsShowReadingTime} disabled={charCount < 1500} onChange={event => setXhsShowReadingTime(event.target.checked)} /> 显示字数和时长 {charCount < 1500 ? '（满 1500 字可用）' : ''}</label>
-                <label className="wr-xhs-toggle"><Input type="checkbox" checked={xhsShowSummary} onChange={event => setXhsShowSummary(event.target.checked)} /> 显示摘要</label>
+                <Checkbox className="wr-xhs-toggle" checked={xhsShowAuthor} onCheckedChange={setXhsShowAuthor}>显示作者</Checkbox>
+                <Checkbox className="wr-xhs-toggle" checked={xhsShowReadingTime} disabled={charCount < 1500} onCheckedChange={setXhsShowReadingTime}>显示字数和时长 {charCount < 1500 ? '（满 1500 字可用）' : ''}</Checkbox>
+                <Checkbox className="wr-xhs-toggle" checked={xhsShowSummary} onCheckedChange={setXhsShowSummary}>显示摘要</Checkbox>
               </div>
               <p className="wr-xhs-note">流程：同步排版到“写长文” → 选择模板与封面 → 等待自动保存 → 进入下一步 → 填入 AI 生成的标题、话题与原创声明 → 发布。地点、可见范围和定时不自动修改。</p>
             </aside>

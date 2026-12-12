@@ -1,7 +1,7 @@
 import { Input, Textarea } from "../FormControls/FormControls"
 import Button from "../Button/Button"
-import { useState } from 'react'
-import { X, Save } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { FileText, X, Save } from 'lucide-react'
 import {
   TaskTemplate,
   createNewTaskTemplate,
@@ -32,13 +32,27 @@ export default function TaskTemplateModal({ initial, onClose, onSaved }: Props) 
     onClose()
   }
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
   return (
     <div className="ttm-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="ttm-dialog">
+      <div className="ttm-dialog" role="dialog" aria-modal="true" aria-label={initial ? '编辑模板' : '新建写作模板'}>
         {/* Header */}
         <div className="ttm-header">
-          <span className="ttm-title">{initial ? '编辑模板' : '新建写作模板'}</span>
-          <Button variant="plain" className="ttm-close" onClick={onClose}><X size={16} /></Button>
+          <div className="ttm-header-copy">
+            <span className="ttm-header-badge" aria-hidden="true"><FileText size={17} /></span>
+            <div>
+              <h2 className="ttm-title">{initial ? '编辑模板' : '新建写作模板'}</h2>
+              <p className="ttm-subtitle">配置常用写作结构与要求，在任务页一键复用</p>
+            </div>
+          </div>
+          <Button variant="plain" className="ttm-close" onClick={onClose} aria-label="关闭模板弹窗"><X size={17} /></Button>
         </div>
 
         {/* Body */}
@@ -80,7 +94,7 @@ export default function TaskTemplateModal({ initial, onClose, onSaved }: Props) 
         </div>
 
         {/* Footer */}
-        <div className="ttm-footer">
+        <div className="ttm-footer ttm-actions">
           <Button variant="plain" className="ttm-btn-cancel" onClick={onClose}>取消</Button>
           <Button variant="plain"
             className="ttm-btn-save"

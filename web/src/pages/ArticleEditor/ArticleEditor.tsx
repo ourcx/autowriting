@@ -33,7 +33,6 @@ import { isExplorationPresetChoice, type ExplorationPresetChoice } from '../../.
 import DeepSeekReadAloud from "./DeepSeekReadAloud"
 import MaterialsCollector from '../../components/MaterialsCollector/MaterialsCollector'
 import TaskTemplateModal from '../../components/TaskTemplateModal/TaskTemplateModal'
-import PageHeader from '../../components/PageHeader/PageHeader'
 import ProductionGuidance, { PlatformVersionSummary } from '../../components/ProductionGuidance/ProductionGuidance'
 import {
   TaskTemplate,
@@ -617,74 +616,115 @@ export default function ArticleEditor() {
         </div>
       )}
 
-      <PageHeader
-        title={<div className="header-title">
-          {editingTitle ? (
-            <Input
-              type="text"
-              value={data.title}
-              onChange={e => setData(prev => ({ ...prev, title: e.target.value }))}
-              onBlur={() => setEditingTitle(false)}
-              onKeyDown={e => { if (e.key === 'Enter') setEditingTitle(false) }}
-              autoFocus
-              className="title-input"
-              aria-label="文章标题"
-              placeholder="输入文章标题..."
-            />
-          ) : (
-            <h1>
-              <Button variant="plain" className="editor-title-button" title="编辑文章标题" onClick={() => setEditingTitle(true)}>
-                <span>{articleTitle}</span>
-                <Edit3 size={15} className="edit-icon" />
-              </Button>
-            </h1>
-          )}
-        </div>}
-        onBack={() => navigate('/')}
-        actions={<div className="header-actions">
-          <Button variant="plain"
-            className="btn btn-ghost"
-            onClick={() => navigate('/account?tab=writing')}
-            title="管理写作 DNA、长期背景和创作证据"
-            aria-label="写作资产"
+      <header className="page-header editor-topbar">
+        <div className="editor-topbar-left">
+          <Button
+            variant="plain"
+            className="editor-brand"
+            onClick={() => navigate('/')}
+            aria-label="返回文章工作台"
+            title="返回文章工作台"
           >
-            <User size={16} />
+            <span className="editor-brand-mark" aria-hidden="true">D</span>
+            <span className="editor-brand-name">Dashy</span>
           </Button>
-          {isAdmin && (
+          <span className="editor-topbar-sep" aria-hidden="true" />
+          <nav className="editor-breadcrumb" aria-label="当前位置">
+            <Button
+              variant="plain"
+              className="editor-crumb-root"
+              onClick={() => navigate('/')}
+            >
+              文章
+            </Button>
+            <ChevronRight size={13} className="editor-crumb-sep" aria-hidden="true" />
+            <div className="header-title">
+              {editingTitle ? (
+                <Input
+                  type="text"
+                  value={data.title}
+                  onChange={e => setData(prev => ({ ...prev, title: e.target.value }))}
+                  onBlur={() => setEditingTitle(false)}
+                  onKeyDown={e => { if (e.key === 'Enter') setEditingTitle(false) }}
+                  autoFocus
+                  className="title-input"
+                  aria-label="文章标题"
+                  placeholder="输入文章标题..."
+                />
+              ) : (
+                <h1>
+                  <Button variant="plain" className="editor-title-button" title="编辑文章标题" onClick={() => setEditingTitle(true)}>
+                    <span>{articleTitle}</span>
+                    <Edit3 size={14} className="edit-icon" />
+                  </Button>
+                </h1>
+              )}
+            </div>
+          </nav>
+        </div>
+        <div className="header-actions editor-topbar-right">
+          <div className="editor-icon-actions">
             <Button variant="plain"
               className="btn btn-ghost"
-              onClick={() => navigate('/admin?tab=ai')}
-              title="平台 AI 模型与生图配置（管理员）"
-              aria-label="AI 平台配置"
+              onClick={() => navigate('/account?tab=writing')}
+              title="管理写作 DNA、长期背景和创作证据"
+              aria-label="写作资产"
             >
-              <Settings size={16} />
+              <User size={16} />
             </Button>
-          )}
-          <Button variant="plain"
-            className="btn btn-ghost"
-            onClick={() => navigate('/styles')}
-            title="管理 CSS 样式模板"
-            aria-label="管理样式"
+            {isAdmin && (
+              <Button variant="plain"
+                className="btn btn-ghost"
+                onClick={() => navigate('/admin?tab=ai')}
+                title="平台 AI 模型与生图配置（管理员）"
+                aria-label="AI 平台配置"
+              >
+                <Settings size={16} />
+              </Button>
+            )}
+            <Button variant="plain"
+              className="btn btn-ghost"
+              onClick={() => navigate('/styles')}
+              title="管理 CSS 样式模板"
+              aria-label="管理样式"
+            >
+              <Palette size={16} />
+            </Button>
+            <Button variant="plain"
+              className="btn btn-ghost"
+              onClick={() => {
+                setGuidePage(activeTab === 'publish' ? 'publish' : 'editor')
+                setShowGuide(true)
+              }}
+              title="查看当前页引导"
+              aria-label="查看当前页引导"
+            >
+              <HelpCircle size={16} />
+            </Button>
+          </div>
+          <span className="editor-topbar-sep editor-topbar-sep--actions" aria-hidden="true" />
+          <span
+            className={`editor-flow-status editor-save-pill ${saving ? 'is-saving' : dirty ? 'is-dirty' : 'is-saved'}`}
+            role="status"
+            tabIndex={0}
+            data-tooltip={`${dirty ? '未保存的修改已保留恢复副本' : isLocalArticle ? '保存在此浏览器' : '已保存到服务器'}；活跃编辑约 ${Math.round((workflow.activeEditingMs || 0) / 60000)} 分钟，返工 ${workflow.reworkCount || 0} 次${workflow.selectedCandidateId ? '，已选稿' : ''}`}
           >
-            <Palette size={16} />
-          </Button>
-          <Button variant="plain"
-            className="btn btn-ghost"
-            onClick={() => {
-              setGuidePage(activeTab === 'publish' ? 'publish' : 'editor')
-              setShowGuide(true)
-            }}
-            title="查看当前页引导"
-            aria-label="查看当前页引导"
+            <span className="editor-save-dot" aria-hidden="true" />
+            {saving ? '保存中…' : dirty ? '未保存' : '已保存'}
+          </span>
+          <Button
+            variant="plain"
+            className="btn btn-primary editor-save-btn"
+            title={saving ? '保存中' : '保存'}
+            aria-label={saving ? '保存中' : '保存'}
+            onClick={() => void handleSave()}
+            disabled={saving || loading}
           >
-            <HelpCircle size={16} />
-          </Button>
-          <Button variant="plain" className="btn btn-secondary" title={saving ? '保存中' : '保存'} aria-label={saving ? '保存中' : '保存'} onClick={() => void handleSave()} disabled={saving || loading}>
-            <Save size={16} />
+            <Save size={15} />
             {saving ? '保存中' : '保存'}
           </Button>
-        </div>}
-      />
+        </div>
+      </header>
 
       {/* Tabs + 内容区 */}
       <div className="editor-container">
@@ -694,10 +734,19 @@ export default function ArticleEditor() {
           <div className="editor-flow-bar">
             {MAIN_FLOW_STEPS.map((step, idx) => {
               const isActive = activeFlowStep === step.id
+              const isDone = step.id === 'materials'
+                ? Boolean(data.materials.trim())
+                : step.id === 'target'
+                  ? Boolean(data.article.trim())
+                  : step.id === 'cover'
+                    ? hasCover
+                    : step.id === 'layout'
+                      ? Boolean(workflow.wechatDraftAt)
+                      : false
               return (
                 <Button variant="plain"
                   key={step.id}
-                  className={`flow-step ${isActive ? 'flow-step--active' : ''}`}
+                  className={`flow-step ${isActive ? 'flow-step--active' : ''} ${isDone ? 'flow-step--done' : ''}`.trim()}
                   aria-current={isActive ? 'step' : undefined}
                   onClick={() => openFlowStep(step.id)}
                   disabled={saving || (step.id === 'layout' && !data.article.trim())}
@@ -709,10 +758,6 @@ export default function ArticleEditor() {
                 </Button>
               )
             })}
-            <span className="editor-flow-status" role="status" tabIndex={0}
-              data-tooltip={`${dirty ? '未保存的修改已保留恢复副本' : isLocalArticle ? '保存在此浏览器' : '已保存到服务器'}；活跃编辑约 ${Math.round((workflow.activeEditingMs || 0) / 60000)} 分钟，返工 ${workflow.reworkCount || 0} 次${workflow.selectedCandidateId ? '，已选稿' : ''}`}>
-              {saving ? '保存中…' : dirty ? '未保存' : '已保存'}
-            </span>
           </div>
           {activeFlowStep === 'target' && <nav className="editor-tool-nav" aria-label="目标与正文">
             {([
@@ -736,7 +781,7 @@ export default function ArticleEditor() {
             <Button variant="plain" className="btn btn-secondary btn-small" onClick={() => { sessionStorage.removeItem(recoveryKey); setRecovery(null) }}>使用已保存版本</Button>
           </div>}
           {activeTab === 'task' && (
-            <div className="editor-panel editor-panel--task">
+            <div className="editor-panel editor-panel--task editor-panel--target">
               {/* 模板选择栏 */}
               <div className="task-template-bar">
                 <div className="task-template-list">
@@ -780,26 +825,28 @@ export default function ArticleEditor() {
                     </div>
                   ))}
                 </div>
-                <Button variant="plain"
-                  className="task-tmpl-new-btn"
-                  onClick={() => { setEditingTemplate(undefined); setShowTemplateModal(true) }}
-                >
-                  <Plus size={13} />
-                  新建模板
-                </Button>
-                <Button variant="plain"
-                  className="task-tmpl-outline-btn"
-                  onClick={handleGenerateOutline}
-                  disabled={generatingOutline || !data.task}
-                  title="根据任务要求生成写作大纲，追加到素材库"
-                >
-                  {generatingOutline
-                    ? <><span className="task-outline-spin" />生成中...</>
-                    : <><LayoutList size={13} />生成大纲</>}
-                </Button>
-                <Button variant="plain" className="task-tmpl-outline-btn" onClick={() => setActiveTab('article')} disabled={!data.article.trim()}>
-                  <Edit3 size={13} />编辑正文
-                </Button>
+                <div className="task-template-actions">
+                  <Button variant="plain"
+                    className="task-tmpl-new-btn"
+                    onClick={() => { setEditingTemplate(undefined); setShowTemplateModal(true) }}
+                  >
+                    <Plus size={13} />
+                    新建模板
+                  </Button>
+                  <Button variant="plain" className="task-tmpl-secondary-btn" onClick={() => setActiveTab('article')} disabled={!data.article.trim()}>
+                    <Edit3 size={13} />编辑正文
+                  </Button>
+                  <Button variant="plain"
+                    className="task-tmpl-outline-btn"
+                    onClick={handleGenerateOutline}
+                    disabled={generatingOutline || !data.task}
+                    title="根据任务要求生成写作大纲，追加到素材库"
+                  >
+                    {generatingOutline
+                      ? <><span className="task-outline-spin" />生成中...</>
+                      : <><LayoutList size={13} />生成大纲</>}
+                  </Button>
+                </div>
               </div>
 
               {/* 编辑区 */}
@@ -1004,14 +1051,17 @@ export default function ArticleEditor() {
                   platformMode={publishPlatform}
                   onDraftPushed={() => navigate('/drafts')}
                 /> : <div className="publish-empty">
-                  <BookOpen size={28} />
+                  <span className="publish-empty-icon" aria-hidden="true"><BookOpen size={24} /></span>
                   <h3>{publishPlatform === 'toutiao' ? '今日头条版本尚未生成' : '尚未添加正文'}</h3>
-                  <Button variant="plain" className="btn btn-primary" onClick={() => setActiveTab(publishPlatform === 'toutiao' ? 'toutiao' : 'article')}>
-                    <Edit3 size={16} />去编辑正文
-                  </Button>
-                  <Button variant="plain" className="btn btn-secondary" onClick={handleGenerate} disabled={!data.task.trim() || !apiKeyReady}>
-                    <Zap size={16} />生成文章
-                  </Button>
+                  <p>{publishPlatform === 'toutiao' ? '请先在编辑页生成或撰写今日头条版本，再进入排版预览。' : '先撰写或生成正文内容，再进行排版与发布推送。'}</p>
+                  <div className="publish-empty-actions">
+                    <Button variant="plain" className="btn btn-primary" onClick={() => setActiveTab(publishPlatform === 'toutiao' ? 'toutiao' : 'article')}>
+                      <Edit3 size={15} />去编辑正文
+                    </Button>
+                    <Button variant="plain" className="btn btn-secondary" onClick={handleGenerate} disabled={!data.task.trim() || !apiKeyReady}>
+                      <Zap size={15} />生成文章
+                    </Button>
+                  </div>
                 </div>}
               </div>
             </div>

@@ -1,6 +1,6 @@
-import Button from "../Button/Button"
 import React, { useCallback, useEffect, useState } from 'react'
-import { Check, Image as ImageIcon, Trash2 } from 'lucide-react'
+import { Check, Image as ImageIcon, ImageOff, Trash2 } from 'lucide-react'
+import Button from '../Button/Button'
 import { showConfirm } from '../Toast/Toast'
 import { fetchJson } from '../../utils/apiHelpers'
 import './ImageLibrary.css'
@@ -40,6 +40,7 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
   const [allTags, setAllTags] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [stats, setStats] = useState<ImageStats | null>(null)
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({})
 
   const loadImages = useCallback(async () => {
     try {
@@ -98,8 +99,8 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
       onConfirm: async () => {
         try {
           await fetchJson(`/api/images/${id}`, { method: 'DELETE' })
-          loadImages()
-          loadStats()
+          void loadImages()
+          void loadStats()
         } catch (error) {
           console.error('Error deleting image:', error)
         }
@@ -109,19 +110,26 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
     )
+  }
+
+  const markImageBroken = (key: string) => {
+    setBrokenImages((prev) => (prev[key] ? prev : { ...prev, [key]: true }))
   }
 
   return (
     <div className="image-library">
       <div className="library-header">
-        <h3>图片库</h3>
+        <div className="library-title-group">
+          <h3>图片库</h3>
+          <span className="library-subtitle">复用已保存的封面与文章配图</span>
+        </div>
         {stats && (
           <div className="library-stats">
-            <span>总计: {stats.totalImages} 张</span>
-            <span>分类: {stats.categories} 个</span>
-            <span>来源: {stats.providers} 个</span>
+            <span className="library-stat-pill">总计 {stats.totalImages} 张</span>
+            <span className="library-stat-pill">分类 {stats.categories} 个</span>
+            <span className="library-stat-pill">来源 {stats.providers} 个</span>
           </div>
         )}
       </div>
@@ -131,17 +139,21 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
         <div className="filter-section">
           <h4>分类</h4>
           <div className="filter-options">
-            <Button variant="plain"
+            <Button
+              variant="plain"
               className={`filter-btn ${!selectedCategory ? 'active' : ''}`}
               onClick={() => setSelectedCategory(null)}
+              aria-pressed={!selectedCategory}
             >
               全部
             </Button>
             {categories.map((cat) => (
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 key={cat}
                 className={`filter-btn ${selectedCategory === cat ? 'active' : ''}`}
                 onClick={() => setSelectedCategory(cat)}
+                aria-pressed={selectedCategory === cat}
               >
                 {cat}
               </Button>
@@ -154,10 +166,12 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
             <h4>标签</h4>
             <div className="filter-tags">
               {allTags.map((tag) => (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   key={tag}
                   className={`tag-btn ${selectedTags.includes(tag) ? 'active' : ''}`}
                   onClick={() => toggleTag(tag)}
+                  aria-pressed={selectedTags.includes(tag)}
                 >
                   {tag}
                 </Button>
@@ -172,6 +186,9 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
         <div className="library-loading">加载中...</div>
       ) : images.length === 0 ? (
         <div className="library-empty">
+          <div className="library-empty-icon">
+            <ImageIcon size={24} aria-hidden="true" />
+          </div>
           <p>暂无图片</p>
           <span>生成或上传图片后会显示在这里</span>
         </div>
@@ -179,26 +196,52 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
         <div className="images-grid">
           {images.map((image) => {
             const selected = image.imageUrl === selectedImageUrl
+            const imageKey = `${image.id}:${image.imageUrl}`
+            const isBroken = !image.imageUrl || Boolean(brokenImages[imageKey])
+
+            const previewMedia = isBroken ? (
+              <div className="image-preview-fallback">
+                <ImageOff size={22} aria-hidden="true" />
+                <span>图片加载失败</span>
+              </div>
+            ) : (
+              <img
+                src={image.imageUrl}
+                alt={`${image.title || '未命名'}图片素材`}
+                onError={() => markImageBroken(imageKey)}
+              />
+            )
+
             return (
               <div key={image.id} className={`image-card${selected ? ' is-selected' : ''}`}>
                 <div className="image-preview">
                   {onImageSelect ? (
-                    <Button variant="plain"
+                    <Button
+                      variant="plain"
                       className="image-preview-button"
                       type="button"
                       onClick={() => onImageSelect(image)}
                       aria-label={`${selectionLabel}：${image.title || '未命名图片'}`}
                     >
-                      <img src={image.imageUrl} alt={`${image.title || '未命名'}图片素材`} />
+                      {previewMedia}
                     </Button>
                   ) : (
-                    <img src={image.imageUrl} alt={`${image.title || '未命名'}图片素材`} />
+                    previewMedia
                   )}
-                  {selected && <span className="image-selected-badge"><Check size={13} />当前封面</span>}
+                  {selected && (
+                    <span className="image-selected-badge">
+                      <Check size={12} aria-hidden="true" />
+                      当前封面
+                    </span>
+                  )}
                 </div>
+
                 <div className="image-info">
-                  <h5>{image.title}</h5>
-                  <p className="image-category">{image.category}</p>
+                  <h5 title={image.title || '未命名图片'}>{image.title || '未命名图片'}</h5>
+                  <div className="image-meta-row">
+                    {image.category && <span className="image-category">{image.category}</span>}
+                    {image.provider && <span className="image-provider">{image.provider}</span>}
+                  </div>
                   {image.tags.length > 0 && (
                     <div className="image-tags">
                       {image.tags.map((tag) => (
@@ -208,30 +251,31 @@ export const ImageLibrary: React.FC<ImageLibraryProps> = ({
                       ))}
                     </div>
                   )}
-                  <p className="image-provider">{image.provider}</p>
                   <p className="image-date">
                     {new Date(image.createdAt).toLocaleDateString('zh-CN')}
                   </p>
-                  <div className="image-actions">
+                  <div className={`image-actions${onImageSelect ? '' : ' image-actions--single'}`}>
                     {onImageSelect && (
-                      <Button variant="plain"
-                        className="btn-select-image"
+                      <Button
+                        variant={selected ? 'secondary' : 'brand'}
+                        className={`btn-select-image${selected ? ' is-selected' : ''}`}
                         type="button"
                         onClick={() => onImageSelect(image)}
                         disabled={selected}
                       >
-                        {selected ? <Check size={15} /> : <ImageIcon size={15} />}
+                        {selected ? <Check size={14} aria-hidden="true" /> : <ImageIcon size={14} aria-hidden="true" />}
                         {selected ? '已设为封面' : selectionLabel}
                       </Button>
                     )}
-                    <Button variant="plain"
+                    <Button
+                      variant="danger"
                       className="btn-delete"
                       type="button"
                       onClick={() => handleDeleteImage(image.id)}
                       title="删除图片"
                       aria-label={`删除图片：${image.title || '未命名图片'}`}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} aria-hidden="true" />
                     </Button>
                   </div>
                 </div>

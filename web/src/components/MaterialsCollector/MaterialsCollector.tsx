@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Link, Search, ClipboardPaste, Plus, Check,
   Loader2, ExternalLink, ChevronDown, ChevronUp, AlertCircle,
-  Calendar, X, BookOpen, Globe, MessageCircle,
+  Calendar, X, BookOpen, MessageCircle,
   Upload, Sparkles, Mic,
 } from 'lucide-react'
 import Button from '../Button/Button'
@@ -648,7 +648,7 @@ export default function MaterialsCollector({
             ] : []),
             ['paste', <ClipboardPaste size={14} />, '手动粘贴'],
           ] as [typeof mode, React.ReactNode, string][]).map(([id, icon, label]) => (
-            <Button key={id} className="mc-mode-tab" aria-pressed={mode === id} disabled={loading}
+            <Button key={id} variant="plain" className="mc-mode-tab" aria-pressed={mode === id} disabled={loading}
               data-tooltip={id === 'search' ? '搜索先获取摘要，点击结果的「读全文」获取完整内容' : undefined}
               onClick={() => { setMode(id); if (id !== 'research') setResearchFile(undefined) }}>
               {icon}{label}
@@ -662,7 +662,7 @@ export default function MaterialsCollector({
             <Input type="date" className="mc-date-input" value={defaultDateTag}
               onChange={e => setDefaultDateTag(e.target.value)} title="为新采集的素材设置时间标签（可选）" />
           </label>
-          {defaultDateTag && <Button className="mc-date-clear" onClick={() => setDefaultDateTag('')} aria-label="清除时间"><X size={13} /></Button>}
+          {defaultDateTag && <Button variant="plain" className="mc-date-clear" onClick={() => setDefaultDateTag('')} aria-label="清除时间"><X size={13} /></Button>}
           {!defaultDateTag && <span className="mc-date-hint">选填</span>}
         </div>
       </div>
@@ -861,7 +861,7 @@ export default function MaterialsCollector({
                 <small>PNG / JPG / JPEG</small>
               </Button>
             </div>}
-            <label className={`mc-btn mc-btn--primary${loading ? ' mc-btn--loading' : ''}`}>
+            <label className={`mc-btn mc-btn--primary${loading ? ' mc-btn--loading' : ''}${loading || (deepSeekFile ? !canUseDeepSeek : !glmApiKey) ? ' mc-btn--disabled' : ''}`}>
               {loading ? <Loader2 size={14} className="mc-spin" /> : <Upload size={14} />}
               {loading ? '解析中...' : '选择文件并解析'}
               <Input
@@ -912,7 +912,7 @@ export default function MaterialsCollector({
                     onPick={setResearchFile}>{researchFile ? '更换附件' : '选择附件'}</FilePicker>
                   {researchFile && <>
                     <span className="mc-file-name" title={researchFile.name}>{researchFile.name}</span>
-                    <Button className="mc-date-clear" onClick={() => setResearchFile(undefined)}
+                    <Button variant="plain" className="mc-date-clear" onClick={() => setResearchFile(undefined)}
                       disabled={loading} aria-label="移除附件"><X size={14} /></Button>
                   </>}
                 </div>
@@ -932,7 +932,7 @@ export default function MaterialsCollector({
               <Checkbox className="mc-research-consent" checked={deepseekConsent} disabled={loading} onCheckedChange={setDeepseekConsent}>
                 同意将调研问题和附件发送给 DeepSeek，并按调用计费
               </Checkbox>
-              <Button type="submit" variant="primary" className="mc-research-submit" disabled={loading || !canUseDeepSeek || !researchPrompt.trim()}>
+              <Button type="submit" variant="brand" className="mc-research-submit" disabled={loading || !canUseDeepSeek || !researchPrompt.trim()}>
                 {loading ? <Loader2 size={15} className="mc-spin" aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
                 {loading ? '调研中…' : '开始调研'}
               </Button>
@@ -1103,8 +1103,9 @@ export default function MaterialsCollector({
                       className="mc-icon-btn mc-icon-btn--del"
                       onClick={() => removeItem(item.id)}
                       title="移除"
+                      aria-label="移除"
                     >
-                      ✕
+                      <X size={13} />
                     </Button>
                   </div>
                 </div>

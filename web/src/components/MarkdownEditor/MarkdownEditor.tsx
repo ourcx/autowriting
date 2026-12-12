@@ -430,9 +430,9 @@ export default function MarkdownEditor({
       {/* ── Footer ── */}
       <div className="editor-footer">
         <span className="char-count">{value.length} 字符 · {(value.match(/!\[[^\]\n]*\]\([^)]+\)/g) || []).length} 张图</span>
-        {uploading && <span className="char-count" style={{ color: 'var(--color-brand-teal)' }}>图片上传中...</span>}
-        {!uploading && floatMenu && <span className="char-count" style={{ color: 'var(--color-brand-teal)' }}>已选 {floatMenu.selectedText.length} 字 · 选中后点击 AI 助手操作</span>}
-        {!uploading && !floatMenu && <span className="char-count" style={{ color: 'var(--color-neutral-400)' }}>支持粘贴 / 拖拽图片到编辑区自动上传</span>}
+        {uploading && <span className="char-count char-count--active">图片上传中...</span>}
+        {!uploading && floatMenu && <span className="char-count char-count--active">已选 {floatMenu.selectedText.length} 字 · 选中后点击 AI 助手操作</span>}
+        {!uploading && !floatMenu && <span className="char-count char-count--muted">支持粘贴 / 拖拽图片到编辑区自动上传</span>}
       </div>
 
       {/* ── 提示词选择器 ── */}
