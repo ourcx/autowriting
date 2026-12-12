@@ -105,6 +105,34 @@
   border-color: var(--color-brand-teal);
 }
 
+.cg-provider-card.is-unready {
+  opacity: 0.72;
+}
+
+.cg-provider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.cg-provider-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.cg-provider-dot.ready {
+  background: #2f9e62;
+}
+
+.cg-provider-card.active .cg-provider-dot.ready {
+  background: #7cf0ae;
+}
+
 .cg-provider-name {
   font-size: 13px;
   font-weight: 600;

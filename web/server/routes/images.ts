@@ -24,6 +24,7 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import https from 'https'
 import { authMiddleware } from '../authMiddleware.ts'
+import { getPublicPlatformStatus } from '../aiPlatformConfig.ts'
 
 const router = Router()
 router.use((req, res, next) => {
@@ -53,6 +54,16 @@ const upload = multer({
     if (file.mimetype.startsWith('image/')) cb(null, true)
     else cb(new Error('只允许上传图片文件'))
   },
+})
+
+// GET /api/images/providers  获取当前平台可用生图引擎目录（封面 + 正文配图共享）
+router.get('/providers', (_req, res) => {
+  const status = getPublicPlatformStatus()
+  res.json({
+    defaultCoverProvider: status.coverProvider,
+    defaultInlineProvider: status.inlineImageProvider,
+    providers: status.imageProviders,
+  })
 })
 
 // ── 上传图片 ──────────────────────────────────────────────────────────────────

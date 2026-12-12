@@ -11,7 +11,7 @@ import type { AIConfig } from "./types.ts"
 import { WritingToolSession, readPublicBytes, WritingToolError } from "./writingTools.ts"
 import { publicSourceUrl } from "./writingResearch.ts"
 import { fetchPublicUrl } from "./utils/networkPolicy.ts"
-import { generateOfficialImage } from "./utils/openaiImage.ts"
+import { generateUnifiedImage, imageResultToBuffer, resolveBestInlineImageProvider, ImageGenerationError } from "./imageGeneration.ts"
 import { logger } from "./logger.ts"
 
 const imagePlanSchema = z.object({
@@ -181,12 +181,18 @@ ${mode === "generate" ? "用户本次已明确允许 AI 配图，真实图片不
       selected.add(image.id)
       if (!buffers.has(image.id)) continue
     }
-    const finishImage = startStep("image", image.source === "web" ? "保存原网页图片" : "调用官方 GPT Image", image.alt)
+    const inlineProvider = image.source === "generated" ? resolveBestInlineImageProvider(options.config) : null
+    const finishImage = startStep(
+      "image",
+      image.source === "web" ? "保存原网页图片" : `生成 AI 配图${inlineProvider ? ` (${inlineProvider})` : ""}`,
+      image.alt,
+    )
     progress(image.source === "web" ? "正在保存真实配图" : "正在生成本次已授权的 AI 配图")
     try {
       let buffer: Buffer
       let sourceUrl: string | undefined
       let originalUrl: string | undefined
+      let providerTag = "web"
       if (image.source === "web") {
         const original = tools.images.find(item => item.id === image.id)
         if (!original) throw new WritingToolError("模型选择的图片未在原网页中发现")
@@ -194,12 +200,23 @@ ${mode === "generate" ? "用户本次已明确允许 AI 配图，真实图片不
         originalUrl = original.url
         buffer = buffers.get(image.id)!
       } else {
+        if (!inlineProvider) {
+          throw new WritingToolError("平台尚未配置可用于正文配图的生图模型（支持通义万相 / 豆包 / 智谱 / SiliconFlow / OpenAI 等），请联系管理员配置。")
+        }
         // 同一候选稿中只发一次，不把超时或失败的计费调用自动重试。
-        buffer = await generateOfficialImage(`${image.prompt}\n这是文章中的示意图，不要伪造新闻现场、官方截图或统计数据。`, options.config, signal)
+        const generated = await generateUnifiedImage({
+          prompt: `${image.prompt}\n这是文章中的示意图，不要伪造新闻现场、官方截图或统计数据。`,
+          purpose: "article_inline",
+          provider: inlineProvider,
+          config: options.config,
+          signal,
+        })
+        buffer = await imageResultToBuffer(generated, signal)
+        providerTag = generated.provider
       }
       signal.throwIfAborted()
       const alt = image.source === "generated" ? `AI 生成示意图：${image.alt}` : image.alt
-      const stored = await storeArticleImage(buffer, options.articleId, alt, image.source === "web" ? "web" : "gpt-image")
+      const stored = await storeArticleImage(buffer, options.articleId, alt, providerTag)
       const result: ArticleImage = { ...stored, alt, source: image.source, sourceUrl, originalUrl, placement: image.placement }
       options.onImage(result)
       saved++
@@ -208,8 +225,8 @@ ${mode === "generate" ? "用户本次已明确允许 AI 配图，真实图片不
     } catch (error) {
       signal.throwIfAborted()
       failed++
-      finishImage({ status: "failed", output: error instanceof WritingToolError ? error.message
-        : image.source === "web" ? "这张图片未能下载保存。" : "官方图片生成未完成，本次不自动重试。" })
+      finishImage({ status: "failed", output: error instanceof WritingToolError || error instanceof ImageGenerationError ? error.message
+        : image.source === "web" ? "这张图片未能下载保存。" : "AI 配图生成未完成，本次不自动重试。" })
     }
   }
   return saved < count ? `已保存 ${saved} 张配图，目标 ${count} 张${failed ? `，${failed} 张未完成` : ""}。缺少的图片未自动补充。` : ""

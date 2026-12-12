@@ -5,7 +5,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { toast } from '../Toast/Toast'
 import './CoverGenerator.css'
 import { loadAIConfig, loadGenCliPairingCode, type CoverProvider } from '../../utils/aiConfig'
-import { generateCoverImage, generateCoverWithLocalGenCli, generateOpenRouterCoverInBrowser, uploadBase64Image } from '../../utils/apiHelpers'
+import { IMAGE_PROVIDER_CATALOG, type ImageProviderCatalogItem } from '../../../shared/platformAiConfig'
+import {
+  fetchImageProviders,
+  generateCoverImage,
+  generateCoverWithLocalGenCli,
+  generateOpenRouterCoverInBrowser,
+  uploadBase64Image,
+} from '../../utils/apiHelpers'
 
 interface CoverGeneratorProps {
   title: string
@@ -18,91 +25,56 @@ interface ProviderOption {
   id: CoverProvider
   name: string
   desc: string
-  /** 哪个 key 字段必须非空 */
-  requiresKey: 'siliconflowApiKey' | 'coverApiKey' | 'doubaoApiKey' | 'zhipuApiKey' | 'openrouterApiKey' | null
-  /** 配置页的描述 */
-  keyLabel: string
+  vendor: string
+  domestic: boolean
+  ready: boolean
+  models: string[]
 }
 
-const PROVIDERS: ProviderOption[] = [
-  {
-    id: 'gpt-image',
-    name: 'GPT Image 官方',
-    desc: 'OpenAI 官方 API，浏览器直连',
-    requiresKey: 'coverApiKey',
-    keyLabel: 'OpenAI API Key',
-  },
-  {
-    id: 'openrouter',
-    name: 'GPT Image 2',
-    desc: 'OpenRouter，浏览器直连',
-    requiresKey: 'openrouterApiKey',
-    keyLabel: 'OpenRouter API Key',
-  },
-  {
+function buildFallbackProviders(): ProviderOption[] {
+  return [
+    ...IMAGE_PROVIDER_CATALOG.map(item => ({
+      id: item.id as CoverProvider,
+      name: item.name,
+      desc: item.desc,
+      vendor: item.vendor,
+      domestic: item.domestic,
+      ready: item.id === 'local',
+      models: item.models,
+    })),
+    {
+      id: 'gencli',
+      name: 'Gen CLI',
+      desc: '本机终端调用 GPT Image 2',
+      vendor: '本机',
+      domestic: true,
+      ready: Boolean(loadGenCliPairingCode()),
+      models: [],
+    },
+  ]
+}
+
+function mapServerProviders(items: ImageProviderCatalogItem[]): ProviderOption[] {
+  const list: ProviderOption[] = items.map(item => ({
+    id: item.id as CoverProvider,
+    name: item.name,
+    desc: item.desc,
+    vendor: item.vendor,
+    domestic: item.domestic,
+    ready: Boolean(item.ready || item.id === 'local'),
+    models: item.models || [],
+  }))
+  list.push({
     id: 'gencli',
     name: 'Gen CLI',
-    desc: '本机调用 GPT Image 2',
-    requiresKey: null,
-    keyLabel: '本机配对码',
-  },
-  {
-    id: 'zhipu',
-    name: '智谱 GLM-Image',
-    desc: '中文文字与复杂版式',
-    requiresKey: 'zhipuApiKey',
-    keyLabel: '智谱公共 API Key',
-  },
-  {
-    id: 'local',
-    name: 'SVG 占位',
-    desc: '免费，秒出',
-    requiresKey: null,
-    keyLabel: '',
-  },
-  {
-    id: 'doubao',
-    name: '豆包 Seedream',
-    desc: '中文提示词，高清横图',
-    requiresKey: 'doubaoApiKey',
-    keyLabel: '豆包方舟 API Key 与模型 ID',
-  },
-  {
-    id: 'siliconflow',
-    name: 'Kolors 可图',
-    desc: '文生图，性价比高',
-    requiresKey: 'siliconflowApiKey',
-    keyLabel: 'SiliconFlow API Key',
-  },
-  {
-    id: 'z-image',
-    name: 'Z-Image 造相',
-    desc: '高质量，复杂提示词',
-    requiresKey: 'siliconflowApiKey',
-    keyLabel: 'SiliconFlow API Key',
-  },
-  {
-    id: 'qwen-edit',
-    name: 'Qwen 图片编辑',
-    desc: '对已有封面 AI 精修',
-    requiresKey: 'siliconflowApiKey',
-    keyLabel: 'SiliconFlow API Key',
-  },
-  {
-    id: 'openai',
-    name: 'DALL-E 3',
-    desc: 'OpenAI 旗舰图模型',
-    requiresKey: 'coverApiKey',
-    keyLabel: 'OpenAI API Key',
-  },
-  {
-    id: 'stability',
-    name: 'Stability AI',
-    desc: 'SD 系列',
-    requiresKey: 'coverApiKey',
-    keyLabel: 'Stability API Key',
-  },
-]
+    desc: '本机终端调用 GPT Image 2',
+    vendor: '本机',
+    domestic: true,
+    ready: Boolean(loadGenCliPairingCode()),
+    models: [],
+  })
+  return list
+}
 
 // localStorage key for persisting cover image per article
 const coverStorageKey = (id?: string) =>
@@ -118,7 +90,8 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   articleId,
   onCoverGenerated,
 }) => {
-  const [provider,       setProvider]       = useState<CoverProvider>(() => loadAIConfig().coverProvider)
+  const [providers,      setProviders]      = useState<ProviderOption[]>(() => buildFallbackProviders())
+  const [provider,       setProvider]       = useState<CoverProvider>(() => loadAIConfig().coverProvider || 'local')
   const [customPrompt,   setCustomPrompt]   = useState(() => defaultCoverPrompt(title))
   const [isGenerating,   setIsGenerating]   = useState(false)
   const [generatedImage, setGeneratedImage] = useState<string | null>(null)
@@ -128,6 +101,28 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   const [isDragOver,        setIsDragOver]        = useState(false)
   const pasteZoneRef = useRef<HTMLDivElement>(null)
   const previousDefaultPromptRef = useRef(defaultCoverPrompt(title))
+
+  // 拉取平台已配置的生图引擎目录，默认优先切到平台已就绪的封面引擎
+  useEffect(() => {
+    let active = true
+    fetchImageProviders()
+      .then(data => {
+        if (!active || !Array.isArray(data.providers) || !data.providers.length) return
+        const mapped = mapServerProviders(data.providers)
+        setProviders(mapped)
+        const preferred = mapped.find(p => p.id === data.defaultCoverProvider && p.ready)
+          || mapped.find(p => p.ready && p.id !== 'local' && p.id !== 'qwen-edit')
+          || mapped.find(p => p.id === 'local')
+        if (preferred) {
+          setProvider(current => {
+            const cur = mapped.find(p => p.id === current)
+            return cur?.ready ? current : preferred.id
+          })
+        }
+      })
+      .catch(() => { /* 使用本地目录兜底 */ })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const nextDefaultPrompt = defaultCoverPrompt(title)
@@ -147,23 +142,27 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   }, [articleId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const cfg  = loadAIConfig()
     if (provider === 'gencli') {
       setMissingKey(loadGenCliPairingCode() ? null : '本机配对码')
       return
     }
-    const prov = PROVIDERS.find(p => p.id === provider)
-    if (!prov || !prov.requiresKey) {
+    const prov = providers.find(p => p.id === provider)
+    if (!prov || prov.id === 'local' || prov.ready) {
       setMissingKey(null)
       return
     }
-    const keyVal = provider === 'zhipu'
-      ? cfg.zhipuImageApiKey || cfg.zhipuApiKey
-      : provider === 'gpt-image' || provider === 'openai' ? cfg.coverApiKey || cfg.articleApiKey
-      : (cfg[prov.requiresKey] as string | undefined) || ''
-    const modelReady = provider !== 'doubao' || Boolean(cfg.doubaoModel.trim())
-    setMissingKey(keyVal.trim() && modelReady ? null : prov.keyLabel)
-  }, [provider])
+    // 兼容管理员在浏览器保留的临时本地 Key
+    const cfg = loadAIConfig()
+    const hasLocalFallback = (
+      (provider === 'zhipu' && Boolean((cfg.zhipuImageApiKey || cfg.zhipuApiKey).trim())) ||
+      ((provider === 'gpt-image' || provider === 'openai') && Boolean((cfg.coverApiKey || cfg.articleApiKey).trim())) ||
+      (provider === 'openrouter' && Boolean(cfg.openrouterApiKey.trim())) ||
+      (provider === 'doubao' && Boolean(cfg.doubaoApiKey.trim() && cfg.doubaoModel.trim())) ||
+      (['siliconflow', 'z-image', 'flux-schnell', 'flux-dev', 'flux-pro', 'qwen-edit'].includes(provider) && Boolean(cfg.siliconflowApiKey.trim())) ||
+      (provider === 'stability' && Boolean(cfg.coverApiKey.trim()))
+    )
+    setMissingKey(hasLocalFallback ? null : `${prov.vendor} API Key`)
+  }, [provider, providers])
 
   const handleGenerate = async () => {
     if (!title.trim()) {
@@ -208,11 +207,14 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         body.baseImageUrl = generatedImage
       }
 
-      let data: { imageUrl: string; warning?: string } = provider === 'openrouter'
+      const selectedMeta = providers.find(p => p.id === provider)
+      const useBrowserOpenRouter = provider === 'openrouter' && !selectedMeta?.ready && Boolean(aiConfig.openrouterApiKey.trim())
+
+      let data: { imageUrl: string; warning?: string } = useBrowserOpenRouter
         ? await generateOpenRouterCoverInBrowser(customPrompt, aiConfig.openrouterApiKey)
         : await generateCoverImage(body)
 
-      if (provider === 'openrouter') {
+      if (useBrowserOpenRouter) {
         try {
           const uploaded = await uploadBase64Image({
             data: data.imageUrl,
@@ -279,7 +281,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     }
   }
 
-  const currentProvider = PROVIDERS.find(p => p.id === provider)
+  const currentProvider = providers.find(p => p.id === provider)
 
   // 将封面图片 URL 持久化到 localStorage，供发布预览页读取
   const persistCover = useCallback((dataUrl: string) => {
@@ -367,15 +369,18 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
 
         {/* 模型选择 */}
         <div className="cg-field">
-          <span className="cg-label">生成模型</span>
+          <span className="cg-label">生成模型 <span className="cg-label-opt">（国内优先 · 管理员统一托管）</span></span>
           <div className="cg-provider-grid">
-            {PROVIDERS.map(p => (
+            {providers.map(p => (
               <Button variant="plain"
                 key={p.id}
-                className={`cg-provider-card ${provider === p.id ? 'active' : ''}`}
+                className={`cg-provider-card ${provider === p.id ? 'active' : ''} ${p.ready ? 'is-ready' : 'is-unready'}`}
                 onClick={() => setProvider(p.id)}
               >
-                <span className="cg-provider-name">{p.name}</span>
+                <span className="cg-provider-head">
+                  <span className="cg-provider-name">{p.name}</span>
+                  <span className={`cg-provider-dot ${p.ready ? 'ready' : ''}`} title={p.ready ? '已就绪' : '未配置'} />
+                </span>
                 <span className="cg-provider-desc">{p.desc}</span>
               </Button>
             ))}
@@ -386,7 +391,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         {missingKey && (
           <div className="cg-notice cg-notice--warn">
             <span>
-              当前平台尚未配置 {currentProvider?.keyLabel}，可切换其他已就绪的生图模型，或联系管理员在后台开启。
+              当前平台尚未配置 {missingKey}（{currentProvider?.name}），可切换带绿点已就绪的生图模型，或联系管理员在后台开启。
             </span>
           </div>
         )}
@@ -400,13 +405,13 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
           </div>
         )}
 
-        {provider === 'openrouter' && (
+        {provider === 'openrouter' && !currentProvider?.ready && (
           <div className="cg-notice cg-notice--info">
-            GPT Image 2 会从当前浏览器直接请求 OpenRouter。Key 在「AI 配置 → 封面生成」中保存，不经过部署服务器。
+            未检测到平台托管 OpenRouter Key，将尝试使用本机配置调用。建议由管理员在「管理后台 → AI 配置」统一配置。
           </div>
         )}
         {provider === 'gpt-image' && (
-          <div className="cg-notice cg-notice--info">使用 OpenAI 官方 GPT Image。封面 Key 留空时复用文章的 OpenAI Key，请保持当前页面打开。</div>
+          <div className="cg-notice cg-notice--info">使用 OpenAI 官方 GPT Image，支持服务端统一密钥或管理员浏览器直连。</div>
         )}
         {provider === 'gencli' && (
           <div className="cg-notice cg-notice--info">由本机 Gen CLI 调用模型，生成后可在这里预览、下载或手动保存到图片库。</div>

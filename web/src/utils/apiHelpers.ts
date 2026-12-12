@@ -10,6 +10,7 @@ import type { CandidateInput, CandidateEvent, GenerationCandidate } from '../../
 import type { WechatAnalyticsSnapshot } from '../../shared/wechatAnalytics'
 import type { WechatBrowserPublishOptions } from '../../shared/wechatPublish'
 import type { YuanbaoSearchResult } from '../../shared/yuanbaoSearch'
+import type { ImageProviderCatalogItem, PlatformImageProvider } from '../../shared/platformAiConfig'
 import {
   normalizeCreatorWritingProfile,
   normalizeCreatorPersona,
@@ -737,6 +738,17 @@ export async function uploadBase64Image(input: {
 }): Promise<{ id: string; url: string; originalName: string }> {
   const response = await axios.post("/api/images/upload-base64", input)
   return response.data as { id: string; url: string; originalName: string }
+}
+
+export interface ImageProvidersPayload {
+  defaultCoverProvider: PlatformImageProvider
+  defaultInlineProvider: PlatformImageProvider | ''
+  providers: ImageProviderCatalogItem[]
+}
+
+export async function fetchImageProviders(): Promise<ImageProvidersPayload> {
+  const response = await axios.get<ImageProvidersPayload>('/api/images/providers')
+  return response.data
 }
 
 export async function generateCoverImage(input: Record<string, unknown>): Promise<{

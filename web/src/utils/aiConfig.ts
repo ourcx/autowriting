@@ -1,4 +1,5 @@
 import { aiPreferences, DEEPSEEK_KEY_HEADER, isDeepSeekApiKey } from '../../shared/aiPreferences'
+import type { PlatformImageProvider } from '../../shared/platformAiConfig'
 
 /* ============================================================
  * aiConfig.ts — 用户 AI 配置，存储在 localStorage
@@ -18,7 +19,7 @@ function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
 }
 
 export type ArticleProvider = 'maas' | 'openai' | 'openai-compat' | 'zhipu' | 'deepseek'
-export type CoverProvider = 'local' | 'openai' | 'gpt-image' | 'openrouter' | 'gencli' | 'stability' | 'siliconflow' | 'z-image' | 'qwen-edit' | 'doubao' | 'zhipu'
+export type CoverProvider = PlatformImageProvider | 'gencli'
 
 export interface AIConfig {
   // 服务商公共 Key（工具自己的 Key 非空时仍优先使用工具 Key）
