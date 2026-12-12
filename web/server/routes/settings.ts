@@ -13,6 +13,7 @@ import { authMiddleware } from '../authMiddleware.js'
 import { settingsSchemas, validateBody } from '../validation.ts'
 import { isWechatAnalyticsPrivateKey } from '../wechatAnalyticsStore.ts'
 import { isPrivateDeepSeekKey } from '../deepseekCredentials.ts'
+import { PLATFORM_AI_CONFIG_SETTING_KEY } from '../aiPlatformConfig.ts'
 
 const router = Router()
 const GLOBAL_MEMORY_KEY = 'global_memory'
@@ -42,7 +43,14 @@ function getVisibleSettings(userId: string) {
 }
 
 function isForbiddenPrivateKey(key: string) {
-  return isPrivateMemoryKey(key) || isWechatAnalyticsPrivateKey(key) || isPrivateDeepSeekKey(key)
+  return key === PLATFORM_AI_CONFIG_SETTING_KEY
+    || isPrivateMemoryKey(key)
+    || isWechatAnalyticsPrivateKey(key)
+    || isPrivateDeepSeekKey(key)
+}
+
+function isAdminOnlySettingKey(key: string) {
+  return key === 'ai-config' || key === PLATFORM_AI_CONFIG_SETTING_KEY
 }
 
 function parseGlobalMemory(value: unknown) {
@@ -93,6 +101,9 @@ router.post('/', validateBody(settingsSchemas.updateMany), (req, res) => {
     if (entries.some(([key]) => isForbiddenPrivateKey(key))) {
       return res.status(403).json({ error: '无权写入其他用户的私有配置' })
     }
+    if (req.user.role !== 'admin' && entries.some(([key]) => isAdminOnlySettingKey(key))) {
+      return res.status(403).json({ error: '平台 AI 配置已收拢至管理员后台，仅管理员可修改' })
+    }
     for (const [key, value] of entries) {
       if (key === GLOBAL_MEMORY_KEY) {
         setSetting(userMemoryKey(req.user.id), parseGlobalMemory(value))
@@ -113,6 +124,9 @@ router.put('/:key', validateBody(settingsSchemas.updateOne), (req, res) => {
     const { value } = req.body
     if (value === undefined) return res.status(400).json({ error: 'value 不能为空' })
     if (isForbiddenPrivateKey(req.params.key)) return res.status(403).json({ error: '无权写入其他用户的私有配置' })
+    if (req.user.role !== 'admin' && isAdminOnlySettingKey(req.params.key)) {
+      return res.status(403).json({ error: '平台 AI 配置已收拢至管理员后台，仅管理员可修改' })
+    }
     if (req.params.key === GLOBAL_MEMORY_KEY) {
       setSetting(userMemoryKey(req.user.id), parseGlobalMemory(value))
     } else {

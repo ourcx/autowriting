@@ -4,24 +4,36 @@
  * ============================================================ */
 
 import { useSyncExternalStore } from 'react'
+import axios from 'axios'
 import { loadAIConfig, loadGenCliPairingCode, saveAIConfig, AIConfig } from '../utils/aiConfig'
+import type { ImageProviderCatalogItem, PlatformImageProvider } from '../../shared/platformAiConfig'
 
 // ── 服务端配置状态（从 /api/config/status 拉取）──
 export interface ServerConfigStatus {
+  managedByAdmin?: boolean
   articleProvider: AIConfig['articleProvider'] | null
+  articleModel?: string
   articleReady: boolean
   maasReady: boolean
   maasEmail: string | null
   openaiReady: boolean
-  coverProvider: 'local' | 'openai' | 'gpt-image' | 'openrouter' | 'stability' | 'siliconflow' | 'z-image' | 'qwen-edit' | 'doubao' | 'zhipu'
+  coverProvider: PlatformImageProvider
+  inlineImageProvider?: PlatformImageProvider
   coverReady: boolean
+  dashscopeReady?: boolean
   dalleReady: boolean
   stabilityReady: boolean
   siliconflowReady: boolean
   doubaoReady: boolean
   openrouterReady: boolean
   zhipuReady: boolean
+  customImageReady?: boolean
   deepseekReady: boolean
+  ragReady?: boolean
+  searchReady?: boolean
+  defaultTrialArticles?: number
+  trialEnabled?: boolean
+  imageProviders?: ImageProviderCatalogItem[]
   wechatCollectorReady: {
     yuanbao?: boolean
     tikhub: boolean
@@ -74,36 +86,30 @@ export async function fetchServerStatus() {
   state = { ...state, serverStatusLoading: true }
   notify()
   try {
-    const res = await fetch('/api/config/status')
-    if (res.ok) {
-      const data: ServerConfigStatus = await res.json()
-      state = { ...state, serverStatus: data, serverStatusLoading: false }
-    } else {
-      state = { ...state, serverStatusLoading: false }
-    }
+    const res = await axios.get<ServerConfigStatus>('/api/config/status')
+    state = { ...state, serverStatus: res.data, serverStatusLoading: false }
   } catch {
     state = { ...state, serverStatusLoading: false }
   }
   notify()
 }
 
-// ── 计算「是否可用」——本地配置 OR 服务端已配置任意一种 ──
+// ── 计算「是否可用」——服务端平台托管优先，兼容 Admin 本地临时配置 ──
 export function isArticleReady(s: ConfigState): boolean {
   const { localConfig, serverStatus } = s
+  if (serverStatus?.articleReady) return true
   if (localConfig.articleProvider === "deepseek") return Boolean(localConfig.deepseekApiKey.trim())
-  // 本地有 Key
   const localReady = localConfig.articleProvider === 'maas'
     ? !!localConfig.maasApiKey
     : localConfig.articleProvider === 'zhipu'
       ? Boolean(localConfig.articleApiKey || localConfig.zhipuApiKey)
       : !!localConfig.articleApiKey
-  if (localReady) return true
-  // 服务端已配置
-  return serverStatus?.articleReady ?? false
+  return localReady
 }
 
 export function isCoverReady(s: ConfigState): boolean {
   const { localConfig, serverStatus } = s
+  if (serverStatus?.coverReady) return true
   if (localConfig.coverProvider === 'local') return true
   if (localConfig.coverProvider === 'openrouter') return Boolean(localConfig.openrouterApiKey)
   if (localConfig.coverProvider === 'gencli') return Boolean(loadGenCliPairingCode())
@@ -115,8 +121,7 @@ export function isCoverReady(s: ConfigState): boolean {
       : localConfig.coverProvider === 'zhipu'
         ? Boolean(localConfig.zhipuImageApiKey || localConfig.zhipuApiKey)
         : Boolean(localConfig.coverApiKey)
-  if (localReady) return true
-  return serverStatus?.coverReady ?? false
+  return localReady
 }
 
 // ── store 订阅函数（供 useSyncExternalStore 使用） ──
@@ -151,7 +156,7 @@ export function useAIReadiness() {
     serverStatus: s.serverStatus,
     serverStatusLoading: s.serverStatusLoading,
     articleReady: isArticleReady(s),
-    deepseekReady: Boolean(s.localConfig.deepseekApiKey.trim()),
+    deepseekReady: Boolean(s.serverStatus?.deepseekReady || s.localConfig.deepseekApiKey.trim()),
     coverReady: isCoverReady(s),
   }
 }

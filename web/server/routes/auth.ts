@@ -8,9 +8,10 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { findUserByUsername, findUserById, createUser, revokeUserTokens, updateUserPassword } from '../db.js'
+import { findUserByUsername, findUserById, createUser, revokeUserTokens, updateUserPassword, getUserQuota } from '../db.js'
 import { authMiddleware } from '../authMiddleware.js'
 import { authSchemas, validateBody } from '../validation.ts'
+import { getPlatformAIConfigDecrypted } from '../aiPlatformConfig.ts'
 
 export const JWT_SECRET = process.env.JWT_SECRET || 'autowriting-jwt-secret-change-me'
 const JWT_EXPIRES = '30d'
@@ -40,10 +41,12 @@ router.post('/register', validateBody(authSchemas.register), (req, res) => {
 
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const hash = bcrypt.hashSync(password, 10)
-  createUser(id, username, hash)
+  const quotaConfig = getPlatformAIConfigDecrypted().quota
+  const initialQuota = quotaConfig.trialEnabled ? quotaConfig.defaultTrialArticles : 0
+  createUser(id, username, hash, 'user', initialQuota)
 
   const token = jwt.sign({ id, username, role: 'user', tokenVersion: 0 }, JWT_SECRET, { expiresIn: JWT_EXPIRES, algorithm: 'HS256' })
-  res.json({ token, user: { id, username, role: 'user' } })
+  res.json({ token, user: { id, username, role: 'user', quota: getUserQuota(id) } })
 })
 
 // ── POST /api/auth/login ─────────────────────────────────────────────────────
@@ -69,7 +72,7 @@ router.post('/login', validateBody(authSchemas.login), (req, res) => {
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES, algorithm: 'HS256' },
   )
-  res.json({ token, user: { id: user.id, username: user.username, role: user.role } })
+  res.json({ token, user: { id: user.id, username: user.username, role: user.role, quota: getUserQuota(user.id) } })
 })
 
 // ── GET /api/auth/me ─────────────────────────────────────────────────────────
@@ -77,7 +80,7 @@ router.get('/me', authMiddleware, (req, res) => {
   const user = findUserById(req.user.id)
   if (!user) return res.status(404).json({ error: '用户不存在' })
   if (user.disabled) return res.status(403).json({ error: '账号已被禁用' })
-  res.json({ user })
+  res.json({ user: { ...user, quota: getUserQuota(user.id) } })
 })
 
 // ── POST /api/auth/change-password ───────────────────────────────────────────

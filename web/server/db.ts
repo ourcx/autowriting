@@ -66,13 +66,15 @@ db.pragma("secure_delete = ON")
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
-    id           TEXT PRIMARY KEY,
-    username     TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    role         TEXT NOT NULL DEFAULT 'user',
-    disabled     INTEGER NOT NULL DEFAULT 0,
-    token_version INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT NOT NULL
+    id                 TEXT PRIMARY KEY,
+    username           TEXT NOT NULL UNIQUE,
+    password_hash      TEXT NOT NULL,
+    role               TEXT NOT NULL DEFAULT 'user',
+    disabled           INTEGER NOT NULL DEFAULT 0,
+    token_version      INTEGER NOT NULL DEFAULT 0,
+    article_quota      INTEGER NOT NULL DEFAULT 5,
+    article_quota_used INTEGER NOT NULL DEFAULT 0,
+    created_at         TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS cover_cache (
@@ -296,6 +298,14 @@ function addMissingColumns(): void {
     if (!usersInfo.some((col) => col.name === "token_version")) {
       db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
       console.log("[DB] 添加 users.token_version 列")
+    }
+    if (!usersInfo.some((col) => col.name === "article_quota")) {
+      db.exec("ALTER TABLE users ADD COLUMN article_quota INTEGER NOT NULL DEFAULT 5")
+      console.log("[DB] 添加 users.article_quota 列")
+    }
+    if (!usersInfo.some((col) => col.name === "article_quota_used")) {
+      db.exec("ALTER TABLE users ADD COLUMN article_quota_used INTEGER NOT NULL DEFAULT 0")
+      console.log("[DB] 添加 users.article_quota_used 列")
     }
 
     const coverHistoryInfo = db.prepare("PRAGMA table_info(cover_history)").all() as Array<{ name: string }>
@@ -564,18 +574,56 @@ export function findUserByUsername(username: string): DbUserRow | null {
 }
 
 export function findUserById(id: string): DbUserRow | null {
-  return (db.prepare("SELECT id, username, role, disabled, token_version, created_at FROM users WHERE id = ?").get(id) as DbUserRow) || null
+  return (db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, created_at FROM users WHERE id = ?").get(id) as DbUserRow) || null
 }
 
-export function createUser(id: string, username: string, passwordHash: string, role = "user"): void {
+export function createUser(id: string, username: string, passwordHash: string, role = "user", initialQuota = 5): void {
+  const quota = role === "admin" ? -1 : Math.max(0, Math.round(initialQuota))
   db.prepare(`
-    INSERT INTO users (id, username, password_hash, role, disabled, created_at)
-    VALUES (?, ?, ?, ?, 0, ?)
-  `).run(id, username, passwordHash, role, new Date().toISOString())
+    INSERT INTO users (id, username, password_hash, role, disabled, article_quota, article_quota_used, created_at)
+    VALUES (?, ?, ?, ?, 0, ?, 0, ?)
+  `).run(id, username, passwordHash, role, quota, new Date().toISOString())
 }
 
 export function listUsers(): DbUserRow[] {
-  return db.prepare("SELECT id, username, role, disabled, token_version, created_at FROM users ORDER BY created_at ASC").all() as DbUserRow[]
+  return db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, created_at FROM users ORDER BY created_at ASC").all() as DbUserRow[]
+}
+
+export function getUserQuota(userId: string): { total: number; used: number; remaining: number | null; unlimited: boolean } {
+  const row = findUserById(userId)
+  if (!row) return { total: 0, used: 0, remaining: 0, unlimited: false }
+  const total = typeof row.article_quota === "number" ? row.article_quota : 5
+  const used = typeof row.article_quota_used === "number" ? row.article_quota_used : 0
+  const unlimited = row.role === "admin" || total < 0
+  return {
+    total: unlimited ? -1 : total,
+    used,
+    remaining: unlimited ? null : Math.max(0, total - used),
+    unlimited,
+  }
+}
+
+export function setUserQuota(userId: string, articleQuota: number): void {
+  const normalized = articleQuota < 0 ? -1 : Math.min(100_000, Math.round(articleQuota))
+  db.prepare("UPDATE users SET article_quota = ? WHERE id = ?").run(normalized, userId)
+}
+
+export function hasRemainingArticleQuota(userId: string): boolean {
+  const q = getUserQuota(userId)
+  return q.unlimited || (q.remaining !== null && q.remaining > 0)
+}
+
+export function consumeUserArticleQuota(userId: string): boolean {
+  const row = findUserById(userId)
+  if (!row) return false
+  if (row.role === "admin" || (typeof row.article_quota === "number" && row.article_quota < 0)) {
+    db.prepare("UPDATE users SET article_quota_used = article_quota_used + 1 WHERE id = ?").run(userId)
+    return true
+  }
+  const result = db.prepare(
+    "UPDATE users SET article_quota_used = article_quota_used + 1 WHERE id = ? AND article_quota_used < article_quota",
+  ).run(userId)
+  return result.changes > 0
 }
 
 export function setUserDisabled(id: string, disabled: boolean): void {

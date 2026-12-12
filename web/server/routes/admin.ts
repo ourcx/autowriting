@@ -15,10 +15,22 @@ import fs from 'fs'
 import { DRAFTS_DIR } from '../config.js'
 import { adminMiddleware } from '../authMiddleware.js'
 import { adminSchemas, validateBody } from '../validation.ts'
+import { logger } from '../logger.ts'
 import {
   listUsers, setUserDisabled, findUserById,
   createUser, findUserByUsername, updateUserPassword, deleteUser,
+  getUserQuota, setUserQuota,
 } from '../db.js'
+import {
+  getPlatformAIConfigDecrypted,
+  getPlatformAIConfigMasked,
+  getPublicPlatformStatus,
+  platformConfigToFlatAIConfig,
+  savePlatformAIConfig,
+} from '../aiPlatformConfig.ts'
+import { createArticleModel } from '../utils'
+import { searchWeb } from '../utils/search.ts'
+import axios from 'axios'
 
 function getUserDraftsDir(userId) {
   return path.join(DRAFTS_DIR, userId)
@@ -108,12 +120,13 @@ router.get('/users', (_req, res) => {
     const users = listUsers()
     const result = users.map(u => ({
       ...u,
+      quota: getUserQuota(u.id),
       articleCount: scanArticlesInDir(getUserDraftsDir(u.id)).length,
     }))
     res.json(result)
   } catch (error) {
-    console.error('[Admin] 获取用户列表失败:', error)
-    res.status(500).json({ error: error.message })
+    logger.error('ADMIN', '获取用户列表失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '获取失败' })
   }
 })
 
@@ -121,7 +134,7 @@ router.get('/users', (_req, res) => {
 
 router.post('/users', validateBody(adminSchemas.createUser), async (req, res) => {
   try {
-    const { username, password, role = 'user' } = req.body
+    const { username, password, role = 'user', articleQuota } = req.body
     if (!username || !password) {
       return res.status(400).json({ error: '用户名和密码不能为空' })
     }
@@ -142,11 +155,29 @@ router.post('/users', validateBody(adminSchemas.createUser), async (req, res) =>
 
     const id = randomUUID()
     const hash = await bcrypt.hash(password, 10)
-    createUser(id, username, hash, role)
-    res.json({ success: true, id, username, role })
+    const defaultQuota = getPlatformAIConfigDecrypted().quota.defaultTrialArticles
+    const initialQuota = role === 'admin' ? -1 : (typeof articleQuota === 'number' ? articleQuota : defaultQuota)
+    createUser(id, username, hash, role, initialQuota)
+    res.json({ success: true, id, username, role, quota: getUserQuota(id) })
   } catch (error) {
-    console.error('[Admin] 创建用户失败:', error)
-    res.status(500).json({ error: error.message })
+    logger.error('ADMIN', '创建用户失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '创建失败' })
+  }
+})
+
+// ── PATCH /api/admin/users/:id/quota（调整用户文章生成额度）────────────────────
+
+router.patch('/users/:id/quota', validateBody(adminSchemas.setQuota), (req, res) => {
+  try {
+    const { id } = req.params
+    const { articleQuota } = req.body as { articleQuota: number }
+    const user = findUserById(id)
+    if (!user) return res.status(404).json({ error: '用户不存在' })
+    setUserQuota(id, articleQuota)
+    res.json({ success: true, id, quota: getUserQuota(id) })
+  } catch (error) {
+    logger.error('ADMIN', '调整用户额度失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '调整失败' })
   }
 })
 
@@ -227,8 +258,91 @@ router.get('/users/:id/articles', (req, res) => {
     const articles = scanArticlesInDir(getUserDraftsDir(id))
     res.json(articles)
   } catch (error) {
-    console.error('[Admin] 获取用户文章失败:', error)
-    res.status(500).json({ error: error.message })
+    logger.error('ADMIN', '获取用户文章失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '获取失败' })
+  }
+})
+
+// ── 平台级 AI 配置中心（仅 Admin 可读写，密钥服务端加密存储，永不明文回显）──────
+
+router.get('/ai-config', (_req, res) => {
+  try {
+    res.json({
+      config: getPlatformAIConfigMasked(),
+      status: getPublicPlatformStatus(),
+    })
+  } catch (error) {
+    logger.error('ADMIN', '获取平台 AI 配置失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: '读取平台 AI 配置失败' })
+  }
+})
+
+router.put('/ai-config', (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: '配置格式不正确' })
+    }
+    const config = savePlatformAIConfig(req.body)
+    res.json({
+      success: true,
+      config,
+      status: getPublicPlatformStatus(),
+    })
+  } catch (error) {
+    logger.error('ADMIN', '保存平台 AI 配置失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '保存失败' })
+  }
+})
+
+router.post('/ai-config/test', validateBody(adminSchemas.testAIConfig), async (req, res) => {
+  const { domain, override } = req.body as { domain: 'writing' | 'image' | 'rag' | 'search'; override?: Record<string, unknown> }
+  const flat = { ...platformConfigToFlatAIConfig(), ...(override || {}) }
+  try {
+    if (domain === 'writing') {
+      const { model, complete } = createArticleModel(flat)
+      await complete({
+        messages: [{ role: 'user', content: '请只回复 OK' }],
+        max_tokens: 8,
+        temperature: 0,
+      }, 0, 20_000)
+      return res.json({ ok: true, msg: `写作模型连通成功（${flat.articleProvider} / ${model}）` })
+    }
+    if (domain === 'rag') {
+      const apiKey = String(flat.embeddingApiKey || '').trim()
+      const baseUrl = String(flat.embeddingBaseUrl || '').replace(/\/+$/, '')
+      const model = String(flat.embeddingModel || 'embedding-3').trim()
+      if (!apiKey || !baseUrl) {
+        return res.json({ ok: false, msg: '未配置远端 Embedding API Key 或 Base URL' })
+      }
+      const response = await axios.post(
+        `${baseUrl}/embeddings`,
+        { model, input: ['向量连通测试'] },
+        { headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, timeout: 20_000 },
+      )
+      const dims = response.data?.data?.[0]?.embedding?.length || 0
+      if (!dims) return res.json({ ok: false, msg: 'Embedding 接口返回空向量' })
+      return res.json({ ok: true, msg: `向量模型连通成功（${model}，${dims} 维）` })
+    }
+    if (domain === 'search') {
+      const results = await searchWeb('2026 高校招生', flat, { num: 2, timeout: 15_000 })
+      return res.json({
+        ok: results.length > 0,
+        msg: results.length > 0
+          ? `搜索服务连通成功（${flat.searchProvider}，返回 ${results.length} 条结果）`
+          : `搜索接口已响应，但未返回结果（${flat.searchProvider}）`,
+      })
+    }
+    const status = getPublicPlatformStatus()
+    const readyList = status.imageProviders.filter(item => item.id !== 'local' && item.ready).map(item => item.name)
+    if (readyList.length === 0) {
+      return res.json({ ok: false, msg: '当前尚未配置任何付费生图模型 Key，将使用本地 SVG 占位封面' })
+    }
+    return res.json({ ok: true, msg: `已就绪 ${readyList.length} 个生图引擎：${readyList.join('、')}` })
+  } catch (error) {
+    const detail = axios.isAxiosError(error)
+      ? `HTTP ${error.response?.status || 'NETWORK'}: ${typeof error.response?.data === 'string' ? error.response.data.slice(0, 140) : JSON.stringify(error.response?.data || error.message).slice(0, 140)}`
+      : (error instanceof Error ? error.message : String(error))
+    return res.json({ ok: false, msg: `连通性测试失败：${detail}` })
   }
 })
 

@@ -1,11 +1,13 @@
-import { Input } from "../../components/FormControls/FormControls"
+import { Checkbox, Input } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { useAuth } from '../../store/useAuth'
-import { UserPlus, RotateCcw, Trash2, FileText, X, Eye, EyeOff, Activity } from 'lucide-react'
+import { UserPlus, RotateCcw, Trash2, FileText, X, Eye, EyeOff, Activity, Settings, Users, Sliders } from 'lucide-react'
 import PageHeader from '../../components/PageHeader/PageHeader'
+import AdminAIConfigPanel from './AdminAIConfigPanel'
+import type { UserQuotaSnapshot } from '../../../shared/platformAiConfig'
 import './AdminPage.css'
 
 interface UserRow {
@@ -15,6 +17,7 @@ interface UserRow {
   disabled: boolean
   created_at: string
   articleCount: number
+  quota?: UserQuotaSnapshot
 }
 
 interface ArticleItem {
@@ -28,16 +31,24 @@ type Modal =
   | { type: 'articles'; user: UserRow; articles: ArticleItem[]; loading: boolean }
   | { type: 'create' }
   | { type: 'reset'; user: UserRow }
+  | { type: 'quota'; user: UserRow }
   | { type: 'delete'; user: UserRow }
   | null
 
 export default function AdminPage() {
-   const navigate = useNavigate()
-   const { user: me } = useAuth()
-   const [users, setUsers] = useState<UserRow[]>([])
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') === 'ai' ? 'ai' : 'users'
+  const { user: me } = useAuth()
+  const [users, setUsers] = useState<UserRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [modal, setModal] = useState<Modal>(null)
+
+  // Quota modal state
+  const [quotaValue, setQuotaValue] = useState('5')
+  const [quotaUnlimited, setQuotaUnlimited] = useState(false)
+  const [quotaSaving, setQuotaSaving] = useState(false)
 
   // Create user form
   const [newUsername, setNewUsername] = useState('')
@@ -108,6 +119,29 @@ export default function AdminPage() {
     }
   }
 
+  function openQuota(u: UserRow) {
+    const isUnlimited = Boolean(u.quota?.unlimited)
+    setQuotaUnlimited(isUnlimited)
+    setQuotaValue(isUnlimited ? '20' : String(u.quota?.total ?? 5))
+    setModal({ type: 'quota', user: u })
+  }
+
+  async function handleSaveQuota(e: React.FormEvent) {
+    e.preventDefault()
+    if (modal?.type !== 'quota') return
+    setQuotaSaving(true)
+    try {
+      const nextQuota = quotaUnlimited ? -1 : Math.max(0, Number.parseInt(quotaValue || '0', 10) || 0)
+      const res = await axios.patch<{ quota: UserQuotaSnapshot }>(`/api/admin/users/${modal.user.id}/quota`, { articleQuota: nextQuota })
+      setUsers(prev => prev.map(x => x.id === modal.user.id ? { ...x, quota: res.data.quota } : x))
+      setModal(null)
+    } catch (err: unknown) {
+      alert((err as { response?: { data?: { error?: string } } })?.response?.data?.error || '调整额度失败')
+    } finally {
+      setQuotaSaving(false)
+    }
+  }
+
   function openReset(u: UserRow) {
     setResetPwd(''); setShowPwd(false); setResetError('')
     setModal({ type: 'reset', user: u })
@@ -154,21 +188,45 @@ export default function AdminPage() {
       <div className="admin-content">
         <div className="admin-page-header">
           <div>
-            <h1>用户管理</h1>
-            <p>查看用户的文章数量、角色和账号状态。</p>
+            <h1>{activeTab === 'ai' ? 'AI 平台配置中心' : '用户与额度管理'}</h1>
+            <p>{activeTab === 'ai'
+              ? '统一托管全站写作模型、生图引擎池、RAG 知识库与免费试用额度，普通用户免配开箱即用。'
+              : '查看用户文章数量、免费试用额度、角色与账号状态。'}</p>
           </div>
           <div className="admin-header-actions">
+            <Button
+              variant="plain"
+              className={`admin-create-btn ${activeTab === 'users' ? '' : 'admin-create-btn--secondary'}`}
+              onClick={() => setSearchParams({}, { replace: true })}
+            >
+              <Users size={15} />
+              用户与额度
+            </Button>
+            <Button
+              variant="plain"
+              className={`admin-create-btn ${activeTab === 'ai' ? '' : 'admin-create-btn--secondary'}`}
+              onClick={() => setSearchParams({ tab: 'ai' }, { replace: true })}
+            >
+              <Settings size={15} />
+              AI 平台配置
+            </Button>
             <Link to="/monitoring" className="admin-create-btn admin-create-btn--secondary">
               <Activity size={15} />
               系统监控
             </Link>
-            <Button variant="plain" className="admin-create-btn" onClick={openCreate}>
-              <UserPlus size={15} />
-              新建用户
-            </Button>
+            {activeTab === 'users' && (
+              <Button variant="plain" className="admin-create-btn" onClick={openCreate}>
+                <UserPlus size={15} />
+                新建用户
+              </Button>
+            )}
           </div>
         </div>
 
+        {activeTab === 'ai' ? (
+          <AdminAIConfigPanel />
+        ) : (
+          <>
         {/* Stat cards */}
         {!loading && !error && (
           <div className="admin-stats">
@@ -199,6 +257,7 @@ export default function AdminPage() {
                   <th>用户名</th>
                   <th>角色</th>
                   <th>状态</th>
+                  <th>生成额度</th>
                   <th>文章数</th>
                   <th>注册时间</th>
                   <th>操作</th>
@@ -206,7 +265,7 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {users.length === 0 ? (
-                  <tr><td colSpan={6} className="admin-empty">暂无用户</td></tr>
+                  <tr><td colSpan={7} className="admin-empty">暂无用户</td></tr>
                 ) : users.map(u => (
                   <tr key={u.id}>
                     <td><span className="admin-username">{u.username}</span></td>
@@ -219,6 +278,19 @@ export default function AdminPage() {
                       {u.disabled
                         ? <span className="badge badge-disabled">已禁用</span>
                         : <span className="badge badge-active">正常</span>}
+                    </td>
+                    <td>
+                      <Button
+                        variant="plain"
+                        className="btn-link"
+                        onClick={() => openQuota(u)}
+                        disabled={u.role === 'admin'}
+                        title={u.role === 'admin' ? '管理员默认无限额度' : '点击调整免费试用额度'}
+                      >
+                        {u.quota?.unlimited || u.role === 'admin'
+                          ? '无限'
+                          : `${u.quota?.used ?? 0} / ${u.quota?.total ?? 5} 篇`}
+                      </Button>
                     </td>
                     <td>
                       {u.articleCount > 0
@@ -265,6 +337,8 @@ export default function AdminPage() {
               </tbody>
             </table>
           </div>
+        )}
+          </>
         )}
       </div>
 
@@ -403,6 +477,52 @@ export default function AdminPage() {
                   <Button variant="plain" type="button" className="admin-form-cancel" onClick={() => setModal(null)}>取消</Button>
                   <Button variant="plain" type="submit" className="admin-form-submit" disabled={resetLoading}>
                     {resetLoading ? '重置中...' : '确认重置'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quota modal */}
+      {modal?.type === 'quota' && (
+        <div className="admin-modal-overlay" onClick={() => setModal(null)}>
+          <div className="admin-modal admin-modal--form" onClick={e => e.stopPropagation()}>
+            <div className="admin-modal-header">
+              <div className="admin-modal-header-left">
+                <Sliders size={15} />
+                <h2>调整生成额度 · {modal.user.username}</h2>
+              </div>
+              <Button variant="plain" className="admin-modal-close" onClick={() => setModal(null)}><X size={14} /></Button>
+            </div>
+            <div className="admin-modal-body">
+              <form className="admin-form" onSubmit={handleSaveQuota}>
+                <div className="admin-form-field">
+                  <Checkbox
+                    checked={quotaUnlimited}
+                    onCheckedChange={setQuotaUnlimited}
+                  >
+                    设为无限额度
+                  </Checkbox>
+                </div>
+                {!quotaUnlimited && (
+                  <div className="admin-form-field">
+                    <label>总免费篇数（已使用 {modal.user.quota?.used ?? 0} 篇）</label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={quotaValue}
+                      onChange={e => setQuotaValue(e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
+                <div className="admin-form-actions">
+                  <Button variant="plain" type="button" className="admin-form-cancel" onClick={() => setModal(null)}>取消</Button>
+                  <Button variant="plain" type="submit" className="admin-form-submit" disabled={quotaSaving}>
+                    {quotaSaving ? '保存中...' : '保存额度'}
                   </Button>
                 </div>
               </form>

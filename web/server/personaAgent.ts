@@ -1,7 +1,8 @@
 import { withRequestDeepSeekKey } from "./deepseekCredentials.ts"
 import fs from "node:fs"
 import path from "node:path"
-import { DRAFTS_DIR, SERVER_AI_CONFIG } from "./config.ts"
+import { DRAFTS_DIR } from "./config.ts"
+import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
 import { readArticleContent, readArticleWorkflow } from "./articleStorage.ts"
 import { createArticleModel } from "./utils/public.ts"
 import { hasArticleApiKey } from "./utils/providerKeys.ts"
@@ -9,7 +10,6 @@ import {
   parseCreatorPersonaAnalysis,
   type CreatorPersona,
 } from "../shared/contentProduction.ts"
-import type { AIConfig } from "./types.ts"
 
 const MAX_LOCAL_ARTICLES = 12
 const MAX_PUBLISHED_ARTICLES = 20
@@ -160,7 +160,10 @@ export async function analyzeCreatorPersona(
   if (rawConfig !== undefined && (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig))) {
     throw new PersonaAgentInputError("AI 配置不正确")
   }
-  const config = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(rawConfig as Partial<AIConfig> || {}) }, requestKey)
+  const config = withRequestDeepSeekKey(
+    resolveEffectiveAIConfig({ requestConfig: rawConfig, requestDeepSeekKey: requestKey }),
+    requestKey,
+  )
   if (!hasArticleApiKey(config)) throw new PersonaAgentInputError("请先配置文章生成模型的 API Key")
 
   const accountInfo = normalizeAccountInfo(input.accountInfo)

@@ -268,10 +268,11 @@ export function scheduleLogCleanup(): void {
 
   const delay = nextCleanup.getTime() - now.getTime()
 
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     cleanupOldLogs()
     scheduleLogCleanup()
   }, delay)
+  timer.unref?.()
 }
 
 // 启动日志清理任务

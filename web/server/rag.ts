@@ -15,6 +15,7 @@ import { Embeddings } from "@langchain/core/embeddings"
 import { Document } from "@langchain/core/documents"
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters"
 import { DATA_DIR, DRAFTS_DIR, SERVER_AI_CONFIG } from "./config.ts"
+import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
 import type { AIConfig, SearchResult } from "./types.ts"
 import { logger } from "./logger.ts"
 import { replaceDirectoryAtomically } from "./utils/atomicDirectory.ts"
@@ -343,10 +344,13 @@ function getRemoteEmbeddings(cfg: AIConfig): RawEmbeddings | null {
 }
 
 async function resolveEmbeddings(aiConfig: AIConfig = {}): Promise<{ embeddings: RawEmbeddings | LocalEmbeddings; mode: string; model: string }> {
-  const cfg = { ...SERVER_AI_CONFIG as unknown as AIConfig, ...aiConfig }
+  const cfg = resolveEffectiveAIConfig({ requestConfig: aiConfig })
   const remote = getRemoteEmbeddings(cfg)
 
   if (!remote) {
+    if (cfg.allowLocalEmbeddingFallback !== true) {
+      throw new Error("未配置远端 Embedding API Key，请由管理员在「管理后台 → AI 平台配置 → 知识库」配置国内直连向量模型")
+    }
     const emb = getLocalEmbeddings(cfg)
     logger.info("RAG", `未配置 Embedding API Key，使用本地模型: ${emb.modelName}`)
     return { embeddings: emb, mode: "local", model: emb.modelName }
@@ -354,13 +358,16 @@ async function resolveEmbeddings(aiConfig: AIConfig = {}): Promise<{ embeddings:
 
   try {
     await remote.embedQuery("向量化探测")
-    const model = (cfg.embeddingModel || "text-embedding-3-small") as string
+    const model = (cfg.embeddingModel || "embedding-3") as string
     const dims = cfg.embeddingDimensions
     logger.info("RAG", `远端 Embedding 可用: ${model}${dims ? `（${dims}维）` : ""}`)
     return { embeddings: remote, mode: "remote", model }
   } catch (e: unknown) {
     const reason = (e as Error).message?.slice(0, 160) || String(e)
     logger.warn("RAG", `远端 Embedding 不可用（${reason}）`)
+    if (cfg.allowLocalEmbeddingFallback !== true) {
+      throw new Error(`远端 Embedding 不可用：${reason}`)
+    }
     logger.warn("RAG", "自动切换到本地模型 fallback...")
     const emb = getLocalEmbeddings(cfg)
     return { embeddings: emb, mode: "local", model: emb.modelName }
@@ -791,7 +798,7 @@ interface RetrieveOptions {
 
 export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, aiConfig = {}, userId, scoreThreshold, types }: RetrieveOptions = {}): Promise<SearchResult[]> {
   const threshold = scoreThreshold ?? DEFAULT_SCORE_THRESHOLD
-  const cfg = { ...SERVER_AI_CONFIG as unknown as AIConfig, ...aiConfig }
+  const cfg = resolveEffectiveAIConfig({ requestConfig: aiConfig })
   const indexDir = getUserIndexDir(userId)
 
   // 候选文章面板依赖本地目录元数据，云知识库结果不能冒充本地文章。
@@ -837,15 +844,21 @@ export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, ai
       )
       return keywordFallback()
     }
-    embeddings = getRemoteEmbeddings(aiConfig) || getLocalEmbeddings(cfg)
+    const remote = getRemoteEmbeddings(cfg)
+    if (!remote && cfg.allowLocalEmbeddingFallback !== true) {
+      return keywordFallback()
+    }
+    embeddings = remote || getLocalEmbeddings(cfg)
   } else {
     const remote = getRemoteEmbeddings(cfg)
     if (remote) {
       embeddings = remote
       logger.info("RAG", "旧索引无 embedMode 记录，使用当前远端配置检索")
-    } else {
+    } else if (cfg.allowLocalEmbeddingFallback === true) {
       embeddings = getLocalEmbeddings(cfg)
       logger.info("RAG", "旧索引无 embedMode 记录，无 API Key，使用本地模型检索")
+    } else {
+      return keywordFallback()
     }
   }
 

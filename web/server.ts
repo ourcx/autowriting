@@ -3,7 +3,8 @@
  */
 import express from "express"
 import type { RequestHandler } from "express"
-import { PORT, HOST, PROJECT_ROOT, DRAFTS_DIR, CACHE_DIR, SERVER_AI_CONFIG, STATIC_DIR, YUANBAO_SEARCH_ENABLED } from "./server/config.ts"
+import { PORT, HOST, PROJECT_ROOT, DRAFTS_DIR, CACHE_DIR, STATIC_DIR } from "./server/config.ts"
+import { getPublicPlatformStatus } from "./server/aiPlatformConfig.ts"
 import { logger } from "./server/logger.ts"
 import { performanceMonitorMiddleware } from "./server/performanceMonitor.ts"
 import browserModelRouter from "./server/routes/browserModel.ts"
@@ -150,35 +151,7 @@ app.use("/api/xiaohongshu", xiaohongshuRouter)
 app.get("/health", (_req, res) => { res.json({ status: "ok" }) })
 
 app.get("/api/config/status", (_req, res) => {
-  const hasMaasKey = !!(SERVER_AI_CONFIG.maasApiKey)
-  const hasOpenaiKey = !!(SERVER_AI_CONFIG.articleApiKey)
-  const hasZhipuKey = !!(SERVER_AI_CONFIG.zhipuApiKey)
-  const hasCoverKey = !!(SERVER_AI_CONFIG.coverApiKey)
-  const hasStabilityKey = !!(SERVER_AI_CONFIG.stabilityApiKey)
-  const hasSiliconflowKey = !!(SERVER_AI_CONFIG.siliconflowApiKey)
-  const hasDoubaoKey = !!(SERVER_AI_CONFIG.doubaoApiKey && SERVER_AI_CONFIG.doubaoModel)
-  let provider: string | null = (SERVER_AI_CONFIG.articleProvider as string) || null
-  if (!provider || provider === "openai") {
-    if (hasMaasKey) provider = "maas"
-    else if (hasOpenaiKey) provider = "openai"
-    else provider = null
-  }
-  res.json({
-    articleProvider: provider,
-    articleReady: provider !== "deepseek" && (hasMaasKey || hasOpenaiKey || (provider === "zhipu" && hasZhipuKey)),
-    deepseekReady: false,
-    maasReady: hasMaasKey, maasEmail: hasMaasKey ? SERVER_AI_CONFIG.maasUserEmail : null,
-    openaiReady: hasOpenaiKey, coverProvider: (SERVER_AI_CONFIG.coverProvider as string) || "local",
-    coverReady: !!(hasCoverKey || hasStabilityKey || hasSiliconflowKey || hasDoubaoKey || SERVER_AI_CONFIG.openrouterApiKey || (SERVER_AI_CONFIG.coverProvider === "local")),
-    openrouterReady: !!SERVER_AI_CONFIG.openrouterApiKey,
-    dalleReady: hasCoverKey, stabilityReady: hasStabilityKey, siliconflowReady: hasSiliconflowKey,
-    doubaoReady: hasDoubaoKey, zhipuReady: hasZhipuKey,
-    wechatCollectorReady: {
-      yuanbao: YUANBAO_SEARCH_ENABLED,
-      tikhub: !!SERVER_AI_CONFIG.tikhubApiKey,
-      dajiala: !!SERVER_AI_CONFIG.dajialaApiKey,
-    },
-  })
+  res.json(getPublicPlatformStatus())
 })
 
 if (process.env.NODE_ENV === "production") {

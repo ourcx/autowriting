@@ -1,5 +1,4 @@
 import { DEEPSEEK_KEY_HEADER } from "../../shared/aiPreferences.ts"
-import { withRequestDeepSeekKey } from "../deepseekCredentials.ts"
 /**
  * 文章路由：CRUD + AI 生成
  * GET    /api/articles
@@ -14,7 +13,8 @@ import { Router } from 'express'
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { DRAFTS_DIR, SERVER_AI_CONFIG, getWritingGuideContent } from '../config.js'
+import { DRAFTS_DIR, getWritingGuideContent } from '../config.js'
+import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
 import {
   ArticleContentConflictError,
   getArticleSidecarPath,
@@ -72,7 +72,7 @@ router.post('/:articleId/candidates', (req, res) => {
 })
 
 router.post('/:articleId/candidates/:candidateId/stream', async (req, res) => {
-  try { await streamCandidate(req.user.id, String(req.params.articleId), String(req.params.candidateId), req.body?.aiConfig, res, req.get(DEEPSEEK_KEY_HEADER)) }
+  try { await streamCandidate(req.user.id, String(req.params.articleId), String(req.params.candidateId), req.body?.aiConfig, res, req.get(DEEPSEEK_KEY_HEADER), req.user.role) }
   catch (error) {
     if (!res.headersSent) res.status(error instanceof CandidateError ? error.statusCode : 500).json({
       error: error instanceof CandidateError ? error.message : '候选稿生成失败',
@@ -397,7 +397,10 @@ router.post('/:articleId', (req, res) => {
       const oldHash = _articleContentHash.get(key)
       if (newHash !== oldHash) {
         _articleContentHash.set(key, newHash)
-        triggerBuildIndex(SERVER_AI_CONFIG, req.user.id).catch(() => {})
+        const effectiveRagCfg = resolveEffectiveAIConfig()
+        if (effectiveRagCfg.embeddingApiKey || effectiveRagCfg.allowLocalEmbeddingFallback) {
+          triggerBuildIndex(effectiveRagCfg, req.user.id).catch(() => {})
+        }
       }
     }
 
@@ -481,7 +484,7 @@ router.post('/:articleId/generate', async (req, res) => {
       return res.status(400).json({ error: '任务和素材不能为空' })
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
       return res.status(400).json({ error: '未配置 API Key，请前往「AI 配置」页面设置后重试' })
@@ -627,7 +630,7 @@ router.post('/:articleId/generate/stream', async (req, res) => {
       return res.end()
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
       send('error', { message: '未配置 API Key，请前往「AI 配置」页面设置后重试' })
@@ -822,7 +825,7 @@ router.post('/:articleId/analyze', async (req, res) => {
       return res.end()
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     // ── 1. RAG 检索（进度提示）──────────────────────────────────────────────
     send('progress', { step: 'rag', message: '正在检索往期相似文章...' })
@@ -1070,7 +1073,7 @@ router.post('/:articleId/inline-edit', async (req, res) => {
       return res.status(400).json({ error: '选中内容太短' })
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
     const { model, complete } = createArticleModel(cfg)
 
     // 全文上下文块（截断到 3000 字，避免超 token）
@@ -1164,7 +1167,7 @@ router.post('/:articleId/outline', async (req, res) => {
       return res.status(400).json({ error: '任务要求内容太短，请先填写任务要求' })
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
     const { model, complete } = createArticleModel(cfg)
 
     // 写作规范：可选注入，没配置就跳过
@@ -1224,7 +1227,7 @@ router.post('/:articleId/refine-materials', async (req, res) => {
       return res.status(400).json({ error: '素材内容太少，无法整理' })
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
     const { model, complete } = createArticleModel(cfg)
 
     // 从数据库读取素材整理提示词（支持用户自定义覆盖）
@@ -1317,7 +1320,7 @@ router.post('/:articleId/deai/stream', async (req, res) => {
       return res.end()
     }
 
-    const cfg = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...(aiConfig || {}) }, req.get(DEEPSEEK_KEY_HEADER))
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
       send('error', { message: '未配置 API Key，请前往「AI 配置」页面设置后重试' })

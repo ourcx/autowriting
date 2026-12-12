@@ -34,11 +34,13 @@ export interface UserPublic {
 
 // AI 配置类型
 export interface AIConfig {
-  deepseekApiKey?: string // 仅当前请求使用
+  deepseekApiKey?: string
   articleProvider?: string
   articleApiKey?: string
   articleBaseUrl?: string
   articleModel?: string
+  researchModel?: string
+  polishModel?: string
   zhipuApiKey?: string
   glmApiKey?: string
   maasApiKey?: string
@@ -46,10 +48,19 @@ export interface AIConfig {
   maasUserEmail?: string
   maasModel?: string
   coverProvider?: string
+  inlineImageProvider?: string
   coverApiKey?: string
   openaiImageModel?: string
   openrouterApiKey?: string
+  openrouterImageModel?: string
   zhipuImageApiKey?: string
+  zhipuImageModel?: string
+  dashscopeApiKey?: string
+  dashscopeBaseUrl?: string
+  dashscopeModel?: string
+  customImageApiKey?: string
+  customImageBaseUrl?: string
+  customImageModel?: string
   stabilityApiKey?: string
   stabilityBaseUrl?: string
   siliconflowApiKey?: string
@@ -68,6 +79,7 @@ export interface AIConfig {
   embeddingBatchSize?: number
   embeddingBatchDelayMs?: number
   localEmbeddingModel?: string
+  allowLocalEmbeddingFallback?: boolean
   zhipuKnowledgeMode?: 'off' | 'remote' | 'hybrid'
   zhipuKnowledgeIds?: string | string[]
   zhipuKnowledgeRecallMethod?: 'embedding' | 'keyword' | 'mixed'
@@ -348,6 +360,8 @@ export interface DbUserRow {
   role: string
   disabled: number
   token_version: number
+  article_quota?: number
+  article_quota_used?: number
   created_at: string
 }
 

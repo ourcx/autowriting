@@ -1,7 +1,6 @@
 import { Textarea } from "../FormControls/FormControls"
 import Button from "../Button/Button"
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
 
 import { toast } from '../Toast/Toast'
 import './CoverGenerator.css'
@@ -119,8 +118,6 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   articleId,
   onCoverGenerated,
 }) => {
-  const navigate = useNavigate()
-
   const [provider,       setProvider]       = useState<CoverProvider>(() => loadAIConfig().coverProvider)
   const [customPrompt,   setCustomPrompt]   = useState(() => defaultCoverPrompt(title))
   const [isGenerating,   setIsGenerating]   = useState(false)
@@ -389,14 +386,8 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         {missingKey && (
           <div className="cg-notice cg-notice--warn">
             <span>
-              {currentProvider?.keyLabel} 未配置，无法调用此模型。
+              当前平台尚未配置 {currentProvider?.keyLabel}，可切换其他已就绪的生图模型，或联系管理员在后台开启。
             </span>
-            <Button variant="plain"
-              className="cg-notice-link"
-              onClick={() => navigate('/settings')}
-            >
-              前往配置 →
-            </Button>
           </div>
         )}
 

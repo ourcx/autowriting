@@ -16,7 +16,8 @@ import {
   getIndexStatus,
   extractSearchQuery,
 } from '../rag.js'
-import { SERVER_AI_CONFIG, DRAFTS_DIR } from '../config.js'
+import { DRAFTS_DIR } from '../config.js'
+import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
 import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
 import { buildIndexInWorker } from '../ragIndexWorker.ts'
@@ -122,7 +123,7 @@ router.use(authMiddleware)
 // 用户主动点「重建索引」，绕过冷却（force: true）
 router.post('/index', (req, res) => {
   const { aiConfig: clientAiConfig } = req.body
-  const aiConfig = { ...SERVER_AI_CONFIG, ...(clientAiConfig || {}) }
+  const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
   const userId = req.user.id
   const state = getState(userId)
 
@@ -159,7 +160,7 @@ router.post('/search', async (req, res) => {
   try {
     const { query, topK = 5, scoreThreshold, aiConfig: clientAiConfig } = req.body
     if (!query) return res.status(400).json({ error: '缺少 query' })
-    const aiConfig = { ...SERVER_AI_CONFIG, ...(clientAiConfig || {}) }
+    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
     // 使用查询预处理提升检索质量
     const searchQuery = extractSearchQuery(query) || query
     const results = await retrieveRelevant(searchQuery, {
@@ -242,7 +243,7 @@ router.post('/candidates', async (req, res) => {
     const { query, materials = '', topK = 8, aiConfig: clientAiConfig } = req.body
     if (!query) return res.status(400).json({ error: '缺少 query' })
 
-    const aiConfig = { ...SERVER_AI_CONFIG, ...(clientAiConfig || {}) }
+    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
     const userId = req.user.id
 
     // 使用查询预处理提取核心主题，避免指令性文本干扰检索

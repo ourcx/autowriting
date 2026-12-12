@@ -115,7 +115,7 @@ export default function ArticleEditor() {
   const [hasCover, setHasCover] = useState(false)
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null)
   const [workflow, setWorkflow] = useState<ArticleWorkflow>(() => normalizeArticleWorkflow(null, createEmptyArticleData()))
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
   const savedData = useRef(createEmptyArticleData())
   const [dirty, setDirty] = useState(false)
   const [recovery, setRecovery] = useState<ArticleData | null>(null)
@@ -348,12 +348,29 @@ export default function ArticleEditor() {
       return
     }
     if (!apiKeyReady) {
-      setGenerateError('未配置 AI API Key，请先前往「AI 配置」页面填写后再生成。')
+      setGenerateError(isAdmin
+        ? '平台 AI 服务尚未配置，请先前往「管理后台 → AI 平台配置」完成设置。'
+        : '平台 AI 服务暂未就绪，请联系管理员配置后再试。')
       return
     }
     setGenerateError(null)
     setShowGenerateModal(true)
-  }, [apiKeyReady, data.task, setActiveTab])
+  }, [apiKeyReady, data.task, isAdmin, setActiveTab])
+
+  // 从工作台「60 秒一键试写」进入时自动唤起生成弹窗
+  const autoStartTriggeredRef = useRef(false)
+  useEffect(() => {
+    if (loading || autoStartTriggeredRef.current) return
+    if (searchParams.get('autostart') !== '1') return
+    if (!data.task.trim()) return
+    autoStartTriggeredRef.current = true
+    const next = new URLSearchParams(searchParams)
+    next.delete('autostart')
+    setSearchParams(next, { replace: true })
+    if (apiKeyReady) {
+      setShowGenerateModal(true)
+    }
+  }, [apiKeyReady, data.task, loading, searchParams, setSearchParams])
 
   useEffect(() => {
     if (!articleId) return
@@ -576,8 +593,8 @@ export default function ArticleEditor() {
       {!apiKeyReady && (
         <div className="editor-setup-banner">
           <AlertTriangle size={15} />
-          <span>配置 AI API Key 后可以生成文章</span>
-          <Button variant="plain" onClick={() => navigate('/settings')}>前往配置</Button>
+          <span>{isAdmin ? '平台 AI 模型尚未配置，请前往管理后台配置后开始生成' : '平台 AI 服务暂未就绪，请联系管理员'}</span>
+          {isAdmin && <Button variant="plain" onClick={() => navigate('/admin?tab=ai')}>前往配置</Button>}
         </div>
       )}
 
@@ -586,8 +603,8 @@ export default function ArticleEditor() {
         <div className="editor-error-banner">
           <AlertTriangle size={15} />
           <span>{generateError}</span>
-          {generateError.includes('API Key') && (
-            <Button variant="plain" onClick={() => navigate('/settings')}>去配置</Button>
+          {isAdmin && (generateError.includes('API Key') || generateError.includes('管理后台')) && (
+            <Button variant="plain" onClick={() => navigate('/admin?tab=ai')}>去配置</Button>
           )}
           <Button variant="plain" className="editor-error-close" onClick={() => setGenerateError(null)}>✕</Button>
         </div>
@@ -626,14 +643,16 @@ export default function ArticleEditor() {
           >
             <User size={16} />
           </Button>
-          <Button variant="plain"
-            className="btn btn-ghost"
-            onClick={() => navigate('/settings')}
-            title="AI 模型和 API Key 配置"
-            aria-label="AI 配置"
-          >
-            <Settings size={16} />
-          </Button>
+          {isAdmin && (
+            <Button variant="plain"
+              className="btn btn-ghost"
+              onClick={() => navigate('/admin?tab=ai')}
+              title="平台 AI 模型与生图配置（管理员）"
+              aria-label="AI 平台配置"
+            >
+              <Settings size={16} />
+            </Button>
+          )}
           <Button variant="plain"
             className="btn btn-ghost"
             onClick={() => navigate('/styles')}

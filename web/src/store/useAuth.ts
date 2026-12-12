@@ -5,12 +5,14 @@
 
 import { useSyncExternalStore } from 'react'
 import axios from 'axios'
+import type { UserQuotaSnapshot } from '../../shared/platformAiConfig'
 
 export interface AuthUser {
   id: string
   username: string
   role: 'admin' | 'user'
   disabled?: boolean
+  quota?: UserQuotaSnapshot
 }
 
 interface AuthState {
@@ -131,6 +133,19 @@ function subscribe(listener: () => void) {
 
 function getSnapshot(): AuthState {
   return state
+}
+
+export async function refreshAuthUser(): Promise<AuthUser | null> {
+  const token = state.token || localStorage.getItem(TOKEN_KEY)
+  if (!token) return null
+  try {
+    const res = await axios.get('/api/auth/me')
+    const user = (res.data.user ?? res.data) as AuthUser
+    setState({ user })
+    return user
+  } catch {
+    return null
+  }
 }
 
 // ── React Hook ──

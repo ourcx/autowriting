@@ -17,7 +17,6 @@ const WeChatPreview = lazy(() => import('./pages/WeChatPreview/WeChatPreview'))
 const WeChatDrafts = lazy(() => import('./pages/WeChatDrafts/WeChatDrafts'))
 const WeChatMaterials = lazy(() => import('./pages/WeChatMaterials/WeChatMaterials'))
 const StyleEditor = lazy(() => import('./pages/StyleEditor/StyleEditor'))
-const AISettings = lazy(() => import('./pages/AISettings/AISettings'))
 const RagPage = lazy(() => import('./pages/RagPage/RagPage'))
 const TokenUsagePage = lazy(() => import('./pages/TokenUsagePage/TokenUsagePage'))
 const RegisterPage = lazy(() => import('./pages/RegisterPage/RegisterPage'))
@@ -26,7 +25,12 @@ const MonitoringPage = lazy(() => import('./pages/MonitoringPage/MonitoringPage'
 const PromptsPage = lazy(() => import('./pages/PromptsPage/PromptsPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage/AccountPage'))
 const TopicInsights = lazy(() => import('./pages/TopicInsights/TopicInsights'))
-const FirstSetupPage = lazy(() => import('./pages/FirstSetupPage/FirstSetupPage'))
+
+function SettingsRedirect() {
+  const { initialized, isAdmin } = useAuth()
+  if (!initialized) return <div className="route-loading" role="status">正在打开工作区...</div>
+  return <Navigate to={isAdmin ? '/admin?tab=ai' : '/'} replace />
+}
 
 function HomeRoute() {
   const { initialized, isLoggedIn } = useAuth()
@@ -63,7 +67,7 @@ export default function App() {
 
         {/* 登录保护路由 */}
         <Route path="/" element={<HomeRoute />} />
-        <Route path="/setup" element={<PrivateRoute><FirstSetupPage /></PrivateRoute>} />
+        <Route path="/setup" element={<Navigate to="/" replace />} />
         <Route path="/articles/:articleId/:articleSlug" element={<PrivateRoute><ArticleEditor /></PrivateRoute>} />
         <Route path="/previews/:articleId/:articleSlug" element={<PrivateRoute><WeChatPreview /></PrivateRoute>} />
         <Route path="/articles/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="editor" /></PrivateRoute>} />
@@ -73,8 +77,8 @@ export default function App() {
         <Route path="/drafts" element={<PrivateRoute><WeChatDrafts /></PrivateRoute>} />
         <Route path="/wechat/materials" element={<PrivateRoute><WeChatMaterials /></PrivateRoute>} />
         <Route path="/styles" element={<PrivateRoute><StyleEditor /></PrivateRoute>} />
-        <Route path="/deepseek" element={<Navigate to="/settings" replace />} />
-        <Route path="/settings" element={<PrivateRoute><AISettings /></PrivateRoute>} />
+        <Route path="/deepseek" element={<Navigate to="/admin?tab=ai" replace />} />
+        <Route path="/settings" element={<PrivateRoute><SettingsRedirect /></PrivateRoute>} />
         <Route path="/rag" element={<PrivateRoute><RagPage /></PrivateRoute>} />
         <Route path="/token-usage" element={<PrivateRoute><TokenUsagePage /></PrivateRoute>} />
         <Route path="/prompts" element={<PrivateRoute><PromptsPage /></PrivateRoute>} />

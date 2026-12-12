@@ -2,8 +2,8 @@ import { withRequestDeepSeekKey } from "../deepseekCredentials.ts"
 import axios from "axios"
 import { BrowserModelError } from "../browserModel.ts"
 import type { Response } from "express"
-import { SERVER_AI_CONFIG } from "../config.ts"
-import { getEffectivePrompt, recordTokenUsage } from "../db.ts"
+import { consumeUserArticleQuota, getEffectivePrompt, getUserQuota, hasRemainingArticleQuota, recordTokenUsage } from "../db.ts"
+import { resolveEffectiveAIConfig } from "../aiPlatformConfig.ts"
 import { stripEmoji } from "../../shared/contentProduction.ts"
 import { acquireCandidate, CandidateError, interruptCandidateTrace, publicCandidate, readCandidate, saveCandidate } from "../generationCandidates.ts"
 import type { CandidateTraceStep } from "../../shared/generationCandidate.ts"
@@ -11,7 +11,6 @@ import { createArticleModel } from "./public.ts"
 import { consumeOpenAiContentStream, OpenAiOutputLengthError } from "./openAiStream.ts"
 import { startSseHeartbeat } from "../sseHeartbeat.ts"
 import { logger } from "../logger.ts"
-import type { AIConfig } from "../types.ts"
 import { buildWritingContext } from "../writingContext.ts"
 import { hasArticleApiKey } from "./providerKeys.ts"
 import { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError, type StartWritingStep, type WritingAgentMessage } from "../articleWritingAgent.ts"
@@ -29,12 +28,17 @@ type ModelStepMessage = WritingAgentMessage | {
   content: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "high" } }>
 }
 
-export async function streamCandidate(userId: string, articleId: string, id: string, rawConfig: unknown, response: Response, requestKey?: string): Promise<void> {
+export async function streamCandidate(userId: string, articleId: string, id: string, rawConfig: unknown, response: Response, requestKey?: string, userRole?: "admin" | "user"): Promise<void> {
   const candidate = readCandidate(userId, articleId, id)
   if (candidate.status === "complete") throw new CandidateError("候选稿已完成，无需重复生成", 409)
   if (rawConfig !== undefined && (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig))) throw new CandidateError("AI 配置不正确")
-  const config = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...rawConfig as AIConfig }, requestKey)
-  if (!hasArticleApiKey(config)) throw new CandidateError("请先配置 AI API Key")
+  if (!hasRemainingArticleQuota(userId)) {
+    const q = getUserQuota(userId)
+    throw new CandidateError(`您的免费试用额度已用完（已用 ${q.used}/${q.total} 篇），请联系管理员增加额度`, 402)
+  }
+  const resolved = resolveEffectiveAIConfig({ role: userRole, requestConfig: rawConfig, requestDeepSeekKey: requestKey })
+  const config = userRole === "user" ? resolved : withRequestDeepSeekKey(resolved, requestKey)
+  if (!hasArticleApiKey(config)) throw new CandidateError("平台 AI 服务暂未配置完成，请联系管理员在管理后台配置")
   const release = acquireCandidate(userId, id)
   const controller = new AbortController()
   let tools: WritingToolSession | undefined
@@ -354,6 +358,9 @@ ${input.writingAgent ? "直接写给本篇读者，写成有画面、有共鸣�
     candidate.status = "complete"
     candidate.message = approved ? "生成完成" : "已保留初稿，优化稿未通过复核"
     candidate.finishedAt = new Date().toISOString()
+    if (candidate.content.trim()) {
+      try { consumeUserArticleQuota(userId) } catch { logger.warn("GENERATION", "扣减用户文章额度失败", { userId, articleId }) }
+    }
     checkpoint()
     send("done", { candidate: publicCandidate(candidate) })
   } catch (error) {

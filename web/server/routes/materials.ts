@@ -16,7 +16,8 @@ import FormData from 'form-data'
 import fs from 'fs'
 import multer from 'multer'
 import path from 'path'
-import { SERVER_AI_CONFIG, YUANBAO_SEARCH_ENABLED } from '../config.js'
+import { YUANBAO_SEARCH_ENABLED } from '../config.js'
+import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
 import { logger } from '../logger.js'
 import { resolveZhipuApiKey } from '../utils/providerKeys.ts'
 import { authMiddleware } from '../authMiddleware.js'
@@ -61,8 +62,12 @@ router.post('/parse-file', parseUpload.single('file'), async (req, res) => {
       return res.status(400).json({ error: '手写 OCR 仅支持 PNG、JPG、JPEG 图片' })
     }
 
-    const apiKey = resolveZhipuApiKey({ ...SERVER_AI_CONFIG, zhipuApiKey: req.body.apiKey || SERVER_AI_CONFIG.zhipuApiKey })
-    if (!apiKey) return res.status(400).json({ error: '未配置智谱公共 API Key' })
+    const effectiveCfg = resolveEffectiveAIConfig({
+      role: req.user.role,
+      requestConfig: req.body.apiKey ? { zhipuApiKey: req.body.apiKey } : undefined,
+    })
+    const apiKey = resolveZhipuApiKey(effectiveCfg)
+    if (!apiKey) return res.status(400).json({ error: '平台暂未配置智谱 API Key，请联系管理员' })
 
     const form = new FormData()
     form.append('file', req.file.buffer, {
@@ -331,8 +336,12 @@ router.post('/search', async (req, res) => {
     } else if (provider === 'zhipu') {
       // 智谱搜索 — 与 LLM 共用 GLM_API_KEY，零额外配置
       // 单独填写的素材搜索 Key 必须优先；只有留空时才复用文章模型的智谱 Key。
-      const zhipuKey = resolveZhipuApiKey({ ...SERVER_AI_CONFIG, ...(req.body.aiConfig || {}), glmApiKey }, apiKey)
-      if (!zhipuKey) return res.status(400).json({ error: '未配置智谱 API Key（GLM_API_KEY），请在「AI 配置」页面填写' })
+      const effectiveCfg = resolveEffectiveAIConfig({
+        role: req.user.role,
+        requestConfig: { ...(req.body.aiConfig || {}), ...(glmApiKey ? { glmApiKey } : {}) },
+      })
+      const zhipuKey = resolveZhipuApiKey(effectiveCfg, req.user.role === 'admin' ? apiKey : undefined)
+      if (!zhipuKey) return res.status(400).json({ error: '平台暂未配置智谱搜索 API Key，请联系管理员' })
       const resp = await fetch('https://open.bigmodel.cn/api/paas/v4/web_search', {
         method: 'POST',
         headers: {

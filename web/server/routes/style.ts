@@ -1,11 +1,10 @@
 import { DEEPSEEK_KEY_HEADER } from "../../shared/aiPreferences.ts"
-import { withRequestDeepSeekKey } from "../deepseekCredentials.ts"
 /**
  * AI 样式生成路由
  * POST /api/generate-style
  */
 import { Router } from 'express'
-import { SERVER_AI_CONFIG } from '../config.js'
+import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
 import { createArticleModel } from '../utils'
 import { recordTokenUsage, getEffectivePrompt } from '../db.js'
 import { authMiddleware } from '../authMiddleware.ts'
@@ -77,7 +76,7 @@ router.post('/generate-style', async (req, res) => {
     const { prompt, baseCSS, aiConfig: clientAiConfig } = req.body
     if (!prompt) return res.status(400).json({ error: '缺少 prompt 参数' })
 
-    const aiConfig = withRequestDeepSeekKey({ ...SERVER_AI_CONFIG, ...clientAiConfig }, req.get(DEEPSEEK_KEY_HEADER))
+    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(aiConfig) && aiConfig.articleProvider !== 'maas') {
       return res.status(400).json({ error: '未配置 AI API Key' })

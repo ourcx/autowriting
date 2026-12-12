@@ -15,9 +15,15 @@ export const adminSchemas = {
     username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_\u4e00-\u9fa5]+$/),
     password,
     role: z.enum(["user", "admin"]).default("user"),
+    articleQuota: z.number().int().min(-1).max(100000).optional(),
   }).strict(),
   setDisabled: z.object({ disabled: z.boolean() }).strict(),
   resetPassword: z.object({ password }).strict(),
+  setQuota: z.object({ articleQuota: z.number().int().min(-1).max(100000) }).strict(),
+  testAIConfig: z.object({
+    domain: z.enum(["writing", "image", "rag", "search"]),
+    override: z.record(z.string(), z.unknown()).optional(),
+  }).strict(),
 }
 
 export const settingsSchemas = {
