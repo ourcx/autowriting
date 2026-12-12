@@ -1,7 +1,8 @@
-import { Input } from "../../components/FormControls/FormControls"
-import Button from "../../components/Button/Button"
 import { useState, type FormEvent } from "react"
 import { useNavigate, Link } from "react-router-dom"
+import { CheckCircle2 } from "lucide-react"
+import { Input } from "../../components/FormControls/FormControls"
+import Button from "../../components/Button/Button"
 import { register } from "../../store/useAuth"
 import "../LoginPage/LoginPage.css"
 
@@ -24,7 +25,7 @@ export default function RegisterPage() {
     setError("")
     try {
       await register(username.trim(), password)
-      navigate("/setup", { replace: true })
+      navigate("/?welcome=1", { replace: true })
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
         || (err instanceof Error ? err.message : "注册失败，请重试")
@@ -42,59 +43,84 @@ export default function RegisterPage() {
           Dashy
         </Link>
       </header>
-      <main className="auth-panel">
-        <h1>创建 Dashy 账号</h1>
-        <p className="auth-intro">注册后，连接 AI 服务就可以开始写作。</p>
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {error && <div className="auth-error" role="alert">{error}</div>}
 
-          <div className="auth-field">
-            <label htmlFor="username">用户名</label>
-            <Input
-              id="username"
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              aria-describedby="username-hint"
-              required
-            />
-            <small id="username-hint">2–32 个字符，可用汉字、字母、数字、下划线或连字符</small>
+      <main className="auth-stage">
+        <section className="auth-story" aria-label="产品简介">
+          <span className="auth-story-kicker">开启创作</span>
+          <h2>开箱即用的个人深度写作工作台</h2>
+          <p>注册即赠免费创作额度，无需折腾 API Key，60 秒内直接体验从选题到排版成稿。</p>
+
+          <div className="auth-story-media">
+            <img src="/assets/ui/publish-still-life.webp" alt="杂志排版与手机预览实景" />
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="password">密码</label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              aria-describedby="password-hint"
-              required
-            />
-            <small id="password-hint">至少 6 个字符</small>
+          <ul className="auth-story-points">
+            <li><CheckCircle2 size={15} />免配置开箱即用，多视角探索“说人话”的深度文章</li>
+            <li><CheckCircle2 size={15} />微信公众号、今日头条与小红书一站式排版与发布</li>
+          </ul>
+        </section>
+
+        <section className="auth-card" aria-labelledby="register-heading">
+          <div className="auth-card-head">
+            <h1 id="register-heading">创建 Dashy 账号</h1>
+            <p className="auth-intro">注册即赠免费试写额度，直接进入工作台开写。</p>
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="confirm">确认密码</label>
-            <Input
-              id="confirm"
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={e => setConfirm(e.target.value)}
-              required
-            />
-          </div>
+          <form className="auth-form" onSubmit={handleSubmit}>
+            {error && <div className="auth-error" role="alert">{error}</div>}
 
-          <Button variant="primary" className="auth-submit" type="submit" disabled={loading}>
-            {loading ? "注册中..." : "注册"}
-          </Button>
-        </form>
-        <p className="auth-footer">
-          已有账号？<Link to="/login">登录</Link>
-        </p>
+            <div className="auth-field">
+              <label htmlFor="username">用户名</label>
+              <Input
+                id="username"
+                type="text"
+                autoComplete="username"
+                placeholder="例如：街巷笔记"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                aria-describedby="username-hint"
+                required
+              />
+              <small id="username-hint">2–32 个字符，可用汉字、字母、数字、下划线或连字符</small>
+            </div>
+
+            <div className="auth-field">
+              <label htmlFor="password">密码</label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="至少 6 个字符"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                aria-describedby="password-hint"
+                required
+              />
+              <small id="password-hint">至少 6 个字符</small>
+            </div>
+
+            <div className="auth-field">
+              <label htmlFor="confirm">确认密码</label>
+              <Input
+                id="confirm"
+                type="password"
+                autoComplete="new-password"
+                placeholder="再次输入密码"
+                value={confirm}
+                onChange={e => setConfirm(e.target.value)}
+                required
+              />
+            </div>
+
+            <Button variant="brand" className="auth-submit" type="submit" disabled={loading}>
+              {loading ? "注册中..." : "创建账号"}
+            </Button>
+          </form>
+
+          <p className="auth-footer">
+            已有账号？<Link to="/login">立即登录</Link>
+          </p>
+        </section>
       </main>
     </div>
   )

@@ -5,49 +5,119 @@
 }
 
 :root {
-  /* Clay Design System - Canvas & Surface */
-  --color-canvas: #fffaf0;
-  --color-surface-soft: #faf5e8;
-  --color-surface-card: #f5f0e0;
-  --color-surface-strong: #ebe6d6;
-  --color-surface-dark: #0a1a1a;
-  --color-surface-dark-elevated: #1a2a2a;
+  /* =========================================================================
+   * Dashy Design System (Refactoring UI Architecture)
+   * - 10-step Warm-Stone Neutral Scale (low-saturation warm gray, zero green wash)
+   * - 9-step Editorial Emerald Brand Scale (HSL hue-shifted, restrained accent)
+   * - Same-hue high-contrast Semantic Tints
+   * - Two-layer realistic elevation + top-light physics
+   * ========================================================================= */
 
-  /* Clay Design System - Primary & Text */
-  --color-primary: #0a0a0a;
-  --color-primary-active: #1f1f1f;
-  --color-primary-disabled: #e5e5e5;
-  --color-ink: #0a0a0a;
-  --color-body: #3a3a3a;
-  --color-body-strong: #1a1a1a;
-  --color-muted: #6a6a6a;
-  --color-muted-soft: #9a9a9a;
+  /* Warm-Stone Neutrals (HSL ~40deg, 3-6% saturation) */
+  --neutral-0: #ffffff;
+  --neutral-50: #f8f8f7;
+  --neutral-100: #f2f2ef;
+  --neutral-150: #eaeae5;
+  --neutral-200: #e2e2dc;
+  --neutral-300: #d1d1c8;
+  --neutral-400: #9d9d94;
+  --neutral-500: #6f6f67;
+  --neutral-600: #4f4f49;
+  --neutral-700: #363632;
+  --neutral-800: #232320;
+  --neutral-900: #161614;
+
+  /* Brand Scale — Editorial Emerald (Hue-shifted: 152deg -> 164deg) */
+  --brand-50: #ecfdf5;
+  --brand-100: #d1fae5;
+  --brand-200: #a7f3d0;
+  --brand-300: #6ee7b7;
+  --brand-500: #10b981;
+  --brand-600: #059669;
+  --brand-700: #047857;
+  --brand-800: #065f46;
+  --brand-900: #064e3b;
+
+  /* Semantic Scales (Light tint + same-hue deep ink) */
+  --amber-50: #fffbeb;
+  --amber-100: #fef3c7;
+  --amber-200: #fde68a;
+  --amber-500: #f59e0b;
+  --amber-600: #d97706;
+  --amber-800: #92400e;
+
+  --rose-50: #fef2f2;
+  --rose-100: #fee2e2;
+  --rose-200: #fecaca;
+  --rose-600: #dc2626;
+  --rose-800: #991b1b;
+
+  --indigo-50: #eef2ff;
+  --indigo-100: #e0e7ff;
+  --indigo-600: #4f46e5;
+  --indigo-800: #3730a3;
+
+  /* Core Surface & Canvas Tokens (backward-compatible across all 24 pages) */
+  --color-canvas: var(--neutral-50);
+  --color-surface: var(--neutral-0);
+  --color-surface-soft: var(--neutral-100);
+  --color-surface-card: var(--neutral-150);
+  --color-surface-strong: var(--neutral-200);
+  --color-surface-dark: var(--neutral-900);
+  --color-surface-dark-elevated: var(--neutral-800);
+
+  /* Ink & Interactive Tokens */
+  --color-primary: var(--neutral-900);
+  --color-primary-active: var(--neutral-800);
+  --color-primary-disabled: var(--neutral-200);
+  --color-ink: var(--neutral-900);
+  --color-body-strong: var(--neutral-800);
+  --color-body: var(--neutral-600);
+  --color-muted: var(--neutral-500);
+  --color-muted-soft: var(--neutral-400);
   --color-on-primary: #ffffff;
   --color-on-dark: #ffffff;
-  --color-on-dark-soft: #a0a0a0;
+  --color-on-dark-soft: #a8a8a0;
 
-  /* Clay Design System - Borders */
-  --color-hairline: #e5e5e5;
-  --color-hairline-soft: #f0f0f0;
+  /* Borders */
+  --color-hairline: var(--neutral-200);
+  --color-hairline-soft: #eeeeea;
 
-  /* Clay Design System - Brand Colors */
-  --color-brand-pink: #ff4d8b;
-  --color-brand-teal: #1a3a3a;
-  --color-brand-lavender: #b8a4ed;
-  --color-brand-peach: #ffb084;
-  --color-brand-ochre: #e8b94a;
-  --color-brand-mint: #a4d4c5;
-  --color-brand-coral: #ff6b5a;
+  /* Brand & Accent Aliases */
+  --color-brand: var(--brand-800);
+  --color-brand-hover: var(--brand-700);
+  --color-brand-soft: var(--brand-50);
+  --color-brand-teal: var(--brand-800);
+  --color-brand-mint: var(--brand-100);
+  --color-brand-ochre: var(--amber-100);
+  --color-brand-coral: #e05a47;
+  --color-brand-pink: #e11d48;
+  --color-brand-lavender: #8b5cf6;
+  --color-brand-peach: #fb923c;
 
-  /* Clay Design System - Semantic */
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  /* Semantic Aliases */
+  --color-success: var(--brand-600);
+  --color-warning: var(--amber-600);
+  --color-error: var(--rose-600);
 
-  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --type-page-title: clamp(26px, 3vw, 32px);
+  /* Two-Layer Realistic Shadows (Direct light + tight ambient edge) */
+  --shadow-xs: 0 1px 2px rgba(22, 22, 20, 0.05), 0 0 0 1px rgba(22, 22, 20, 0.05);
+  --shadow-sm: 0 1px 2px rgba(22, 22, 20, 0.04), 0 4px 12px -2px rgba(22, 22, 20, 0.06), 0 0 0 1px rgba(22, 22, 20, 0.045);
+  --shadow-md: 0 2px 6px rgba(22, 22, 20, 0.05), 0 12px 28px -6px rgba(22, 22, 20, 0.1), 0 0 0 1px rgba(22, 22, 20, 0.05);
+  --shadow-lg: 0 8px 18px rgba(22, 22, 20, 0.06), 0 26px 56px -12px rgba(22, 22, 20, 0.16), 0 0 0 1px rgba(22, 22, 20, 0.06);
+  --shadow-btn-primary: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(22, 22, 20, 0.24), 0 4px 10px -2px rgba(22, 22, 20, 0.16);
+  --shadow-btn-brand: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(6, 78, 59, 0.3), 0 4px 12px -2px rgba(6, 78, 59, 0.24);
+  --shadow-btn-secondary: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(22, 22, 20, 0.06);
+  --shadow-inset-media: inset 0 0 0 1px rgba(22, 22, 20, 0.08);
+  --shadow-focus-ring: 0 0 0 3px rgba(5, 150, 105, 0.18);
 
-  /* Spacing System */
+  /* Typography */
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-display: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --type-page-title: clamp(24px, 2.5vw, 30px);
+
+  /* Spacing System (Non-linear Refactoring UI scale) */
   --spacing-xxs: 4px;
   --spacing-xs: 8px;
   --spacing-sm: 12px;
@@ -57,14 +127,18 @@
   --spacing-xxl: 48px;
   --spacing-section: 96px;
 
-  /* Border Radius */
+  /* Consistent Border Radius Scale */
   --rounded-xs: 6px;
   --rounded-sm: 8px;
-  --rounded-md: 12px;
-  --rounded-lg: 16px;
-  --rounded-xl: 24px;
+  --rounded-md: 10px;
+  --rounded-lg: 14px;
+  --rounded-xl: 20px;
   --rounded-pill: 9999px;
   --rounded-full: 9999px;
+
+  /* Motion Curves */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 body {
@@ -73,14 +147,15 @@ body {
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--color-canvas);
   color: var(--color-ink);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 400;
   line-height: 1.55;
+  text-rendering: optimizeLegibility;
 }
 
 html, body, #root {
-   height: 100%;
-   width: 100%;
+  height: 100%;
+  width: 100%;
 }
 
 @media (max-width: 720px) {
@@ -100,7 +175,7 @@ html, body, #root {
 
 /* 统一键盘焦点；不改变编辑器内容或平台预览的排版。 */
 :where(a, button, input, select, textarea, summary, [role="tab"]):focus-visible {
-  outline: 2px solid var(--color-brand-teal);
+  outline: 2px solid var(--brand-600);
   outline-offset: 2px;
 }
 
@@ -113,38 +188,74 @@ html, body, #root {
   font-size: 14px;
 }
 
+/* ── 统一微动效 Keyframes ── */
+@keyframes ui-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ui-pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
 /* ── 统一返回按钮样式 ── */
 .wd-back-btn {
-   display: flex;
-   align-items: center;
-   gap: 6px;
-   padding: 8px 14px;
-   height: 36px;
-   border: 1px solid var(--color-hairline);
-   border-radius: var(--rounded-md);
-   background: var(--color-canvas);
-   color: var(--color-ink);
-   font-size: 14px;
-   font-weight: 500;
-   cursor: pointer;
-   white-space: nowrap;
-   transition: background 0.15s, border-color 0.15s;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 13px;
+  height: 36px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  color: var(--color-body-strong);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--shadow-btn-secondary);
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out), transform 120ms ease;
 }
 
 .wd-back-btn:hover {
-   background: var(--color-surface-soft);
-   border-color: var(--color-muted-soft);
+  background: var(--neutral-50);
+  border-color: var(--neutral-300);
 }
 
 .wd-back-btn:active {
-   background: var(--color-surface-card);
+  transform: translateY(0.5px);
+  box-shadow: none;
 }
 
 .wd-back-btn:disabled {
-   opacity: 0.5;
-   cursor: not-allowed;
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .wd-back-btn svg {
-   flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
 }

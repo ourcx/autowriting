@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes } from "react"
 import "./Button.css"
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "secondary" | "primary" | "danger" | "plain"
+  variant?: "secondary" | "primary" | "brand" | "ghost" | "danger" | "plain"
 }
 
 // 只统一原生按钮的外观与交互，页面负责权限、请求和加载状态。

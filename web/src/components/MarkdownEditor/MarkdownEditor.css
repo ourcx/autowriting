@@ -4,10 +4,11 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: #fff;
-  border-radius: var(--rounded-md);
+  background: var(--color-surface);
+  border-radius: var(--rounded-lg);
   overflow: hidden;
-  border: 1px solid var(--color-hairline);
+  border: 0;
+  box-shadow: var(--shadow-sm);
 }
 
 /* ── AI 内联助手浮窗（fixed 定位，跟随选区末尾）────────────────── */

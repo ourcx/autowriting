@@ -142,7 +142,7 @@
   margin: 0 0 6px;
   font-size: 15px;
   font-weight: 600;
-  color: #1a2e1a;
+  color: var(--color-ink);
   line-height: 1.4;
 }
 
@@ -186,13 +186,14 @@
 }
 
 .toast-dialog-confirm {
-  background: #1a3a3a;
+  background: var(--brand-800);
   color: #fff;
-  border-color: #1a3a3a;
+  border-color: var(--brand-800);
+  box-shadow: var(--shadow-btn-brand);
 }
 .toast-dialog-confirm:hover {
-  background: #2d6a4f;
-  border-color: #2d6a4f;
+  background: var(--brand-700);
+  border-color: var(--brand-700);
 }
 
 .toast-dialog-confirm.danger {

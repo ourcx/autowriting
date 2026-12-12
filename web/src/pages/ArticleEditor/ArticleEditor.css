@@ -5,11 +5,17 @@
   background: var(--color-canvas);
 }
 
-.editor > .page-header { height: 64px; flex-basis: 64px; background: var(--color-canvas); border-bottom-color: var(--color-surface-strong); }
-.editor .header-actions .btn { height: 34px; min-width: 0; padding: 0 12px; font-size: 13px; border-radius: var(--rounded-xs); }
-.editor .header-actions .btn-ghost { width: 36px; padding: 0; }
-.editor .header-actions .btn-success { background: var(--color-brand-teal); color: var(--color-on-primary); }
-.editor .header-actions .btn-primary { background: var(--color-surface-card); color: var(--color-brand-teal); }
+.editor > .page-header {
+  height: 60px;
+  flex-basis: 60px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom-color: rgba(22, 22, 20, 0.07);
+}
+.editor .header-actions .btn { height: 34px; min-width: 0; padding: 0 12px; font-size: 13px; border-radius: var(--rounded-sm); }
+.editor .header-actions .btn-ghost { width: 34px; padding: 0; }
+.editor .header-actions .btn-success { background: var(--brand-800); color: #ffffff; box-shadow: var(--shadow-btn-brand); }
+.editor .header-actions .btn-primary { background: var(--color-surface-soft); color: var(--brand-800); }
 
 .header-title {
   flex: 1;
@@ -94,9 +100,9 @@
 }
 
 .btn-back:hover {
-  background: #f0f7f4;
-  border-color: #a4d4c5;
-  color: #1a3a3a;
+  background: var(--neutral-100);
+  border-color: var(--neutral-300);
+  color: var(--color-ink);
 }
 
 .header-actions {
@@ -147,26 +153,27 @@
 }
 
 .btn-secondary {
-  background: var(--color-canvas);
-  color: var(--color-ink);
+  background: var(--color-surface);
+  color: var(--color-body-strong);
   border: 1px solid var(--color-hairline);
+  box-shadow: var(--shadow-btn-secondary);
 }
 
 .btn-secondary:hover {
-  background: var(--color-surface-card);
-  border-color: var(--color-surface-strong);
-  color: var(--color-brand-teal);
+  background: var(--neutral-50);
+  border-color: var(--neutral-300);
+  color: var(--color-ink);
 }
 
 .btn-success {
-  background: var(--color-brand-ochre);
-  color: var(--color-ink);
+  background: var(--brand-800);
+  color: #ffffff;
   border: none;
+  box-shadow: var(--shadow-btn-brand);
 }
 
 .btn-success:hover {
-  background: #d08a11;
-  box-shadow: 0 4px 12px rgba(232, 185, 74, 0.15);
+  background: var(--brand-700);
 }
 
 .btn-small {
@@ -200,15 +207,16 @@
   overflow-y: auto;
 }
 
-/* ── 素材面板：左右分栏 ── */
+/* ── 素材面板：左右分栏（白色悬浮双栏工作卡） ── */
 .editor-panel--materials {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   overflow: hidden;
-  border: 1px solid var(--color-hairline);
+  border: 0;
   border-radius: var(--rounded-lg);
-  background: var(--color-canvas);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .materials-collector-pane {
@@ -321,21 +329,22 @@
 .editor-input-sheet {
   flex: 1;
   min-height: 200px;
-  padding: var(--spacing-lg);
-  background: white;
-  border: 1px solid var(--color-surface-strong);
-  border-radius: var(--rounded-md);
+  padding: 26px 30px;
+  background: var(--color-surface);
+  border: 0;
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
   font-family: inherit;
-  font-size: 16px;
+  font-size: 15.5px;
   line-height: 1.85;
   color: var(--color-ink);
   resize: none;
+  transition: box-shadow 160ms var(--ease-out);
 }
 
 .editor-input-sheet:focus {
-  border-color: var(--color-ink);
-  outline: 1px solid var(--color-ink);
-  outline-offset: -1px;
+  outline: none;
+  box-shadow: var(--shadow-sm), var(--shadow-focus-ring);
 }
 
 .editor-input-sheet::placeholder {
@@ -498,40 +507,41 @@
 .editor-setup-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 10px var(--spacing-lg);
-  background: #fffbe6;
-  border-bottom: 1px solid #f0d080;
+  background: var(--amber-50);
+  border-bottom: 1px solid var(--amber-200);
   font-size: 13px;
-  color: #7a5c00;
+  color: var(--amber-800);
 }
 
 .editor-setup-banner button {
-  padding: 3px 10px;
-  background: #1a3a3a;
-  color: #fff;
+  padding: 4px 12px;
+  background: var(--brand-800);
+  color: #ffffff;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--rounded-xs);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s;
+  box-shadow: var(--shadow-btn-brand);
+  transition: background-color 150ms ease;
 }
 
 .editor-setup-banner button:hover {
-  background: #2d6a4f;
+  background: var(--brand-700);
 }
 
 /* ── 生成错误横幅 ── */
 .editor-error-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 10px var(--spacing-lg);
-  background: #fff2f2;
-  border-bottom: 1px solid #fcc;
+  background: var(--rose-50);
+  border-bottom: 1px solid var(--rose-200);
   font-size: 13px;
-  color: #9b1c1c;
+  color: var(--rose-800);
 }
 
 .editor-error-banner button {
@@ -792,53 +802,55 @@
 /* ── 流程进度条 ── */
 .editor-flow-wrap {
   flex: 0 0 auto;
-  border-bottom: 1px solid var(--color-surface-strong);
-  background: var(--color-surface-soft);
+  border-bottom: 1px solid rgba(22, 22, 20, 0.065);
+  background: var(--color-surface);
 }
 
 .editor-flow-bar {
   display: flex;
   align-items: center;
-  padding: 0 var(--spacing-lg);
-  min-height: 48px;
+  padding: 8px var(--spacing-lg);
+  min-height: 50px;
   flex-wrap: wrap;
   flex-shrink: 0;
-  gap: 8px;
-  padding-block: 6px;
+  gap: 6px;
 }
 
 .flow-step {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 7px;
+  padding: 6px 12px;
   border: none;
+  border-radius: var(--rounded-sm);
   background: transparent;
   color: var(--color-muted);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.15s;
+  transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
   font-family: inherit;
 }
 
 .flow-step:hover {
-  color: var(--color-body);
+  color: var(--color-ink);
+  background: var(--neutral-100);
 }
 
 .flow-step--active {
-  color: var(--color-on-primary);
+  color: var(--color-ink);
   font-weight: 600;
   border-radius: var(--rounded-sm);
-  background: var(--color-primary);
+  background: var(--neutral-100);
+  box-shadow: inset 0 0 0 1px rgba(22, 22, 20, 0.07);
 }
 
-.flow-step--active:hover { color: var(--color-on-primary); }
+.flow-step--active:hover { color: var(--color-ink); }
 
 .flow-step--done:not(.flow-step--active) .flow-step-num {
-  background: var(--color-brand-mint);
-  color: var(--color-brand-teal);
+  background: var(--brand-100);
+  color: var(--brand-800);
 }
 
 .flow-step-num {
@@ -847,7 +859,8 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  background: var(--color-surface-strong);
+  background: var(--neutral-150);
+  color: var(--color-muted);
   border-radius: 50%;
   font-size: 11px;
   font-weight: 700;
@@ -855,8 +868,8 @@
 }
 
 .flow-step--active .flow-step-num {
-  background: transparent;
-  color: var(--color-on-primary);
+  background: var(--brand-800);
+  color: #ffffff;
 }
 
 .flow-step-label {
@@ -1002,10 +1015,11 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
   padding: 12px var(--spacing-lg);
-  border-top: 1px solid var(--color-surface-strong);
-  background: var(--color-canvas);
+  border-top: 1px solid rgba(22, 22, 20, 0.07);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
 }
 
 .flow-next-action,
@@ -1014,31 +1028,34 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 40px;
   padding: 0 18px;
   border: 0;
   border-radius: var(--rounded-md);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--brand-800);
+  color: #ffffff;
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: var(--shadow-btn-brand);
 }
 
 .flow-generate-action {
-  border: 1px solid var(--color-surface-strong);
-  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
   color: var(--color-ink);
+  box-shadow: var(--shadow-btn-secondary);
 }
 
 .flow-next-action:hover:not(:disabled) {
-  background: var(--color-primary-active);
+  background: var(--brand-700);
 }
 
 .flow-generate-action:hover:not(:disabled) {
-  background: var(--color-surface-soft);
+  background: var(--neutral-50);
+  border-color: var(--neutral-300);
 }
 
 .editor-panel--publish {
@@ -1119,10 +1136,10 @@
 .outline-confirm-card {
   display: flex;
   flex-direction: column;
-  margin: 8px 12px;
-  border: 1px solid #a4d4c5;
-  border-radius: var(--rounded-lg);
-  background: #f0faf6;
+  margin: 10px 14px;
+  border: 1px solid var(--brand-200);
+  border-radius: var(--rounded-md);
+  background: var(--brand-50);
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -1132,8 +1149,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
-  background: #d6f0e8;
-  border-bottom: 1px solid #a4d4c5;
+  background: var(--brand-100);
+  border-bottom: 1px solid var(--brand-200);
 }
 
 .outline-confirm-title {
@@ -1142,13 +1159,13 @@
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #1a5c3a;
+  color: var(--brand-900);
 }
 
 .outline-confirm-close {
   background: transparent;
   border: none;
-  color: #5a9a7a;
+  color: var(--brand-700);
   cursor: pointer;
   font-size: 13px;
   line-height: 1;
@@ -1156,7 +1173,7 @@
 }
 
 .outline-confirm-close:hover {
-  color: #1a3a3a;
+  color: var(--brand-900);
 }
 
 .outline-confirm-editor {
@@ -1200,16 +1217,16 @@
 .outline-btn-apply {
   padding: 5px 14px;
   border: none;
-  border-radius: var(--rounded-sm);
-  background: #1a3a3a;
-  color: #fff;
+  border-radius: var(--rounded-xs);
+  background: var(--brand-800);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .outline-btn-apply:hover {
-  background: #2d6a4f;
+  background: var(--brand-700);
 }
 
 /* ── 响应式设计 ── */

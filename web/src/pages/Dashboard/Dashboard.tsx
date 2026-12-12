@@ -1,19 +1,46 @@
+import { useEffect, useRef, useState } from "react"
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  FileText,
+  HardDrive,
+  LayoutList,
+  MessageCircle,
+  Newspaper,
+  PenLine,
+  Plus,
+  RefreshCw,
+  Rows,
+  Search,
+  Server,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react"
+import type { UserQuotaSnapshot } from "../../../shared/platformAiConfig"
 import { Collapse, Input } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
-import { useState, useEffect, useRef } from 'react'
-import { Calendar, FileText, Trash2, ArrowRight, RefreshCw, Server, HardDrive, AlertTriangle, Upload, Search, MessageCircle, Newspaper, BookOpen, X, LayoutList, Rows } from 'lucide-react'
-import { fetchArticleList, fetchArticleWorkflowMetrics, deleteArticle, type WorkflowMetrics } from '../../utils/apiHelpers'
-import { showConfirm, toast } from '../../components/Toast/Toast'
-import './Dashboard.css'
-import type { PublishPlatform } from '../../utils/articleNavigation'
-import { slugifyArticleTitle } from '../../../shared/articleUrl'
+import {
+  deleteArticle,
+  fetchArticleList,
+  fetchArticleWorkflowMetrics,
+  saveArticle,
+  type WorkflowMetrics,
+} from "../../utils/apiHelpers"
+import { showConfirm, toast } from "../../components/Toast/Toast"
+import type { PublishPlatform } from "../../utils/articleNavigation"
+import { slugifyArticleTitle } from "../../../shared/articleUrl"
+import "./Dashboard.css"
 
-// ── 本地文章（localStorage）工具 ─────────────────────────────────────────────
-const LOCAL_ARTICLES_KEY = 'local_articles'
+const LOCAL_ARTICLES_KEY = "local_articles"
 
 function loadLocalArticles(): Article[] {
   try {
-    return JSON.parse(localStorage.getItem(LOCAL_ARTICLES_KEY) || '[]')
+    return JSON.parse(localStorage.getItem(LOCAL_ARTICLES_KEY) || "[]")
   } catch {
     return []
   }
@@ -30,103 +57,152 @@ function deleteLocalArticle(articleId: string) {
 
 function addLocalArticle(article: Article) {
   const articles = loadLocalArticles()
-  // 不重复添加
   if (!articles.find(a => a.id === article.id)) {
     articles.unshift(article)
     saveLocalArticles(articles)
   }
 }
 
+function getArticleCoverPreview(articleId: string): string | null {
+  try {
+    return localStorage.getItem(`cover_image_${articleId}`)
+  } catch {
+    return null
+  }
+}
+
+function formatArticleDate(date?: string): string {
+  if (!date || date.length < 8) return ""
+  return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`
+}
+
 interface Article {
   id: string
   date: string
   title: string
-  status: 'brief' | 'materials' | 'drafting' | 'review' | 'ready' | 'wechat_draft' | 'draft' | 'generated' | 'published'
+  status: "brief" | "materials" | "drafting" | "review" | "ready" | "wechat_draft" | "draft" | "generated" | "published"
   createdAt: string
 }
 
 interface DashboardProps {
+  quota?: UserQuotaSnapshot
+  articleReady?: boolean
+  isAdmin?: boolean
   onCreateArticle: (articleId: string, title?: string) => void
+  onQuickStartArticle?: (articleId: string, title: string, preset?: string) => void
   onEditArticle?: (articleId: string, title?: string) => void
   onPublishArticle: (articleId: string, title: string, platform: PublishPlatform) => void
+  onOpenAdminAI?: () => void
 }
 
-const STATUS_META: Record<string, { label: string; className: string }> = {
-  brief:         { label: '补充任务', className: 'status-draft' },
-  materials:     { label: '收集素材', className: 'status-draft' },
-  drafting:      { label: '待写作', className: 'status-draft' },
-  review:        { label: '待审核', className: 'status-generated' },
-  ready:         { label: '待发布', className: 'status-generated' },
-  wechat_draft:  { label: '微信草稿', className: 'status-published' },
-  draft:         { label: '草稿', className: 'status-draft' },
-  generated:     { label: '待审核', className: 'status-generated' },
-  published:     { label: '已发布', className: 'status-published' },
+const QUICK_START_EXAMPLES = [
+  {
+    title: "为什么越来越多年轻人下班后不想回工作消息",
+    preset: "sharp-commentary",
+    task: "围绕“年轻人下班后拒绝随时在线”写一篇有共鸣、说人话的公众号深度评论：从具体职场日常切入，拆解隐形加班与边界感缺失的真实痛点，观点犀利、不端水、不写空泛建议。",
+  },
+  {
+    title: "普通人用 AI 提效最容易踩的 3 个坑",
+    preset: "practical-talk",
+    task: "用熟人聊天、大实话的口吻写一篇公众号文章，讲清楚普通人用 AI 写东西或办公时最常犯的 3 个误区，用具体前后对比说话，不要教科书式罗列。",
+  },
+  {
+    title: "热门专业突然降温背后，家长和学生最容易看错什么",
+    preset: "contrarian-insight",
+    task: "写一篇反常识视角的公众号深度分析：打破“追当年最热专业就稳了”的常见误区，结合四年周期错配与真实就业现实，把底层逻辑讲透，有痛感、有温度。",
+  },
+] as const
+
+const QUICK_START_PRESETS = [
+  { id: "sharp-commentary", label: "犀利深评" },
+  { id: "story-driven", label: "现场故事" },
+  { id: "contrarian-insight", label: "反常识破局" },
+  { id: "practical-talk", label: "朋友实话聊" },
+] as const
+
+const STATUS_META: Record<string, { label: string; tone: "neutral" | "amber" | "indigo" | "brand" }> = {
+  brief:        { label: "补充任务", tone: "neutral" },
+  materials:    { label: "收集素材", tone: "neutral" },
+  drafting:     { label: "写作中",   tone: "neutral" },
+  draft:        { label: "草稿",     tone: "neutral" },
+  review:       { label: "待审核",   tone: "amber" },
+  generated:    { label: "待审核",   tone: "amber" },
+  ready:        { label: "待推送",   tone: "indigo" },
+  wechat_draft: { label: "已同步草稿", tone: "brand" },
+  published:    { label: "已发布",   tone: "brand" },
 }
 
-// 存储位置类型
-type StorageMode = 'server' | 'local'
-type ArticleViewMode = 'status' | 'list'
+type StorageMode = "server" | "local"
+type ArticleViewMode = "list" | "status"
 
-const ARTICLE_PAGE_SIZE = 20
+const ARTICLE_PAGE_SIZE = 16
 const STATUS_PREVIEW_SIZE = 4
 
-// 本地文章迁移到服务端
 async function migrateLocalToServer(articles: Article[]): Promise<{ ok: number; fail: number }> {
-  let ok = 0, fail = 0
+  let ok = 0
+  let fail = 0
   for (const a of articles) {
     try {
       const raw = localStorage.getItem(`local_article_data_${a.id}`)
       if (!raw) continue
       const data = JSON.parse(raw)
-      const token = localStorage.getItem('auth_token')
-      // 用真实 articleId（去掉 local: 前缀）创建
-      const serverId = a.id.replace(/^local:/, '')
-      await fetch(`/api/articles/${serverId}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(data),
-      })
-      // 删除本地数据
+      const serverId = a.id.replace(/^local:/, "")
+      await saveArticle(serverId, data)
       localStorage.removeItem(`local_article_data_${a.id}`)
       ok++
     } catch {
       fail++
     }
   }
-  // 清理本地文章列表
   const remaining = loadLocalArticles().filter(a => !articles.find(b => b.id === a.id) || fail > 0)
   saveLocalArticles(remaining)
   return { ok, fail }
 }
 
-export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArticle }: DashboardProps) {
+export default function Dashboard({
+  quota,
+  articleReady = true,
+  isAdmin = false,
+  onCreateArticle,
+  onQuickStartArticle,
+  onEditArticle,
+  onPublishArticle,
+  onOpenAdminAI,
+}: DashboardProps) {
   const [articles, setArticles] = useState<Article[]>([])
   const [localArticles, setLocalArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
-  const [newDate, setNewDate] = useState(new Date().toISOString().split('T')[0])
+  const [newDate, setNewDate] = useState(new Date().toISOString().split("T")[0])
   const [creating, setCreating] = useState(false)
-  const [storageMode, setStorageMode] = useState<StorageMode>('server')
+  const [showCreateForm, setShowCreateForm] = useState(false)
+  const [quickTopic, setQuickTopic] = useState("")
+  const [quickPreset, setQuickPreset] = useState("sharp-commentary")
+  const [quickStarting, setQuickStarting] = useState(false)
+  const [quickDismissed, setQuickDismissed] = useState(false)
+  const [storageMode, setStorageMode] = useState<StorageMode>("server")
   const [migrating, setMigrating] = useState(false)
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'all' | 'writing' | 'review' | 'ready' | 'done'>('all')
-  const [viewMode, setViewMode] = useState<ArticleViewMode>('status')
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState<"all" | "writing" | "review" | "ready" | "done">("all")
+  const [viewMode, setViewMode] = useState<ArticleViewMode>("list")
   const [page, setPage] = useState(1)
   const [loadError, setLoadError] = useState(false)
-  const [workflowMetrics, setWorkflowMetrics] = useState<WorkflowMetrics>({ sampleSize: 0, medianMinutes: null, medianActiveMinutes: null, activeSampleSize: 0, reworkCount: 0 })
+  const [workflowMetrics, setWorkflowMetrics] = useState<WorkflowMetrics>({
+    sampleSize: 0,
+    medianMinutes: null,
+    medianActiveMinutes: null,
+    activeSampleSize: 0,
+    reworkCount: 0,
+  })
   const titleRef = useRef<HTMLInputElement>(null)
 
   async function loadArticles() {
     try {
       setLoading(true)
       setLoadError(false)
-      // Metrics are supplementary; their latency must not block the user's article list.
       void fetchArticleWorkflowMetrics().then(setWorkflowMetrics).catch(() => {})
       setArticles(await fetchArticleList())
     } catch (e) {
-      console.error('加载文章失败', e)
+      console.error("加载文章失败", e)
       setLoadError(true)
     } finally {
       setLoading(false)
@@ -142,6 +218,12 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
     setPage(1)
   }, [filter, query, viewMode])
 
+  useEffect(() => {
+    if (showCreateForm) {
+      window.setTimeout(() => titleRef.current?.focus(), 60)
+    }
+  }, [showCreateForm])
+
   const handleMigrateLocal = async () => {
     if (localArticles.length === 0) return
     setMigrating(true)
@@ -152,7 +234,7 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
       if (fail === 0) toast.success(`成功迁移 ${ok} 篇文章到服务端`)
       else toast.warn(`迁移完成：${ok} 篇成功，${fail} 篇失败`)
     } catch {
-      toast.error('迁移失败，请重试')
+      toast.error("迁移失败，请重试")
     } finally {
       setMigrating(false)
     }
@@ -161,22 +243,21 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
   const handleCreate = () => {
     if (creating) return
     if (!newDate) {
-      toast.warn('请选择文章日期')
+      toast.warn("请选择文章日期")
       return
     }
-    const dateStr = newDate.replace(/-/g, '')
-    const title = titleRef.current?.value.trim() || ''
-    const slug = title ? slugifyArticleTitle(title).slice(0, 48).replace(/-+$/g, '') : ''
+    const dateStr = newDate.replace(/-/g, "")
+    const title = titleRef.current?.value.trim() || ""
+    const slug = title ? slugifyArticleTitle(title).slice(0, 48).replace(/-+$/g, "") : ""
     const articleId = slug ? `${dateStr}-${slug}` : `${dateStr}-${Date.now()}`
 
-    if (storageMode === 'local') {
-      // 本地存储：articleId 加 local: 前缀
+    if (storageMode === "local") {
       const localId = `local:${articleId}`
       const newArticle: Article = {
         id: localId,
         date: dateStr,
         title: title || `文章 ${dateStr}`,
-        status: 'draft',
+        status: "draft",
         createdAt: new Date().toISOString(),
       }
       addLocalArticle(newArticle)
@@ -194,11 +275,11 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
 
   const handleDelete = (articleId: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    const isLocal = articleId.startsWith('local:')
+    const isLocal = articleId.startsWith("local:")
     showConfirm({
-      message: '确定删除这篇文章？',
-      detail: '删除后无法恢复。',
-      confirmText: '删除',
+      message: "确定删除这篇文章？",
+      detail: "删除后无法恢复。",
+      confirmText: "删除",
       danger: true,
       onConfirm: async () => {
         try {
@@ -210,102 +291,172 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
             loadArticles()
           }
         } catch (err) {
-          console.error('删除失败', err)
+          console.error("删除失败", err)
         }
       },
     })
   }
 
-  // 合并列表（服务端在前，本地在后，并标记来源）
   const allArticles = [
     ...articles.map(a => ({ ...a, _local: false })),
     ...localArticles.map(a => ({ ...a, _local: true })),
   ]
+
   const filters = [
-    { id: 'all', label: '全部', statuses: null },
-    { id: 'writing', label: '写作中', statuses: ['brief', 'materials', 'drafting', 'draft'] },
-    { id: 'review', label: '待审核', statuses: ['review', 'generated'] },
-    { id: 'ready', label: '待推送', statuses: ['ready'] },
-    { id: 'done', label: '已推送 / 发布', statuses: ['wechat_draft', 'published'] },
+    { id: "all", label: "全部", statuses: null },
+    { id: "writing", label: "写作中", statuses: ["brief", "materials", "drafting", "draft"] },
+    { id: "review", label: "待审核", statuses: ["review", "generated"] },
+    { id: "ready", label: "待推送", statuses: ["ready"] },
+    { id: "done", label: "已同步 / 发布", statuses: ["wechat_draft", "published"] },
   ] as const
+
   const matchesFilter = (article: Article, id: typeof filter) => {
     const statuses: readonly string[] | null = filters.find(item => item.id === id)?.statuses || null
     return !statuses || statuses.includes(article.status)
   }
+
   const visibleArticles = allArticles.filter(article =>
     matchesFilter(article, filter) && `${article.title} ${article.date}`.toLowerCase().includes(query.trim().toLowerCase()),
   )
   const pageCount = Math.max(1, Math.ceil(visibleArticles.length / ARTICLE_PAGE_SIZE))
   const pagedArticles = visibleArticles.slice((page - 1) * ARTICLE_PAGE_SIZE, page * ARTICLE_PAGE_SIZE)
-  const resumeArticle = allArticles.find(article => article.status === 'ready')
-    || allArticles.find(article => ['review', 'generated'].includes(article.status))
-    || allArticles.find(article => !['wechat_draft', 'published'].includes(article.status))
+
+  const resumeArticle = allArticles.find(article => article.status === "ready")
+    || allArticles.find(article => ["review", "generated"].includes(article.status))
+    || allArticles.find(article => !["wechat_draft", "published"].includes(article.status))
+    || allArticles[0]
+
+  const pendingItems = allArticles
+    .filter(a => ["ready", "review", "generated"].includes(a.status) && a.id !== resumeArticle?.id)
+    .slice(0, 3)
+
   const stats = {
     total: allArticles.length,
-    generated: allArticles.filter(a => ['review', 'ready', 'wechat_draft', 'generated', 'published'].includes(a.status)).length,
-    draft: allArticles.filter(a => ['brief', 'materials', 'drafting', 'draft'].includes(a.status)).length,
+    generated: allArticles.filter(a => ["review", "ready", "wechat_draft", "generated", "published"].includes(a.status)).length,
+    draft: allArticles.filter(a => ["brief", "materials", "drafting", "draft"].includes(a.status)).length,
   }
 
-  function renderArticleList(list: typeof allArticles, empty: string) {
-    if (list.length === 0) return (
-      <div className="dash-empty">
-        <div className="dash-empty-icon"><FileText size={32} /></div>
-        <p>{empty}</p>
-        {(query || filter !== 'all') && <Button variant="plain" className="dash-text-btn" onClick={() => { setQuery(''); setFilter('all') }}>清除筛选</Button>}
-      </div>
-    )
+  const resumeCover = resumeArticle ? getArticleCoverPreview(resumeArticle.id) : null
+  const resumeMeta = resumeArticle ? (STATUS_META[resumeArticle.status] || STATUS_META.draft) : null
+  const isResumePublishable = Boolean(
+    resumeArticle && ["review", "ready", "wechat_draft", "generated", "published"].includes(resumeArticle.status),
+  )
+
+  function renderArticleRows(list: typeof allArticles, emptyText: string) {
+    if (list.length === 0) {
+      return (
+        <div className="dash-empty">
+          <img src="/assets/ui/empty-desk.webp" alt="" className="dash-empty-img" />
+          <h3>{emptyText}</h3>
+          <p>{query || filter !== "all" ? "尝试更换搜索关键词或切换到“全部”分类。" : "新建第一篇文章，从素材整理一路顺畅写到微信公众号草稿箱。"}</p>
+          <div className="dash-empty-actions">
+            {(query || filter !== "all") ? (
+              <Button variant="secondary" onClick={() => { setQuery(""); setFilter("all") }}>
+                清除筛选
+              </Button>
+            ) : (
+              <Button variant="brand" onClick={() => setShowCreateForm(true)}>
+                <Plus size={15} />
+                新建第一篇文章
+              </Button>
+            )}
+          </div>
+        </div>
+      )
+    }
+
     return (
       <ul className="dash-article-list">
         {list.map(article => {
           const meta = STATUS_META[article.status] || STATUS_META.draft
-          // 格式化日期：从 date 字段 "20260512" 转为 "05-12"
-          const dateStr = article.date
-            ? `${article.date.slice(4, 6)}-${article.date.slice(6, 8)}`
-            : ''
+          const dateLabel = formatArticleDate(article.date)
+          const cover = getArticleCoverPreview(article.id)
+          const canPublish = ["review", "ready", "wechat_draft", "generated", "published"].includes(article.status)
+
           return (
-            <li
-              key={article.id}
-              className="dash-article-item"
-            >
-              <Button variant="plain" className="dash-article-left" onClick={() => onEditArticle?.(article.id, article.title)} aria-label={`继续编辑：${article.title || '未命名文章'}`}>
-                <div className="dash-article-dot" data-status={article.status} />
-                <div>
-                  <p className="dash-article-title">
-                    {article.title || '未命名文章'}
-                  </p>
-                  <div className="dash-article-meta">
-                    <span className={`dash-status-tag ${meta.className}`}>
-                      {meta.label}
-                    </span>
-                    {dateStr && (
-                      <span className="dash-meta-date">{dateStr}</span>
-                    )}
+            <li key={article.id} className="dash-article-item">
+              <Button
+                variant="plain"
+                className="dash-article-left"
+                onClick={() => onEditArticle?.(article.id, article.title)}
+                aria-label={`继续编辑：${article.title || "未命名文章"}`}
+              >
+                <div className="dash-article-thumb" aria-hidden="true">
+                  {cover ? (
+                    <img src={cover} alt="" />
+                  ) : (
+                    <FileText size={16} />
+                  )}
+                </div>
+                <div className="dash-article-text">
+                  <p className="dash-article-title">{article.title || "未命名文章"}</p>
+                  <div className="dash-article-sub">
+                    {dateLabel && <span className="dash-meta-date">{dateLabel}</span>}
                     {article._local && (
                       <span className="dash-local-tag">
-                        <HardDrive size={10} />本地
+                        <HardDrive size={11} />
+                        仅存本地
                       </span>
                     )}
                   </div>
                 </div>
               </Button>
+
+              <div className="dash-article-status">
+                <span className={`dash-pill dash-pill--${meta.tone}`}>
+                  <span className="dash-pill-dot" aria-hidden="true" />
+                  {meta.label}
+                </span>
+              </div>
+
               <div className="dash-article-right">
-                {['review', 'ready', 'wechat_draft', 'generated', 'published'].includes(article.status) && (
+                {canPublish && (
                   <div className="dash-platform-actions">
-                    <Button variant="plain" className="dash-wechat-publish" title="公众号预览与推送" aria-label={`公众号：${article.title}`} onClick={() => onPublishArticle(article.id, article.title, 'wechat')}>
-                      <MessageCircle size={16} />
+                    <Button
+                      variant="plain"
+                      className="dash-wechat-publish"
+                      title="公众号预览与推送"
+                      aria-label={`公众号：${article.title}`}
+                      onClick={() => onPublishArticle(article.id, article.title, "wechat")}
+                    >
+                      <MessageCircle size={14} />
                       <span>推微信</span>
                     </Button>
-                    <Button variant="plain" title="今日头条预览与发布" aria-label={`今日头条：${article.title}`} onClick={() => onPublishArticle(article.id, article.title, 'toutiao')}><Newspaper size={16} /></Button>
-                    <Button variant="plain" title="小红书预览与发布" aria-label={`小红书：${article.title}`} onClick={() => onPublishArticle(article.id, article.title, 'xiaohongshu')}><BookOpen size={16} /></Button>
+                    <Button
+                      variant="plain"
+                      className="dash-icon-action"
+                      title="今日头条预览与发布"
+                      aria-label={`今日头条：${article.title}`}
+                      onClick={() => onPublishArticle(article.id, article.title, "toutiao")}
+                    >
+                      <Newspaper size={14} />
+                    </Button>
+                    <Button
+                      variant="plain"
+                      className="dash-icon-action"
+                      title="小红书预览与发布"
+                      aria-label={`小红书：${article.title}`}
+                      onClick={() => onPublishArticle(article.id, article.title, "xiaohongshu")}
+                    >
+                      <BookOpen size={14} />
+                    </Button>
                   </div>
                 )}
-                <Button variant="plain"
+                <Button
+                  variant="plain"
+                  className="dash-open-link"
+                  onClick={() => onEditArticle?.(article.id, article.title)}
+                >
+                  打开
+                </Button>
+                <Button
+                  variant="plain"
                   className="dash-delete-btn"
                   onClick={e => handleDelete(article.id, e)}
                   title="删除"
                   aria-label={`删除：${article.title}`}
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={14} />
                 </Button>
               </div>
             </li>
@@ -317,7 +468,7 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
 
   function showFilteredList(nextFilter: typeof filter) {
     setFilter(nextFilter)
-    setViewMode('list')
+    setViewMode("list")
   }
 
   function renderStatusView() {
@@ -334,13 +485,16 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
                 </div>
                 {group.length > STATUS_PREVIEW_SIZE && (
                   <Button variant="plain" className="dash-text-btn" onClick={() => showFilteredList(item.id)}>
-                    查看全部<ArrowRight size={14} />
+                    查看全部
+                    <ArrowRight size={13} />
                   </Button>
                 )}
               </header>
-              {group.length
-                ? renderArticleList(group.slice(0, STATUS_PREVIEW_SIZE), '')
-                : <p className="dash-status-empty">当前没有文章</p>}
+              {group.length ? (
+                renderArticleRows(group.slice(0, STATUS_PREVIEW_SIZE), "")
+              ) : (
+                <p className="dash-status-empty">当前阶段暂无文章</p>
+              )}
             </section>
           )
         })}
@@ -348,210 +502,502 @@ export default function Dashboard({ onCreateArticle, onEditArticle, onPublishArt
     )
   }
 
+  async function handleQuickStart(topicText: string, presetId: string, customTask?: string) {
+    const cleanTitle = topicText.trim()
+    if (!cleanTitle) {
+      toast.warn("先输入一个想写的主题，或者直接点下方示例试试")
+      return
+    }
+    setQuickStarting(true)
+    try {
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "")
+      const slug = slugifyArticleTitle(cleanTitle).slice(0, 32)
+      const articleId = `${dateStr}-${slug || Date.now()}`
+      const taskBody = customTask || `文章主题：${cleanTitle}\n写作目标：写一篇说人话、有现场感、有清晰判断的公众号深度文章；开篇直接切入真实痛点，不用公文腔和 AI 套话。`
+      await saveArticle(articleId, { title: cleanTitle, task: taskBody })
+      if (onQuickStartArticle) {
+        onQuickStartArticle(articleId, cleanTitle, presetId)
+      } else {
+        onCreateArticle(articleId, cleanTitle)
+      }
+    } catch {
+      toast.error("快速创建文章失败，请重试")
+    } finally {
+      setQuickStarting(false)
+    }
+  }
+
+  const showQuickStartCard = !loading && !loadError && !quickDismissed
+    && (allArticles.length === 0 || window.location.search.includes("welcome=1"))
+
   return (
-    <div className="dash-root">
-      {/* ── 左栏：创建 + 统计 ─────────────────────────── */}
-      <aside className="dash-sidebar">
-        {/* 创建卡片 */}
-        <div className="dash-create-card">
-          <div className="dash-create-header">
-            <h2>新建文章</h2>
+    <main className="dash-root">
+      <div className="dash-container">
+        {/* ── 顶部标题与新建主操作 ── */}
+        <header className="dash-header">
+          <div className="dash-header-copy">
+            <h1>文章工作台</h1>
+            <p>查看你的稿件进度、候选版本与微信草稿状态。</p>
           </div>
-
-          {/* 存储位置选择 */}
-          <div className="dash-storage-toggle" role="group" aria-label="文章存储位置">
-            <Button variant="plain"
-              className={`dash-storage-btn ${storageMode === 'server' ? 'active' : ''}`}
-              aria-pressed={storageMode === 'server'}
-              onClick={() => setStorageMode('server')}
-            >
-              <Server size={12} />
-              存服务端
-            </Button>
-            <Button variant="plain"
-              className={`dash-storage-btn ${storageMode === 'local' ? 'active' : ''}`}
-              aria-pressed={storageMode === 'local'}
-              onClick={() => setStorageMode('local')}
-            >
-              <HardDrive size={12} />
-              存本地
-            </Button>
-          </div>
-
-          <div className="dash-create-fields">
-            <div className="dash-field">
-              <label htmlFor="article-date">
-                <Calendar size={12} />
-                日期
-              </label>
-              <Input
-                type="date"
-                id="article-date"
-                className="dash-input"
-                value={newDate}
-                onChange={e => setNewDate(e.target.value)}
-              />
-            </div>
-            <div className="dash-field">
-              <label htmlFor="article-title">
-                <FileText size={12} />
-                标题
-                <span className="dash-optional">可选</span>
-              </label>
-              <Input
-                ref={titleRef}
-                id="article-title"
-                type="text"
-                className="dash-input"
-                placeholder="留空则自动用日期命名"
-                onKeyDown={e => { if (e.key === 'Enter') handleCreate() }}
-              />
-            </div>
-          </div>
-
-          <Button variant="plain"
-            className="dash-create-btn"
-            onClick={handleCreate}
-            disabled={creating}
+          <Button
+            variant="brand"
+            className="dash-new-trigger"
+            onClick={() => setShowCreateForm(open => !open)}
             data-onboarding="start-writing"
           >
-            {creating ? (
-              <>
-                <RefreshCw size={16} className="dash-spin" />
-                创建中...
-              </>
-            ) : (
-              <>
-                开始写作
-                <ArrowRight size={15} className="dash-arrow" />
-              </>
-            )}
+            {showCreateForm ? <X size={15} /> : <Plus size={15} />}
+            {showCreateForm ? "收起新建" : "新建文章"}
           </Button>
+        </header>
 
-          {storageMode === 'local' && <p className="dash-create-hint">数据仅存此浏览器，清除缓存后会丢失。</p>}
-        </div>
-        <Collapse className="dash-metrics" label="写作统计">
-          <div className="dash-stats">
-            <div className="dash-stat">
-              <span className="dash-stat-num">{loadError ? '—' : stats.total}</span>
-              <span className="dash-stat-label">篇文章</span>
+        {/* ── 可折叠新建文章面板（首篇或点击触发时展开） ── */}
+        {(showCreateForm || (!loading && !loadError && allArticles.length === 0)) && (
+          <section className="dash-create-card" aria-label="新建文章">
+            <div className="dash-create-top">
+              <div>
+                <h2>开始一篇新文章</h2>
+                <p>填写标题（可留空）并选择存储位置，进入编辑器后即可采集素材和起草。</p>
+              </div>
+              <div className="dash-storage-toggle" role="group" aria-label="文章存储位置">
+                <Button
+                  variant="plain"
+                  className={`dash-storage-btn ${storageMode === "server" ? "active" : ""}`}
+                  aria-pressed={storageMode === "server"}
+                  onClick={() => setStorageMode("server")}
+                >
+                  <Server size={13} />
+                  存服务端
+                </Button>
+                <Button
+                  variant="plain"
+                  className={`dash-storage-btn ${storageMode === "local" ? "active" : ""}`}
+                  aria-pressed={storageMode === "local"}
+                  onClick={() => setStorageMode("local")}
+                >
+                  <HardDrive size={13} />
+                  存本地
+                </Button>
+              </div>
             </div>
-            <div className="dash-stat">
-              <span className="dash-stat-num dash-stat-num--green">{stats.generated}</span>
-              <span className="dash-stat-label">已生成</span>
-            </div>
-            <div className="dash-stat">
-              <span className="dash-stat-num">{stats.draft}</span>
-              <span className="dash-stat-label">草稿</span>
-            </div>
-            <div className="dash-stat" title={`创建到首次推送，含搁置时间；${workflowMetrics.sampleSize} 篇。降低 30% 是目标，尚未验证。`}>
-              <span className="dash-stat-num">
-                {workflowMetrics.medianMinutes === null ? '—' : workflowMetrics.medianMinutes < 60
-                  ? workflowMetrics.medianMinutes
-                  : (workflowMetrics.medianMinutes / 60).toFixed(1)}
-              </span>
-              <span className="dash-stat-label">
-                {workflowMetrics.medianMinutes === null ? '暂无耗时样本' : workflowMetrics.medianMinutes < 60 ? '分钟 / 首次草稿中位数' : '小时 / 首次草稿中位数'}
-              </span>
-            </div>
-            <div className="dash-stat" title={`仅含开始计时后的 ${workflowMetrics.activeSampleSize} 篇完成稿；页面可见、有焦点且近 30 秒有操作才计时，属于估算。`}>
-              <span className="dash-stat-num">{workflowMetrics.medianActiveMinutes ?? "—"}</span>
-              <span className="dash-stat-label">活跃编辑分钟 / 中位数</span>
-            </div>
-            <div className="dash-stat">
-              <span className="dash-stat-num">{workflowMetrics.reworkCount}</span>
-              <span className="dash-stat-label">完成稿审核后返工次数</span>
-            </div>
-          </div>
-        </Collapse>
-      </aside>
 
-      {/* ── 右栏：文章列表 ───────────────────────────── */}
-      <main className="dash-main">
-        <div className="dash-workspace-heading">
-          <h1>创作工作台</h1>
-          <p>准备素材 → 填目标 → 封面 → 排版 → 发布</p>
-        </div>
-        {!loading && !loadError && resumeArticle && (
-          <section className="dash-resume" aria-label="继续创作">
-            <div><span>{STATUS_META[resumeArticle.status]?.label || '继续创作'}</span><h2>{resumeArticle.title || '未命名文章'}</h2></div>
-            <Button variant="plain" onClick={() => onEditArticle?.(resumeArticle.id, resumeArticle.title)}
-            >
-              继续制作
-              <ArrowRight size={16} />
-            </Button>
+            <div className="dash-create-row">
+              <div className="dash-field dash-field--title">
+                <label htmlFor="article-title">
+                  <FileText size={13} />
+                  文章标题
+                  <span className="dash-optional">可选</span>
+                </label>
+                <Input
+                  ref={titleRef}
+                  id="article-title"
+                  type="text"
+                  className="dash-input"
+                  placeholder="输入暂定标题，留空则按日期命名"
+                  onKeyDown={e => { if (e.key === "Enter") handleCreate() }}
+                />
+              </div>
+
+              <div className="dash-field dash-field--date">
+                <label htmlFor="article-date">
+                  <Calendar size={13} />
+                  日期
+                </label>
+                <Input
+                  type="date"
+                  id="article-date"
+                  className="dash-input"
+                  value={newDate}
+                  onChange={e => setNewDate(e.target.value)}
+                />
+              </div>
+
+              <div className="dash-create-submit">
+                <Button
+                  variant="brand"
+                  className="dash-create-btn"
+                  onClick={handleCreate}
+                  disabled={creating}
+                >
+                  {creating ? (
+                    <>
+                      <RefreshCw size={15} className="dash-spin" />
+                      创建中...
+                    </>
+                  ) : (
+                    <>
+                      开始写作
+                      <ArrowRight size={15} />
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {storageMode === "local" && (
+              <p className="dash-create-hint">本地模式仅保存在当前浏览器缓存中，清理缓存或更换设备会丢失。</p>
+            )}
           </section>
         )}
-        {/* 本地存储警告横幅 */}
+
+        {/* ── 本地未同步提醒条 ── */}
         {localArticles.length > 0 && (
-          <div className="dash-local-warning">
-            <AlertTriangle size={13} />
+          <div className="dash-local-warning" role="status">
+            <AlertTriangle size={15} />
             <span>
-              有 <strong>{localArticles.length}</strong> 篇文章仅存在本地浏览器，清除缓存或换设备后会丢失
+              有 <strong>{localArticles.length}</strong> 篇文章仅保存在本地浏览器，建议迁移到服务端防止丢失。
             </span>
-            <Button variant="plain"
+            <Button
+              variant="secondary"
               className="dash-migrate-btn"
               onClick={handleMigrateLocal}
               disabled={migrating}
             >
-              <Upload size={11} />
-              {migrating ? '迁移中...' : '迁移到服务端'}
+              <Upload size={13} />
+              {migrating ? "迁移中..." : "迁移到服务端"}
             </Button>
           </div>
         )}
 
-        <div className="dash-list-header">
-          <h2>文章列表</h2>
-          <div className="dash-view-switch" role="group" aria-label="文章列表视图">
-            <Button variant="plain" aria-pressed={viewMode === 'status'} onClick={() => setViewMode('status')} title="按状态分类">
-              <Rows size={14} />按状态
-            </Button>
-            <Button variant="plain" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} title="全部文章列表">
-              <LayoutList size={14} />全部文章
-            </Button>
-          </div>
-          <label className="dash-search">
-            <Search size={16} />
-            <Input aria-label="搜索文章" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索标题或日期" />
-            {query && <Button variant="plain" title="清除搜索" aria-label="清除搜索" onClick={() => setQuery('')}><X size={14} /></Button>}
-          </label>
-          <Button variant="plain"
-            className="dash-refresh-btn"
-            onClick={loadArticles}
-            disabled={loading}
-            title="刷新"
-          >
-            <RefreshCw size={15} className={loading ? 'dash-spin' : ''} />
-          </Button>
-        </div>
-        {(viewMode === 'list' || query) && (
-          <div className="dash-filters" role="group" aria-label="文章进度筛选">
-            {filters.map(item => <Button variant="plain" key={item.id} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
-              {item.label}<span>{allArticles.filter(article => matchesFilter(article, item.id)).length}</span>
-            </Button>)}
-          </div>
-        )}
+        {/* ── 60 秒一键试写 Aha 体验卡（免配置开箱即用） ── */}
+        {showQuickStartCard && (
+          <section className="dash-quickstart-card" aria-label="60 秒快速体验">
+            <div className="dash-quickstart-head">
+              <div className="dash-quickstart-title">
+                <span className="dash-quickstart-badge">
+                  <Sparkles size={13} />
+                  免配置 · 60 秒首篇体验
+                </span>
+                <h2>输入一个想法，立刻写出“说人话”的深度文章</h2>
+                <p>
+                  {quota?.unlimited
+                    ? "当前为管理员账号，不限生成次数。"
+                    : quota
+                      ? `已为你准备好平台模型，当前剩余 ${quota.remaining ?? 0}/${quota.total} 篇免费体验额度，无需自己填 API Key。`
+                      : "已为你准备好平台模型，直接输入选题即可开始。"}
+                </p>
+              </div>
+              {allArticles.length > 0 && (
+                <Button variant="plain" className="dash-quickstart-close" onClick={() => setQuickDismissed(true)} aria-label="收起快速体验">
+                  <X size={15} />
+                </Button>
+              )}
+            </div>
 
-        {loadError ? (
-          <div className="dash-empty" role="alert"><AlertTriangle size={24} /><p>文章列表加载失败</p><Button variant="plain" className="dash-text-btn" onClick={() => void loadArticles()}>重新加载</Button></div>
-        ) : loading ? (
-          <div className="dash-loading">
-            <RefreshCw size={20} className="dash-spin" />
-            <span>加载中...</span>
-          </div>
-        ) : viewMode === 'status' && !query ? renderStatusView() : (
-          <>
-            {renderArticleList(pagedArticles, allArticles.length ? '没有匹配的文章' : '还没有文章')}
-            {visibleArticles.length > ARTICLE_PAGE_SIZE && (
-              <nav className="dash-pagination" aria-label="文章列表分页">
-                <Button variant="plain" disabled={page === 1} onClick={() => setPage(current => Math.max(1, current - 1))}>上一页</Button>
-                <span>第 {page} / {pageCount} 页 · 共 {visibleArticles.length} 篇</span>
-                <Button variant="plain" disabled={page === pageCount} onClick={() => setPage(current => Math.min(pageCount, current + 1))}>下一页</Button>
-              </nav>
+            {!articleReady && (
+              <div className="dash-quickstart-warn">
+                <AlertTriangle size={15} />
+                <span>{isAdmin ? "平台写作模型尚未配置，请先在管理后台完成配置。" : "平台写作服务正在维护或暂未就绪，请稍后再试。"}</span>
+                {isAdmin && onOpenAdminAI && (
+                  <Button variant="plain" onClick={onOpenAdminAI}>去管理后台配置 →</Button>
+                )}
+              </div>
             )}
-          </>
+
+            <div className="dash-quickstart-input-row">
+              <Input
+                value={quickTopic}
+                onChange={e => setQuickTopic(e.target.value)}
+                placeholder="输入你想写的主题，例如：为什么越努力存钱越焦虑？"
+                onKeyDown={e => { if (e.key === "Enter") void handleQuickStart(quickTopic, quickPreset) }}
+              />
+              <Button
+                variant="brand"
+                disabled={quickStarting || !articleReady}
+                onClick={() => void handleQuickStart(quickTopic, quickPreset)}
+              >
+                <Sparkles size={15} />
+                {quickStarting ? "准备中..." : "立即生成第一篇"}
+              </Button>
+            </div>
+
+            <div className="dash-quickstart-presets" role="group" aria-label="选择写作视角">
+              <span>视角预设：</span>
+              {QUICK_START_PRESETS.map(item => (
+                <Button
+                  key={item.id}
+                  variant="plain"
+                  className={`dash-preset-chip ${quickPreset === item.id ? "is-active" : ""}`}
+                  onClick={() => setQuickPreset(item.id)}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+
+            <div className="dash-quickstart-examples">
+              <span>或直接点一个示例开跑：</span>
+              <div className="dash-example-list">
+                {QUICK_START_EXAMPLES.map(ex => (
+                  <Button
+                    key={ex.title}
+                    variant="plain"
+                    className="dash-example-chip"
+                    disabled={quickStarting || !articleReady}
+                    onClick={() => void handleQuickStart(ex.title, ex.preset, ex.task)}
+                  >
+                    {ex.title}
+                    <ArrowRight size={12} />
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </section>
         )}
-      </main>
-    </div>
+
+        {/* ── 首屏双卡：左“继续编辑”主卡 + 右“待处理与脉搏”卡 ── */}
+        {!loading && !loadError && resumeArticle && (
+          <section className="dash-hero-grid" aria-label="创作概览">
+            <article className="dash-resume-card">
+              <div className="dash-resume-copy">
+                <div className="dash-resume-kicker">
+                  <PenLine size={13} />
+                  <span>继续编辑</span>
+                  {resumeMeta && (
+                    <span className={`dash-pill dash-pill--${resumeMeta.tone}`}>
+                      <span className="dash-pill-dot" aria-hidden="true" />
+                      {resumeMeta.label}
+                    </span>
+                  )}
+                </div>
+                <h2>{resumeArticle.title || "未命名文章"}</h2>
+                <p className="dash-resume-meta">
+                  {formatArticleDate(resumeArticle.date) ? `日期 ${formatArticleDate(resumeArticle.date)}` : "最近编辑稿件"}
+                  {resumeArticle._local ? " · 保存在本地浏览器" : " · 已同步到工作区"}
+                </p>
+                <div className="dash-resume-actions">
+                  <Button
+                    variant="brand"
+                    onClick={() => onEditArticle?.(resumeArticle.id, resumeArticle.title)}
+                  >
+                    回到正文
+                    <ArrowRight size={15} />
+                  </Button>
+                  {isResumePublishable && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => onPublishArticle(resumeArticle.id, resumeArticle.title, "wechat")}
+                    >
+                      <MessageCircle size={14} />
+                      预览并推微信
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="dash-resume-media">
+                <img
+                  src={resumeCover || "/assets/ui/article-cover-default.webp"}
+                  alt={`${resumeArticle.title || "文章"}封面预览`}
+                />
+              </div>
+            </article>
+
+            <aside className="dash-triage-card" aria-label="待处理与创作统计">
+              <div className="dash-triage-head">
+                <h3>待处理</h3>
+                <span className="dash-triage-count">{pendingItems.length} 项</span>
+              </div>
+
+              {pendingItems.length > 0 ? (
+                <ul className="dash-triage-list">
+                  {pendingItems.map(item => {
+                    const meta = STATUS_META[item.status] || STATUS_META.draft
+                    return (
+                      <li key={item.id} className="dash-triage-item">
+                        <div className="dash-triage-item-body">
+                          <strong>{item.title || "未命名文章"}</strong>
+                          <span>
+                            {meta.label} · {formatArticleDate(item.date)}
+                          </span>
+                        </div>
+                        <Button
+                          variant="plain"
+                          className="dash-triage-action"
+                          onClick={() => onEditArticle?.(item.id, item.title)}
+                        >
+                          处理
+                          <ArrowRight size={13} />
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <div className="dash-triage-clear">
+                  <CheckCircle2 size={18} />
+                  <div>
+                    <strong>当前没有积压待办</strong>
+                    <p>所有已生成稿件都已处理完毕，可以安心写下一篇。</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="dash-quick-stats">
+                <div>
+                  <strong>{stats.total}</strong>
+                  <span>全部稿件</span>
+                </div>
+                <div>
+                  <strong className="is-brand">{stats.generated}</strong>
+                  <span>已成稿</span>
+                </div>
+                <div>
+                  <strong>{stats.draft}</strong>
+                  <span>写作中</span>
+                </div>
+              </div>
+
+              <Collapse className="dash-metrics-collapse" label="查看创作耗时与返工统计">
+                <div className="dash-metrics-detail">
+                  <div>
+                    <span>首次成稿中位数</span>
+                    <strong>
+                      {workflowMetrics.medianMinutes === null
+                        ? "暂无样本"
+                        : workflowMetrics.medianMinutes < 60
+                          ? `${workflowMetrics.medianMinutes} 分钟`
+                          : `${(workflowMetrics.medianMinutes / 60).toFixed(1)} 小时`}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>活跃编辑中位数</span>
+                    <strong>{workflowMetrics.medianActiveMinutes !== null ? `${workflowMetrics.medianActiveMinutes} 分钟` : "暂无样本"}</strong>
+                  </div>
+                  <div>
+                    <span>审核后返工次数</span>
+                    <strong>{workflowMetrics.reworkCount} 次</strong>
+                  </div>
+                </div>
+              </Collapse>
+            </aside>
+          </section>
+        )}
+
+        {/* ── 主稿件列表卡片 ── */}
+        <section className="dash-list-card" aria-label="稿件列表">
+          <div className="dash-list-top">
+            <div className="dash-list-title-row">
+              <h2>稿件</h2>
+              <div className="dash-list-controls">
+                <div className="dash-view-switch" role="group" aria-label="文章列表视图">
+                  <Button
+                    variant="plain"
+                    aria-pressed={viewMode === "list"}
+                    onClick={() => setViewMode("list")}
+                    title="全部文章列表"
+                  >
+                    <LayoutList size={14} />
+                    列表
+                  </Button>
+                  <Button
+                    variant="plain"
+                    aria-pressed={viewMode === "status"}
+                    onClick={() => setViewMode("status")}
+                    title="按状态分类"
+                  >
+                    <Rows size={14} />
+                    按状态
+                  </Button>
+                </div>
+
+                <label className="dash-search">
+                  <Search size={15} />
+                  <Input
+                    aria-label="搜索文章"
+                    value={query}
+                    onChange={event => setQuery(event.target.value)}
+                    placeholder="搜索文章标题或日期..."
+                  />
+                  {query && (
+                    <Button
+                      variant="plain"
+                      className="dash-search-clear"
+                      title="清除搜索"
+                      aria-label="清除搜索"
+                      onClick={() => setQuery("")}
+                    >
+                      <X size={13} />
+                    </Button>
+                  )}
+                </label>
+
+                <Button
+                  variant="plain"
+                  className="dash-refresh-btn"
+                  onClick={loadArticles}
+                  disabled={loading}
+                  title="刷新"
+                  aria-label="刷新文章列表"
+                >
+                  <RefreshCw size={15} className={loading ? "dash-spin" : ""} />
+                </Button>
+              </div>
+            </div>
+
+            {(viewMode === "list" || query) && (
+              <div className="dash-filters" role="group" aria-label="文章进度筛选">
+                {filters.map(item => {
+                  const count = allArticles.filter(article => matchesFilter(article, item.id)).length
+                  return (
+                    <Button
+                      variant="plain"
+                      key={item.id}
+                      aria-pressed={filter === item.id}
+                      onClick={() => setFilter(item.id)}
+                    >
+                      {item.label}
+                      <span>{count}</span>
+                    </Button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {loadError ? (
+            <div className="dash-empty" role="alert">
+              <AlertTriangle size={28} className="dash-error-icon" />
+              <h3>文章列表加载失败</h3>
+              <p>请检查网络连接或服务端状态后重试。</p>
+              <Button variant="secondary" onClick={() => void loadArticles()}>
+                重新加载
+              </Button>
+            </div>
+          ) : loading ? (
+            <div className="dash-loading">
+              <RefreshCw size={20} className="dash-spin" />
+              <span>正在加载稿件...</span>
+            </div>
+          ) : viewMode === "status" && !query ? (
+            renderStatusView()
+          ) : (
+            <>
+              {renderArticleRows(pagedArticles, allArticles.length ? "没有匹配的稿件" : "还没有任何稿件")}
+              {visibleArticles.length > ARTICLE_PAGE_SIZE && (
+                <nav className="dash-pagination" aria-label="文章列表分页">
+                  <Button
+                    variant="secondary"
+                    disabled={page === 1}
+                    onClick={() => setPage(current => Math.max(1, current - 1))}
+                  >
+                    上一页
+                  </Button>
+                  <span>
+                    第 {page} / {pageCount} 页 · 共 {visibleArticles.length} 篇
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={page === pageCount}
+                    onClick={() => setPage(current => Math.min(pageCount, current + 1))}
+                  >
+                    下一页
+                  </Button>
+                </nav>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </main>
   )
 }

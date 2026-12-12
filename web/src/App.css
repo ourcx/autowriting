@@ -142,10 +142,10 @@
   align-items: center;
   gap: 10px;
   padding: 12px var(--spacing-lg);
-  background: linear-gradient(90deg, #fffbe6 0%, #fff8d6 100%);
-  border-bottom: 1px solid #f0d080;
-  font-size: 14px;
-  color: #7a5c00;
+  background: var(--amber-50);
+  border-bottom: 1px solid var(--amber-200);
+  font-size: 13.5px;
+  color: var(--amber-800);
 }
 
 .dash-setup-guide strong {
@@ -154,7 +154,7 @@
 
 .dash-setup-guide svg {
   flex-shrink: 0;
-  color: #c97d00;
+  color: var(--amber-600);
 }
 
 .dash-setup-guide > div {
@@ -162,21 +162,22 @@
 }
 
 .dash-setup-guide button {
-  padding: 6px 16px;
-  background: #1a3a3a;
-  color: #fff;
+  padding: 6px 14px;
+  background: var(--brand-800);
+  color: #ffffff;
   border: none;
-  border-radius: var(--rounded-md);
+  border-radius: var(--rounded-sm);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s;
+  box-shadow: var(--shadow-btn-brand);
+  transition: background-color 150ms ease;
   flex-shrink: 0;
 }
 
 .dash-setup-guide button:hover {
-  background: #2d6a4f;
+  background: var(--brand-700);
 }
 
 @media (max-width: 768px) {

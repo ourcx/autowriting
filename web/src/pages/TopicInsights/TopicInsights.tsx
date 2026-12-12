@@ -39,10 +39,10 @@ import { articleEditorUrl } from "../../utils/articleNavigation"
 import "./TopicInsights.css"
 
 const CHART_COLORS = {
-  readers: "#1a3a3a",
+  readers: "#065f46",
   sharers: "#ff6b5a",
   collectors: "#b8a4ed",
-  sources: "#1a3a3a",
+  sources: "#065f46",
 }
 
 const ARTICLE_PAGE_SIZE = 10
@@ -265,7 +265,7 @@ export default function TopicInsights() {
                     <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
                     <YAxis yAxisId="readers" axisLine={false} tickLine={false} width={44} tickFormatter={value => formatCompactNumber(Number(value))} tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
                     <YAxis yAxisId="engagement" orientation="right" axisLine={false} tickLine={false} width={36} tickFormatter={value => formatCompactNumber(Number(value))} tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
-                    <Tooltip cursor={{ fill: "#f5f0e0" }} contentStyle={{ border: "1px solid #e5e5e5", borderRadius: 8, background: "#fffaf0", fontSize: 12 }} labelFormatter={label => `日期 ${String(label)}`}/>
+                    <Tooltip cursor={{ fill: "#f2f2ef" }} contentStyle={{ border: "1px solid #e2e2dc", borderRadius: 10, background: "#ffffff", boxShadow: "0 4px 12px rgba(22,22,20,0.08)", fontSize: 12 }} labelFormatter={label => `日期 ${String(label)}`}/>
                     <Legend wrapperStyle={{ fontSize: 12 }}/>
                     <Bar yAxisId="readers" dataKey="readers" name="阅读人数" fill={CHART_COLORS.readers} radius={[4, 4, 0, 0]} maxBarSize={24}/>
                     <Line yAxisId="engagement" type="monotone" dataKey="sharers" name="分享人数" stroke={CHART_COLORS.sharers} strokeWidth={2} dot={false} activeDot={{ r: 4 }}/>
@@ -283,7 +283,7 @@ export default function TopicInsights() {
                     <CartesianGrid horizontal={false} stroke="#e5e5e5" strokeDasharray="3 3"/>
                     <XAxis type="number" domain={[0, 100]} axisLine={false} tickLine={false} tickFormatter={value => `${value}%`} tick={{ fontSize: 10, fill: "#6a6a6a" }}/>
                     <YAxis type="category" dataKey="name" width={72} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#3a3a3a" }}/>
-                    <Tooltip cursor={{ fill: "#f5f0e0" }} contentStyle={{ border: "1px solid #e5e5e5", borderRadius: 8, background: "#fffaf0", fontSize: 12 }}/>
+                    <Tooltip cursor={{ fill: "#f2f2ef" }} contentStyle={{ border: "1px solid #e2e2dc", borderRadius: 10, background: "#ffffff", boxShadow: "0 4px 12px rgba(22,22,20,0.08)", fontSize: 12 }}/>
                     <Bar dataKey="percent" name="阅读人数占比" fill={CHART_COLORS.sources} radius={[0, 4, 4, 0]} maxBarSize={20}/>
                   </BarChart>
                 </ResponsiveContainer> : <div className="topic-chart-empty">本次同步没有返回阅读来源。</div>}

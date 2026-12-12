@@ -9,31 +9,32 @@
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
-  background: var(--color-canvas, #fffaf0);
+  background: var(--color-canvas);
 }
 
 .as-save-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 44px;
-  padding: 0 18px;
+  height: 38px;
+  padding: 0 16px;
   border: none;
-  border-radius: 12px;
-  background: var(--color-ink, #0a0a0a);
-  color: #fff;
+  border-radius: var(--rounded-sm);
+  background: var(--brand-800);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.12s;
+  box-shadow: var(--shadow-btn-brand);
+  transition: background-color 150ms ease, transform 120ms ease;
 }
 
 .as-save-btn:hover {
-  background: var(--color-primary-active, #1f1f1f);
+  background: var(--brand-700);
 }
 
 .as-save-btn--ok {
-  background: #15803d;
+  background: var(--brand-600);
 }
 
 /* ── Settings navigation and overview ────────────────────────── */

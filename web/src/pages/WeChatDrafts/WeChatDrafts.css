@@ -12,14 +12,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 38px;
+  min-height: 38px;
   border: 1px solid var(--color-hairline);
-  border-radius: 12px;
-  background: var(--color-canvas);
-  color: #4a4a4a;
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  color: var(--color-body-strong);
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  box-shadow: var(--shadow-btn-secondary);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
   flex-shrink: 0;
 }
 
@@ -31,9 +32,9 @@
 }
 
 .wd-refresh-btn:hover:not(:disabled) {
-  background: #f0f7f4;
-  border-color: var(--color-brand-mint);
-  color: var(--color-brand-teal);
+  background: var(--neutral-50);
+  border-color: var(--neutral-300);
+  color: var(--color-ink);
 }
 
 .wd-refresh-btn:disabled {
@@ -177,27 +178,49 @@
   flex-direction: column;
   max-width: 1072px;
   margin: 0 auto;
-  border-top: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 /* 标题、正文摘要和对应动作占同一行，便于逐篇核对。 */
 .wd-card {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) auto;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--spacing-md);
-  padding: var(--spacing-md) 0;
-  border-bottom: 1px solid var(--color-hairline);
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--color-hairline-soft);
+  transition: background-color 140ms ease;
+}
+
+.wd-card:last-child {
+  border-bottom: 0;
+}
+
+.wd-card:hover {
+  background: var(--neutral-50);
 }
 
 /* 封面缩略图 */
 .wd-card-thumb {
-  width: 80px;
+  position: relative;
+  width: 84px;
   height: 60px;
   border-radius: 8px;
   overflow: hidden;
   flex-shrink: 0;
-  background: var(--color-surface-card);
+  background: var(--neutral-100);
+}
+
+.wd-card-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--shadow-inset-media);
+  pointer-events: none;
 }
 
 .wd-card-thumb img {
