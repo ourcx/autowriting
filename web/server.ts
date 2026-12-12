@@ -160,6 +160,11 @@ if (process.env.NODE_ENV === "production") {
     res.setHeader("Cache-Control", "no-store")
     res.redirect(302, "/settings")
   })
+  app.get(["/canvas", "/canvas/*", "/cron", "/cron/*"], (_req, res) => {
+    res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
+    res.setHeader("Cache-Control", "no-store")
+    res.redirect(302, "/")
+  })
   app.get("/editor/:articleId", redirectLegacyArticleRoute("editor"))
   app.get("/preview/:articleId", redirectLegacyArticleRoute("preview"))
   app.get("/articles/:articleId", redirectLegacyArticleRoute("editor"))
