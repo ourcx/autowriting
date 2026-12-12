@@ -1,7 +1,14 @@
 import { z } from "zod"
 import type { CandidateResearchSource, CandidateTraceStep } from "../shared/generationCandidate.ts"
+import { buildExplorationPresetPrompt, type ExplorationPresetId } from "../shared/writingExploration.ts"
 import { normalizeWechatArticleUrl } from "../shared/wechatArticleUrl.ts"
 import { WRITING_AGENT_STYLE } from "./writingAgentPolicy.ts"
+import {
+  budgetSourceText,
+  compactTextWindow,
+  condenseStyleExamples,
+  type WritingContextBudget,
+} from "./writing/contextBudget.ts"
 import type { WritingWebResearch } from "./writingResearch.ts"
 import { publicSourceUrl } from "./writingResearch.ts"
 import { ArticlePageReadError } from "./utils/search/readArticlePage.ts"
@@ -114,6 +121,8 @@ interface WritingAgentOptions {
   sourceArticle: string
   writingContext: string
   examples: Example[]
+  explorationPreset?: ExplorationPresetId
+  contextBudget?: WritingContextBudget
   web?: WritingWebResearch
   tools?: WritingToolSession
   imageCount?: number
@@ -128,14 +137,15 @@ function readStep(raw: string) {
   return stepSchema.parse(JSON.parse(cleaned))
 }
 
-function renderEvidence(evidence: Evidence[]): string {
+function renderEvidence(evidence: Evidence[], maxCharsPerSource?: number): string {
   const ordered = [...evidence].sort((left, right) => Number(right.read) - Number(left.read)
     || Number(left.scope === "background") - Number(right.scope === "background"))
   return ordered.map(source => {
     const readState = source.read ? source.scope === "background"
       ? "已读背景资料，只能解释通用概念，不能证明任务主体的事实" : "已读网页正文"
       : "搜索预览，仅供找线索"
-    return `${source.id} · ${source.title}\n${source.url}\n${source.publishedAt || "日期未知"} · ${readState}\n${source.text}`
+    const body = maxCharsPerSource && source.read ? compactTextWindow(source.text, maxCharsPerSource) : source.text
+    return `${source.id} · ${source.title}\n${source.url}\n${source.publishedAt || "日期未知"} · ${readState}\n${body}`
   }).join("\n\n")
 }
 
@@ -173,7 +183,11 @@ function textMatches(text: string, term: string): string[] {
 }
 
 export async function prepareArticleWriting(options: WritingAgentOptions) {
-  const { task, platform, sourceArticle, examples, tools, complete, progress, signal } = options
+  const { task, platform, sourceArticle, tools, complete, progress, signal, contextBudget, explorationPreset } = options
+  const examples = contextBudget
+    ? condenseStyleExamples(options.examples, contextBudget.maxStyleExampleChars, contextBudget.maxStyleExamplesTotal)
+    : options.examples
+  const presetPrompt = buildExplorationPresetPrompt(explorationPreset)
   const restricted = taskRestrictsWebResearch(task)
   const web = restricted ? undefined : options.web
   const browserEnabled = Boolean(tools?.browserEnabled && !restricted)
@@ -452,15 +466,26 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     sourceArticle && `母稿：\n${sourceArticle}`,
     exampleContext && `相关历史文章（只看表达）：\n${exampleContext}`,
   ].filter(Boolean).join("\n\n")
-  const snapshot = (includePreviews: boolean) => [
-    `剩余搜索：${searchWeb ? maxSearches - queries.size : 0}，网页阅读：${readWeb ? Math.max(0, maxReads - opened.size) : 0}${opened.size === maxReads && unreadSource() ? "（另可读一条补搜找到的新来源）" : ""}，定位和对照：${maxFinds - foundTerms.size}，浏览器和终端操作：${tools ? 12 - toolCalls : 0}`,
-    materialSections.length && `素材分类：${materialSections.map(section => `${section.id} ${section.title}（${openedMaterialSections.has(section.id) ? "已读" : "未读"}）`).join("；")}`,
-    openedMaterialSections.size && `已读取素材正文：\n${selectedMaterialText()}`,
-    browserState && `浏览器最近页面：${browserState}`,
-    tools?.images.length && `实际发现的图片：${tools.images.map(image => `${image.id} · ${image.alt || image.pageTitle} · 来源 ${image.sourceUrl}`).join("\n")}`,
-    ...evidence.map(source => `${source.id} · ${source.title} · ${source.read ? "已读正文" : failedReads.has(source.id) ? "读取失败，不再重试" : "待读"}`),
-    renderEvidence(includePreviews ? evidence : evidence.filter(source => source.read)),
-  ].filter(Boolean).join("\n")
+  const snapshot = (includePreviews: boolean) => {
+    const decisionMaterials = openedMaterialSections.size
+      ? (includePreviews && contextBudget
+        ? compactTextWindow(selectedMaterialText(), contextBudget.maxDecisionMaterialsChars)
+        : selectedMaterialText())
+      : ""
+    const decisionEvidence = renderEvidence(
+      includePreviews ? evidence : evidence.filter(source => source.read),
+      includePreviews ? contextBudget?.maxDecisionEvidencePerSource : contextBudget?.maxFinalEvidencePerSource,
+    )
+    return [
+      `剩余搜索：${searchWeb ? maxSearches - queries.size : 0}，网页阅读：${readWeb ? Math.max(0, maxReads - opened.size) : 0}${opened.size === maxReads && unreadSource() ? "（另可读一条补搜找到的新来源）" : ""}，定位和对照：${maxFinds - foundTerms.size}，浏览器和终端操作：${tools ? 12 - toolCalls : 0}`,
+      materialSections.length && `素材分类：${materialSections.map(section => `${section.id} ${section.title}（${openedMaterialSections.has(section.id) ? "已读" : "未读"}）`).join("；")}`,
+      decisionMaterials && `已读取素材正文：\n${decisionMaterials}`,
+      browserState && `浏览器最近页面：${browserState}`,
+      tools?.images.length && `实际发现的图片：${tools.images.map(image => `${image.id} · ${image.alt || image.pageTitle} · 来源 ${image.sourceUrl}`).join("\n")}`,
+      ...evidence.map(source => `${source.id} · ${source.title} · ${source.read ? "已读正文" : failedReads.has(source.id) ? "读取失败，不再重试" : "待读"}`),
+      decisionEvidence,
+    ].filter(Boolean).join("\n")
+  }
 
   function conversation(instruction: string, next: string, includePreviews: boolean): WritingAgentMessage[] {
     // 只回放通过校验的动作和程序生成的工具结果；网页正文集中在最新快照，不逐轮复制。
@@ -714,7 +739,7 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
   let outlineFailure = "模型未返回提纲。"
   try {
     prepared = (await complete(conversation(
-      `你是资深公众号主编，负责写作准备。先定一个最能戳中读者痛点、有明确立场的文章主线和强画面感的开篇场景，再按“现场切入 → 矛盾纵深 → 本质剖开 → 常识与价值收束”的节奏拟一份 3–4 节的精炼提纲。每节只聚焦一个最扎心的核心判断，精选最有冲击力的 2–3 个事实/对比作支撑（不要按素材分堆，也不要把所有细节都塞进清单；除非任务要求操作指南，末尾绝不安排“几点建议/对策”这种公文段）。标出对应素材或网页 W 编号即可。只输出提纲，不生成正文。\n${researchBoundary}`,
+      `你是资深公众号主编，负责写作准备。先定一个最能戳中读者痛点、有明确立场的文章主线和强画面感的开篇场景，再按“现场切入 → 矛盾纵深 → 本质剖开 → 常识与价值收束”的节奏拟一份 3–4 节的精炼提纲。每节只聚焦一个最扎心的核心判断，精选最有冲击力的 2–3 个事实/对比作支撑（不要按素材分堆，也不要把所有细节都塞进清单；除非任务要求操作指南，末尾绝不安排“几点建议/对策”这种公文段）。标出对应素材或网页 W 编号即可。只输出提纲，不生成正文。\n${presetPrompt ? `${presetPrompt}\n` : ""}${researchBoundary}`,
       `调研阶段的写作方向（如有）：\n${directive ? JSON.stringify(directive) : "无"}\n现在整理提纲。`, false,
     ), "outline", signal)).trim()
   } catch (error) {
@@ -735,20 +760,29 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     })
   }
   const finalMaterials = materialSections.length ? selectedMaterialText() : materials
+  let remainingWebChars = contextBudget ? contextBudget.maxFinalEvidenceTotal : Number.POSITIVE_INFINITY
+  const finalVerified: Evidence[] = contextBudget
+    ? verified.map(source => {
+      const cap = Math.max(0, Math.min(contextBudget.maxFinalEvidencePerSource, remainingWebChars))
+      const text = cap > 0 ? budgetSourceText(source.text, cap) : ""
+      remainingWebChars = Math.max(0, remainingWebChars - text.length)
+      return { ...source, text }
+    }).filter(source => source.text.length > 0)
+    : verified
   const finalPrompt = [
       `# 底层长期记忆\n${options.writingContext}`,
-      `# 本次提示词\n${WRITING_AGENT_STYLE}\n\n## 本篇任务\n${task}`,
+      `# 本次提示词\n${WRITING_AGENT_STYLE}${presetPrompt ? `\n\n${presetPrompt}` : ""}\n\n## 本篇任务\n${task}`,
       `# 素材分类层：本次按需读取的文件\n${finalMaterials || "暂无手工素材，基于已读公开资料写作。"}`,
       sourceArticle && `# 供改写的公众号母稿\n${sourceArticle}`,
       exampleContext && `# 作者历史文章（仅参考表达）\n${exampleContext}`,
-      verified.length && `# 网页搜索层：实际读到的公开网页\n${renderEvidence(verified)}`,
+      finalVerified.length && `# 网页搜索层：实际读到的公开网页\n${renderEvidence(finalVerified)}`,
       terminalNotes.length && `# 终端整理结果\n${terminalNotes.join("\n\n")}`,
       `# 汇总层\n## 来源说明\n${researchBoundary}\n\n## 写作提纲\n${prepared}`,
     ].filter(Boolean).join("\n\n")
   // 断点恢复时复用同一份原文，只存位置。任务要求、分类标题、写法示例和提纲都不能当作引语出处。
   const quoteSources = [
     ...(materialSections.length ? selectedSections().map(section => section.content) : [materials]),
-    sourceArticle, ...verified.map(source => source.text),
+    sourceArticle, ...finalVerified.map(source => source.text),
   ].filter(Boolean)
   const quoteSourceRanges = quoteSources.map((text): [number, number] => {
     const start = finalPrompt.indexOf(text)

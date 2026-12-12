@@ -3,6 +3,7 @@ import path from "node:path"
 import crypto from "node:crypto"
 import { GENERATION_CANDIDATE_DIR } from "./config.ts"
 import type { CandidateInput, GenerationCandidate } from "../shared/generationCandidate.ts"
+import { assignExplorationPresets, getExplorationPreset, isExplorationPresetChoice } from "../shared/writingExploration.ts"
 import { createMaterialLibrary } from "./materialLibrary.ts"
 
 interface StoredCandidate extends GenerationCandidate {
@@ -118,6 +119,10 @@ export function parseCandidateInput(value: unknown): CandidateInput {
   if (!Array.isArray(references) || references.length > 8 || references.some(id => typeof id !== "string" || id.length > 160)) {
     throw new CandidateError("参考文章参数不正确")
   }
+  const explorationPreset = data.explorationPreset ?? "auto"
+  if (!isExplorationPresetChoice(explorationPreset)) {
+    throw new CandidateError("写作探索视角参数不正确")
+  }
   return {
     task: text("task", "写作任务", true), materials: text("materials", "素材", !writingAgent),
     sourceArticle: text("sourceArticle", "公众号母稿"),
@@ -126,6 +131,7 @@ export function parseCandidateInput(value: unknown): CandidateInput {
     ...(writingAgent ? { writingAgent } : {}),
     writingMode: writingMode as CandidateInput["writingMode"], imageMode: imageMode as CandidateInput["imageMode"],
     imageCount, browserTools: data.browserTools !== false, terminalTools: data.terminalTools !== false,
+    explorationPreset,
   }
 }
 
@@ -136,26 +142,35 @@ export function createCandidates(userId: string, articleId: string, input: Candi
     materialsOriginalLength: materialLibrary.originalLength,
   } : input
   const batchId = crypto.randomUUID()
+  const assignedPresets = assignExplorationPresets(input.count, input.explorationPreset)
   const candidates: StoredCandidate[] = []
   for (let index = 0; index < input.count; index += 1) {
     const now = new Date().toISOString()
     const pairId = input.platform === "both" ? crypto.randomUUID() : undefined
     const wechatId = crypto.randomUUID()
+    const presetId = assignedPresets[index]
+    const presetShort = getExplorationPreset(presetId)?.shortLabel
     const platforms: Array<"wechat" | "toutiao"> = input.platform === "both" ? ["wechat", "toutiao"] : [input.platform]
     for (const platform of platforms) {
       const candidateInput: CandidateInput = {
         ...libraryInput,
         platform,
         writingMode: input.writingMode, imageMode: input.imageMode, imageCount: input.imageCount,
+        explorationPreset: presetId,
         // 双平台候选共享任务与素材并行成稿；单独生成头条时仍可使用传入的公众号正文。
         ...(input.platform === "both" && platform === "toutiao" ? { sourceArticle: "" } : {}),
       }
+      const platformLabel = platform === "wechat" ? "公众号" : "头条"
+      const label = input.platform === "both"
+        ? `方案 ${index + 1}${presetShort ? ` · ${presetShort}` : ""} · ${platformLabel}`
+        : `方案 ${index + 1}${presetShort ? ` · ${presetShort}` : ""}`
       const candidate: StoredCandidate = {
         id: platform === "wechat" && pairId ? wechatId : crypto.randomUUID(),
         batchId,
         pairId,
-        label: input.platform === "both" ? `方案 ${index + 1} · ${platform === "wechat" ? "公众号" : "头条"}` : `候选 ${index + 1}`,
+        label,
         platform,
+        explorationPreset: presetId,
         writingMode: input.writingMode, imageMode: input.imageMode, imageCount: input.imageCount,
         status: "queued", content: "", message: "等待生成",
         createdAt: now, updatedAt: now, input: candidateInput,

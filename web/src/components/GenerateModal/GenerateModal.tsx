@@ -7,6 +7,7 @@ import {
   streamGenerationCandidate,
 } from "../../utils/apiHelpers"
 import type { ArticleImageMode, ArticleWritingMode, CandidatePlatform, CandidateTarget, GenerationCandidate } from "../../../shared/generationCandidate"
+import { EXPLORATION_PRESETS, getExplorationPreset, type ExplorationPresetChoice } from "../../../shared/writingExploration"
 import MarkdownIt from "markdown-it"
 import { sanitizeHtml } from "../../utils/sanitizeHtml"
 import SourceList from "./SourceList"
@@ -20,6 +21,8 @@ interface Props {
   sourceArticle?: string
   aiConfig: Record<string, unknown>
   initialPlatform?: CandidatePlatform
+  initialPreset?: ExplorationPresetChoice
+  onGenerationDone?: () => void
   onComplete: (article: string, articleToutiao: string, platforms: "both" | "wechat" | "toutiao", candidateId?: string) => void | Promise<void>
   onClose: () => void
 }
@@ -32,9 +35,10 @@ function DraftPreview({ content, label }: { content: string; label: string }) {
   return <div className="gc-paper" aria-label={label} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
-export default function GenerateModal({ articleId, task, materials, sourceArticle = "", aiConfig, initialPlatform = "wechat", onComplete, onClose }: Props) {
+export default function GenerateModal({ articleId, task, materials, sourceArticle = "", aiConfig, initialPlatform = "wechat", initialPreset = "auto", onGenerationDone, onComplete, onClose }: Props) {
   const [platform, setPlatform] = useState<CandidateTarget>(initialPlatform)
   const [count, setCount] = useState(1)
+  const [explorationPreset, setExplorationPreset] = useState<ExplorationPresetChoice>(initialPreset)
   const [writingMode, setWritingMode] = useState<ArticleWritingMode>("standard")
   const [imageMode, setImageMode] = useState<ArticleImageMode>("web")
   const [imageCount, setImageCount] = useState(3)
@@ -109,7 +113,10 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
       await streamGenerationCandidate(articleId, candidate.id, aiConfig, controller.signal, event => {
         if (event.candidate) {
           update(candidate.id, event.candidate)
-          if (event.event === "done") completed = event.candidate
+          if (event.event === "done") {
+            completed = event.candidate
+            onGenerationDone?.()
+          }
         }
         if (event.event === "chunk" && event.text && mounted.current) {
           setRows(previous => previous.map(row => row.id === candidate.id
@@ -147,7 +154,7 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
     try {
       const created = await createGenerationCandidates(articleId, {
         task, materials, sourceArticle, platform, count, selectedRagContext: "", referenceArticleIds: [], writingAgent: true,
-        writingMode, imageMode, imageCount, browserTools, terminalTools,
+        writingMode, imageMode, imageCount, browserTools, terminalTools, explorationPreset,
       })
       if (stopped.current || !mounted.current) return
       setRows(previous => [...created, ...previous])
@@ -212,7 +219,11 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
           {rows.map(row => <Button variant="plain" key={row.id} className="gc-row" aria-current={row.id === activeId ? "true" : undefined} onClick={() => { setActiveId(row.id); setView("draft") }}>
             <span className="gc-row-kicker">{row.label}</span>
             <strong>{row.content.match(/^#\s+(.+)$/m)?.[1] || (row.platform === "wechat" ? "公众号稿" : "今日头条稿")}</strong>
-            <span className="gc-row-meta"><i data-status={row.status} />{STATUS[row.status]}<span aria-hidden="true">·</span>{row.content.length} 字</span>
+            <span className="gc-row-meta">
+              <i data-status={row.status} />{STATUS[row.status]}
+              <span aria-hidden="true">·</span>{row.content.length} 字
+              {row.qualityReport && <><span aria-hidden="true">·</span><span className="gc-row-score">{row.qualityReport.overall}分</span></>}
+            </span>
           </Button>)}
         </nav>
         <main className="gc-main">
@@ -255,6 +266,34 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             </div>
           </fieldset>
         </div>
+        <div className="gc-preset-block">
+          <fieldset className="gc-choice">
+            <legend>写作视角（探索更高质量切入点）</legend>
+            <div className="gc-preset-grid" role="group" aria-label="写作视角">
+              <Button
+                variant="plain"
+                className="gc-preset-btn"
+                aria-pressed={explorationPreset === "auto"}
+                onClick={() => setExplorationPreset("auto")}
+              >
+                <strong>自动多视角探索</strong>
+                <span>生成 2–3 篇时自动分配不同切入点</span>
+              </Button>
+              {EXPLORATION_PRESETS.map(item => (
+                <Button
+                  variant="plain"
+                  key={item.id}
+                  className="gc-preset-btn"
+                  aria-pressed={explorationPreset === item.id}
+                  onClick={() => setExplorationPreset(item.id)}
+                >
+                  <strong>{item.label}</strong>
+                  <span>{item.tagline}</span>
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
         <div className="gc-media-settings">
           <fieldset className="gc-choice">
             <legend>正文配图</legend>
@@ -275,7 +314,7 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             <Checkbox checked={terminalTools} onCheckedChange={setTerminalTools}>终端整理资料</Checkbox>
           </div>
         </div>
-        <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "本次已允许调用官方 GPT Image，生成的示意图会明确标注，可能单独计费。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
+        <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "真实图片不足时将自动调用平台已配置的生图模型（通义万相 / 豆包 / 智谱 / SiliconFlow 等）补图，并在图注明示 AI 生成。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
         {writingMode === "image_story" && <p>默认目标 6 张图，要求模型至少配 2 张；正文以 300–600 字为目标。缺图不会中断正文生成。</p>}
         <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。生成开始时，AI 会按实际内容场景建立 Markdown 目录和文件；写作时只读取当前任务需要的文件，原素材不会被修改。</p>
         <p>先查历史文章和公开网页，再写作、审稿和优化。浏览器验证码处理需要当前模型支持看图。</p>
@@ -283,9 +322,35 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             {view === "trace" && active && <CandidateTrajectory key={active.id} candidate={active} now={now} />}
             {(view === "draft" || comparing) && shown.map(row => <article className="gc-draft" key={row.id}>
               <div className="gc-reading">
-                <header className="gc-reading-head"><span>{row.label} <span className="gc-reading-state">{STATUS[row.status]}</span></span>
+                <header className="gc-reading-head">
+                  <span>
+                    {row.label}
+                    {row.explorationPreset && !row.label.includes(getExplorationPreset(row.explorationPreset)?.shortLabel || "") && (
+                      <span className="gc-reading-preset">{getExplorationPreset(row.explorationPreset)?.label}</span>
+                    )}
+                    <span className="gc-reading-state">{STATUS[row.status]}</span>
+                  </span>
                   <Button className="gc-icon" title="复制正文" aria-label={`复制${row.label}`} disabled={!row.content} onClick={() => void copy(row.content)}><Copy size={15} /></Button>
                 </header>
+                {row.qualityReport && (
+                  <div className="gc-quality-card" aria-label="四维质量评估">
+                    <div className="gc-quality-head">
+                      <span className="gc-quality-overall">质量 {row.qualityReport.overall}</span>
+                      <span className="gc-quality-verdict">{row.qualityReport.verdict}</span>
+                    </div>
+                    <div className="gc-quality-dims">
+                      <span>说人话 <b>{row.qualityReport.humanVoice}</b></span>
+                      <span>开头抓力 <b>{row.qualityReport.openingHook}</b></span>
+                      <span>观点锐度 <b>{row.qualityReport.insightSharpness}</b></span>
+                      <span>事实扎实 <b>{row.qualityReport.factGrounding}</b></span>
+                      {row.qualityReport.aiClicheCount > 0 && (
+                        <span className="gc-quality-cliche" title={row.qualityReport.clichesFound.join("、")}>
+                          套话 {row.qualityReport.aiClicheCount} 处
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {row.message && row.message !== "生成完成" && <p className={row.status === "interrupted" ? "gc-alert" : "gc-message"}>{row.message}</p>}
                 {row.imageMessage && <p className="gc-message">{row.imageMessage}</p>}
                 {row.content ? <DraftPreview content={row.content} label={`${row.label}正文`} /> : <div className="gc-empty"><FileText size={28} /><span>等待正文输出</span></div>}

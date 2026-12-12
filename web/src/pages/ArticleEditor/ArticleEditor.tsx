@@ -5,7 +5,7 @@ import { toast } from '../../components/Toast/Toast'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { Zap, Save, Edit3, Palette, Settings, AlertTriangle, Plus, Trash2, Pencil, Sparkles, LayoutList, CheckCircle, ChevronRight, GripVertical, User, Newspaper, BookOpen, MessageCircle, HelpCircle, Image, Link2, Link2Off } from 'lucide-react'
 import { useAIReadiness, fetchServerStatus } from '../../store/useConfigStore'
-import { useAuth } from '../../store/useAuth'
+import { refreshAuthUser, useAuth } from '../../store/useAuth'
 import { useEditingActivity } from './useEditingActivity'
 import {
   appendArticleMaterials,
@@ -29,6 +29,7 @@ import MarkdownEditor from '../../components/MarkdownEditor/MarkdownEditor'
 import ContentStats from '../../components/ContentStats/ContentStats'
 import WeChatRenderer from '../../components/WeChatRenderer/WeChatRenderer'
 import GenerateModal from '../../components/GenerateModal/GenerateModal'
+import { isExplorationPresetChoice, type ExplorationPresetChoice } from '../../../shared/writingExploration'
 import DeepSeekReadAloud from "./DeepSeekReadAloud"
 import MaterialsCollector from '../../components/MaterialsCollector/MaterialsCollector'
 import TaskTemplateModal from '../../components/TaskTemplateModal/TaskTemplateModal'
@@ -107,6 +108,7 @@ export default function ArticleEditor() {
   const savingRef = useRef(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
   const [showGenerateModal, setShowGenerateModal] = useState(false)
+  const [initialGenerationPreset, setInitialGenerationPreset] = useState<ExplorationPresetChoice>('auto')
   const [defaultGenerationPlatform, setDefaultGenerationPlatform] = useState<CandidatePlatform>('wechat')
   const [showGuide, setShowGuide] = useState(false)
   const [guidePage, setGuidePage] = useState<GuidePage>('editor')
@@ -357,15 +359,20 @@ export default function ArticleEditor() {
     setShowGenerateModal(true)
   }, [apiKeyReady, data.task, isAdmin, setActiveTab])
 
-  // 从工作台「60 秒一键试写」进入时自动唤起生成弹窗
+  // 从工作台「60 秒一键试写」进入时自动唤起生成弹窗并带入所选写作视角
   const autoStartTriggeredRef = useRef(false)
   useEffect(() => {
     if (loading || autoStartTriggeredRef.current) return
     if (searchParams.get('autostart') !== '1') return
     if (!data.task.trim()) return
     autoStartTriggeredRef.current = true
+    const rawPreset = searchParams.get('preset')
+    if (isExplorationPresetChoice(rawPreset)) {
+      setInitialGenerationPreset(rawPreset)
+    }
     const next = new URLSearchParams(searchParams)
     next.delete('autostart')
+    next.delete('preset')
     setSearchParams(next, { replace: true })
     if (apiKeyReady) {
       setShowGenerateModal(true)
@@ -1077,6 +1084,8 @@ export default function ArticleEditor() {
           sourceArticle={data.article}
           aiConfig={aiConfig as unknown as Record<string, unknown>}
           initialPlatform={generationPlatform}
+          initialPreset={initialGenerationPreset}
+          onGenerationDone={() => { void refreshAuthUser() }}
           onComplete={handleGenerateComplete}
           onClose={() => setShowGenerateModal(false)}
         />

@@ -9,6 +9,7 @@ import { createSearchProvider } from "./utils/search/providers/index.ts"
 import type { SearchResult } from "./utils/search/types.ts"
 import { readArticlePage } from "./utils/search/readArticlePage.ts"
 import { searchYuanbao } from "./utils/yuanbaoSearch.ts"
+import { logger } from "./logger.ts"
 
 export function publicSourceUrl(value: string): string {
   try {
@@ -71,12 +72,58 @@ export function createWritingWebResearch(config: AIConfig): WritingWebResearch {
     glmApiKey: zhipuApiKey,
     searxngUrl: configuredSearxng,
   })
-  // 默认 Serper 没有 Key 时先复用已配置的搜索服务，否则尝试现有的免 Key 入口。
-  const searchProvider = selectedProvider ?? (defaultSearch
-    ? createSearchProvider({ searchProvider: zhipuApiKey ? "zhipu" : "searxng", glmApiKey: zhipuApiKey, searxngUrl: configuredSearxng }) : null)
+  // 构造容错回退链：主搜索服务（如 Serper 403 额度耗尽）失败时自动回退到已配置的智谱 / DeepSeek / SearXNG
+  const searchChain: Array<{ name: string; run: (_query: string, _signal: AbortSignal) => Promise<SearchResult[]> }> = []
+  const seen = new Set<string>()
+  const pushProvider = (name: string, run: (_query: string, _signal: AbortSignal) => Promise<SearchResult[]>) => {
+    if (seen.has(name)) return
+    seen.add(name)
+    searchChain.push({ name, run })
+  }
+  if (selectedProvider) {
+    pushProvider(selectedProvider.name(), (query, signal) => selectedProvider.search(query, 5, signal))
+  }
+  if (zhipuApiKey) {
+    const zhipuFallback = createSearchProvider({ searchProvider: "zhipu", glmApiKey: zhipuApiKey })
+    if (zhipuFallback) pushProvider("zhipu", (query, signal) => zhipuFallback.search(query, 5, signal))
+  }
+  if (deepseekReady) {
+    const dsFallback = createDeepSeekClient(deepseekConfig)
+    pushProvider("deepseek", async (query, signal) => {
+      const rows = await dsFallback.search(query, 5, signal)
+      return rows.map(row => ({
+        title: row.title, url: row.url, snippet: row.summary || row.snippet,
+        source: row.siteName, datePublished: row.datePublished,
+      }))
+    })
+  }
+  if (defaultSearch || configuredSearxng) {
+    const searxFallback = createSearchProvider({ searchProvider: "searxng", searxngUrl: configuredSearxng })
+    if (searxFallback) pushProvider("searxng", (query, signal) => searxFallback.search(query, 5, signal))
+  }
 
   return {
     ...research,
-    ...(searchProvider && { search: (query: string, signal: AbortSignal) => searchProvider.search(query, 5, signal) }),
+    ...(searchChain.length > 0 && {
+      async search(query: string, signal: AbortSignal) {
+        let lastError: unknown
+        for (let i = 0; i < searchChain.length; i++) {
+          const entry = searchChain[i]
+          try {
+            return await entry.run(query, signal)
+          } catch (error) {
+            signal.throwIfAborted()
+            lastError = error
+            if (i + 1 < searchChain.length) {
+              logger.warn("WRITING-SEARCH", `搜索服务 ${entry.name} 失败，自动回退到 ${searchChain[i + 1].name}`, {
+                query,
+                error: error instanceof Error ? error.message : String(error),
+              })
+            }
+          }
+        }
+        throw lastError instanceof Error ? lastError : new Error("搜索服务均不可用")
+      },
+    }),
   }
 }

@@ -1,3 +1,12 @@
+import type {
+  CandidateQualityReport,
+  CandidateStageMetric,
+  ExplorationPresetChoice,
+  ExplorationPresetId,
+} from "./writingExploration.ts"
+
+export type { CandidateQualityReport, CandidateStageMetric, ExplorationPresetChoice, ExplorationPresetId }
+
 export type CandidatePlatform = "wechat" | "toutiao"
 export type CandidateTarget = CandidatePlatform | "both"
 export type CandidateStatus = "queued" | "generating" | "complete" | "interrupted"
@@ -68,6 +77,12 @@ export interface GenerationCandidate {
   imageCount?: number
   images?: ArticleImage[]
   imageMessage?: string
+  /** 本篇候选采用的探索视角（犀利深评 / 人物叙事 / 反常识破局 / 朋友实话） */
+  explorationPreset?: ExplorationPresetId
+  /** 四维质量评估报告（说人话 / 开头抓力 / 观点锐度 / 事实扎实度） */
+  qualityReport?: CandidateQualityReport
+  /** 各写作阶段耗时与模型指标（供性能监控与后续 UI 展示） */
+  stageMetrics?: CandidateStageMetric[]
 }
 
 export interface CandidateInput {
@@ -87,6 +102,8 @@ export interface CandidateInput {
   imageCount?: number
   browserTools?: boolean
   terminalTools?: boolean
+  /** 指定写作探索视角，或 "auto" 让同批次多篇候选自动分配不同视角 */
+  explorationPreset?: ExplorationPresetChoice
   /** 兼容历史候选稿：旧版双平台任务的头条稿会读取同组公众号母稿。 */
   sourceCandidateId?: string
 }

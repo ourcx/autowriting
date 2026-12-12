@@ -128,6 +128,30 @@
 .gc-sources li > a:hover { background: var(--gc-tint); }
 .gc-sources svg { margin-top: 1px; }
 .gc-sources small { display: block; margin-top: 2px; color: var(--gc-muted); font-size: 11px; }
+.gc-row-score { color: var(--gc-accent); font-weight: 600; }
+.gc-preset-block { margin-top: 4px; }
+.gc-preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.gc-preset-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left;
+  padding: 9px 11px; border-radius: 8px; border: 1px solid var(--gc-line); background: var(--color-canvas);
+  cursor: pointer; transition: border-color 0.15s, background 0.15s;
+}
+.gc-preset-btn strong { font-size: 12px; color: var(--gc-ink); }
+.gc-preset-btn span { font-size: 11px; color: var(--gc-muted); line-height: 1.35; }
+.gc-preset-btn[aria-pressed="true"] { border-color: var(--gc-accent); background: var(--gc-tint); }
+.gc-preset-btn[aria-pressed="true"] strong { color: var(--gc-accent); }
+.gc-reading-preset { margin-inline-start: 6px; padding: 2px 6px; border-radius: 4px; background: var(--color-surface-card); color: var(--gc-ink); font-size: 11px; }
+.gc-quality-card {
+  margin: 4px 0 16px; padding: 10px 14px; border-radius: 8px;
+  border: 1px solid var(--gc-line); background: var(--color-surface-soft);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.gc-quality-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gc-quality-overall { font-size: 13px; font-weight: 700; color: var(--gc-accent); }
+.gc-quality-verdict { font-size: 12px; color: var(--gc-ink); }
+.gc-quality-dims { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--gc-muted); }
+.gc-quality-dims b { color: var(--gc-ink); font-weight: 650; }
+.gc-quality-cliche { color: var(--color-warning, #b45309); font-weight: 600; }
 .gc-modal :is(.gc-list, .gc-drafts, .gc-reading, .ct-steps) { scrollbar-width: thin; scrollbar-color: var(--color-muted-soft) transparent; }
 @media (max-width: 720px) {
   .gc-overlay { padding: 5px; }

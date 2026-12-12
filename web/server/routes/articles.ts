@@ -28,7 +28,17 @@ import { getWechatAnalyticsSnapshots } from '../wechatAnalyticsStore.ts'
 import { rankWechatArticles } from '../../shared/wechatAnalytics.ts'
 import { ensureDir, createArticleModel } from '../utils'
 import { retrieveRelevant, formatRetrievedContext, extractSearchQuery } from '../rag.js'
-import { saveAnalysis, getLatestAnalysis, listAnalyses, recordTokenUsage, getEffectivePrompt, listArticleScores } from '../db.js'
+import {
+  saveAnalysis,
+  getLatestAnalysis,
+  listAnalyses,
+  recordTokenUsage,
+  getEffectivePrompt,
+  listArticleScores,
+  hasRemainingArticleQuota,
+  getUserQuota,
+  consumeUserArticleQuota,
+} from '../db.js'
 import { ARTICLE_WRITING_BASELINE, stripEmoji } from '../../shared/contentProduction.ts'
 import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
@@ -484,13 +494,18 @@ router.post('/:articleId/generate', async (req, res) => {
       return res.status(400).json({ error: '任务和素材不能为空' })
     }
 
+    if (!hasRemainingArticleQuota(req.user.id)) {
+      const q = getUserQuota(req.user.id)
+      return res.status(402).json({ error: `您的免费试用额度已用完（已用 ${q.used}/${q.total} 篇），请联系管理员增加额度` })
+    }
+
     const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
-      return res.status(400).json({ error: '未配置 API Key，请前往「AI 配置」页面设置后重试' })
+      return res.status(400).json({ error: '平台 AI 服务暂未配置完成，请联系管理员在管理后台完成配置' })
     }
     if (cfg.articleProvider === 'maas' && !cfg.maasApiKey) {
-      return res.status(400).json({ error: '未配置 MaaS API Key，请前往「AI 配置」页面设置后重试' })
+      return res.status(400).json({ error: '平台 MaaS 服务暂未配置完成，请联系管理员在管理后台完成配置' })
     }
 
     // 从数据库读取文章生成提示词（支持用户自定义覆盖）
@@ -556,6 +571,10 @@ ${materials}
         inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens,
         totalTokens: usage.total_tokens,
       })
+    }
+
+    if (article.trim()) {
+      try { consumeUserArticleQuota(req.user.id) } catch { logger.warn('GENERATION', '扣减用户文章额度失败', { userId: req.user.id, articleId }) }
     }
 
     res.json({ article })
@@ -630,14 +649,20 @@ router.post('/:articleId/generate/stream', async (req, res) => {
       return res.end()
     }
 
+    if (!hasRemainingArticleQuota(req.user.id)) {
+      const q = getUserQuota(req.user.id)
+      send('error', { message: `您的免费试用额度已用完（已用 ${q.used}/${q.total} 篇），请联系管理员增加额度` })
+      return res.end()
+    }
+
     const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
-      send('error', { message: '未配置 API Key，请前往「AI 配置」页面设置后重试' })
+      send('error', { message: '平台 AI 服务暂未配置完成，请联系管理员在管理后台完成配置' })
       return res.end()
     }
     if (cfg.articleProvider === 'maas' && !cfg.maasApiKey) {
-      send('error', { message: '未配置 MaaS API Key，请前往「AI 配置」页面设置后重试' })
+      send('error', { message: '平台 MaaS 服务暂未配置完成，请联系管理员在管理后台完成配置' })
       return res.end()
     }
 
@@ -777,7 +802,12 @@ ${materials}
       })
       const ragCount = platformKey === 'wechat' ? (selectedRagContext ? selectedRagContext.split('###').length - 1 : autoRagCount) : 0
       send('done', { article: cleanFullContent, platform: platformKey, ragCount })
-      if (isLast) res.end()
+      if (isLast) {
+        if (fullText.trim() || fullTextToutiao.trim()) {
+          try { consumeUserArticleQuota(req.user.id) } catch { logger.warn('GENERATION', '扣减用户文章额度失败', { userId: req.user.id, articleId }) }
+        }
+        res.end()
+      }
     }
 
     // system 消息直接用数据库提示词，避免再叠一层硬编码 system 造成重复
@@ -1323,11 +1353,11 @@ router.post('/:articleId/deai/stream', async (req, res) => {
     const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
-      send('error', { message: '未配置 API Key，请前往「AI 配置」页面设置后重试' })
+      send('error', { message: '平台 AI 服务暂未配置完成，请联系管理员在管理后台完成配置' })
       return res.end()
     }
     if (cfg.articleProvider === 'maas' && !cfg.maasApiKey) {
-      send('error', { message: '未配置 MaaS API Key，请前往「AI 配置」页面设置后重试' })
+      send('error', { message: '平台 MaaS 服务暂未配置完成，请联系管理员在管理后台完成配置' })
       return res.end()
     }
 
