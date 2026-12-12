@@ -1,7 +1,7 @@
 import Button from "../../components/Button/Button"
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { AlertTriangle, Palette, Shapes } from 'lucide-react'
+import { AlertTriangle, Palette } from 'lucide-react'
 import WeChatRenderer from '../../components/WeChatRenderer/WeChatRenderer'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import { fetchArticle } from '../../utils/apiHelpers'
@@ -116,13 +116,6 @@ export default function WeChatPreview() {
             >
               <Palette size={14} />
               管理样式
-            </Button>
-            <Button variant="plain"
-              className="preview-nav-styles-btn"
-              onClick={() => navigate(`/canvas?articleId=${encodeURIComponent(articleId || '')}`)}
-            >
-              <Shapes size={14} />
-              视觉画布
             </Button>
           </div>
         </div>}

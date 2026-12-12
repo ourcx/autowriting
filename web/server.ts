@@ -22,16 +22,13 @@ import authRouter from "./server/routes/auth.ts"
 import adminRouter from "./server/routes/admin.ts"
 import monitoringRouter from "./server/routes/monitoring.ts"
 import promptsRouter from "./server/routes/prompts.ts"
-import cronRouter from "./server/routes/cron.ts"
 import toutiaoRouter from "./server/routes/toutiao.ts"
 import scoresRouter from "./server/routes/scores.ts"
 import xiaohongshuRouter from "./server/routes/xiaohongshu.ts"
 import agentRouter from "./server/routes/agent.ts"
-import canvasRouter from "./server/routes/canvas.ts"
 import creatorProfileRouter from "./server/routes/creatorProfile.ts"
 import wechatAnalyticsRouter from "./server/routes/wechatAnalytics.ts"
 import { validateArticleId } from "./server/articleIdMiddleware.ts"
-import { initCronScheduler } from "./server/cronEngine.ts"
 import { upsertTemplate, db } from "./server/db.ts"
 import { BUILTIN_TEMPLATES_DATA } from "./server/builtinTemplates.ts"
 import { seedBuiltinPrompts } from "./server/seedPrompts.ts"
@@ -54,7 +51,7 @@ app.disable("x-powered-by")
 app.set("trust proxy", "loopback")
 
 const PRIVATE_SPA_ROUTE_PATTERNS = [
-  /^\/(?:login|register|setup|drafts|styles|settings|rag|token-usage|prompts|cron|scores|insights|account|canvas|admin|monitoring)\/?$/,
+  /^\/(?:login|register|setup|drafts|styles|settings|rag|token-usage|prompts|scores|insights|account|admin|monitoring)\/?$/,
   /^\/(?:articles|previews)\/[^/]+\/[^/]+\/?$/,
   /^\/(?:editor|preview)\/[^/]+\/?$/,
   /^\/wechat\/materials\/?$/,
@@ -120,7 +117,6 @@ app.use([
   "/api/toutiao/publish",
   "/api/wechat/upload-thumb",
   "/api/wechat/draft",
-  "/api/canvas",
 ], express.json({ limit: requestBodyLimits.largeJson }))
 app.use(express.json({ limit: requestBodyLimits.defaultJson }))
 app.use(express.urlencoded({ limit: requestBodyLimits.urlEncoded, extended: true }))
@@ -130,7 +126,6 @@ app.use("/api/auth/login", loginRateLimiter)
 app.use("/api/auth", authRouter)
 app.use("/api/browser-model", browserModelRouter)
 app.use("/api/agent", agentRouter)
-app.use("/api/canvas", canvasRouter)
 app.use("/api/creator-profile", creatorProfileRouter)
 app.use("/api/wechat-analytics", wechatAnalyticsRouter)
 app.use("/api/admin", adminRouter)
@@ -148,7 +143,6 @@ app.use("/api/deepseek", deepseekRouter)
 app.use("/api/wechat", wechatRouter)
 app.use("/api/monitoring", monitoringRouter)
 app.use("/api/prompts", promptsRouter)
-app.use("/api/cron", cronRouter)
 app.use("/api/toutiao", toutiaoRouter)
 app.use("/api/scores", scoresRouter)
 app.use("/api/xiaohongshu", xiaohongshuRouter)
@@ -223,7 +217,6 @@ console.log(`[DB] 内置模板已同步（${BUILTIN_TEMPLATES_DATA.length} 个�
 seedBuiltinPrompts()
 
 app.listen(Number(PORT), HOST, () => {
-  initCronScheduler()
   logger.info("SERVER", "服务启动成功", { host: HOST, port: PORT, projectRoot: PROJECT_ROOT, draftsDir: DRAFTS_DIR, dbPath: `${CACHE_DIR}/../app.db` })
   console.log(`Server running at http://${HOST}:${PORT}`)
 })

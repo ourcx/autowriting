@@ -296,10 +296,12 @@ cases.push({
 })
 
 cases.push({
-  name: '未登录不得读取秀米模板',
+  name: '已下线的 Canvas 与 Cron 接口应返回 404',
   run: async () => {
-    const r = await fetch(`${BASE}/api/canvas/xiumi-reference`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:'https://v.xiumi.us/board/v5/test/123'})})
-    if (![401,403].includes(r.status)) throw new Error(`status=${r.status}`)
+    const r1 = await fetch(`${BASE}/api/canvas/generate/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'test' }) })
+    if (r1.status !== 404) throw new Error(`canvas status=${r1.status}`)
+    const r2 = await fetch(`${BASE}/api/cron/jobs`)
+    if (r2.status !== 404) throw new Error(`cron status=${r2.status}`)
   },
 })
 cases.push({
@@ -367,32 +369,6 @@ cases.push({
     for (const path of ['/api/images', '/api/prompts/list', '/api/templates', '/api/publish/history', '/api/cover-history', '/api/wechat/status']) {
       const r = await fetch(`${BASE}${path}`)
       if (![401, 403].includes(r.status)) throw new Error(`${path} 期望 401/403，实际 ${r.status}`)
-    }
-  },
-})
-cases.push({
-  name: '未授权生成视觉画布应被拒（401/403）',
-  run: async () => {
-    const r = await fetch(`${BASE}/api/canvas/generate/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: '测试画布' }),
-    })
-    if (r.status !== 401 && r.status !== 403) {
-      throw new Error(`期望 401/403，实际 ${r.status}`)
-    }
-  },
-})
-cases.push({
-  name: '未授权生成公众号块排版应被拒（401/403）',
-  run: async () => {
-    const r = await fetch(`${BASE}/api/canvas/generate-block/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: '测试块排版' }),
-    })
-    if (r.status !== 401 && r.status !== 403) {
-      throw new Error(`期望 401/403，实际 ${r.status}`)
     }
   },
 })
@@ -852,29 +828,6 @@ cases.push({
     if (data.creatorExperiences?.[0]?.layer !== 'structure') throw new Error('创作反馈没有返回六层分类')
     await fetch(`${BASE}/api/scores/feedback-smoke/wechat`, { method: 'DELETE', headers })
     await fetch(`${BASE}/api/articles/feedback-smoke`, { method: 'DELETE', headers })
-  },
-})
-cases.push({
-  name: '秀米导入拒绝任意主机与编辑器链接',
-  run: async () => {
-    for (const url of ['http://127.0.0.1/', 'https://v.xiumi.us.evil.test/board/v5/x/123', 'https://xiumi.us/studio/v5']) {
-      const r = await fetch(`${BASE}/api/canvas/xiumi-reference`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({url})})
-      if (r.status !== 400) throw new Error(`status=${r.status}`)
-    }
-  },
-})
-cases.push({
-  name: '画布生成接口应要求文章内容源',
-  run: async () => {
-    const r = await fetch(`${BASE}/api/canvas/generate/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ prompt: '' }),
-    })
-    if (r.status !== 400) throw new Error(`期望 400，实际 ${r.status}`)
   },
 })
 cases.push({

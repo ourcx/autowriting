@@ -112,7 +112,6 @@ export const apiRateLimiter = rateLimit({
 
 const EXPENSIVE_OPERATION_PATHS = [
   /^\/articles\/[^/]+\/(?:generate|generate-candidates|candidates)/,
-  /^\/canvas\/(?:generate|generate-blocks|regenerate)/,
   /^\/(?:generate-cover|generate-covers-batch)/,
   /^\/rag\/(?:index|search|candidates)/,
   /^\/creator-profile\/persona\/analyze$/,

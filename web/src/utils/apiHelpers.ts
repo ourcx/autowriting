@@ -1,4 +1,3 @@
-import { parseCanvasLibraryImage, type CanvasLibraryImage } from "../../shared/canvasMaterialLibrary"
 /* ============================================================
  * apiHelpers.ts — 前端 API 请求公共工具函数
  * ============================================================ */
@@ -6,13 +5,6 @@ import { parseCanvasLibraryImage, type CanvasLibraryImage } from "../../shared/c
 import axios, { AxiosError } from 'axios'
 import { browserArticleModel, browserCoverModel, browserEmbeddingModel, withBrowserModel } from './browserModel'
 import { AIConfig, aiRequestConfig, deepSeekKeyHeaders, loadGenCliPairingCode } from './aiConfig'
-import { CanvasDocument, parseCanvasDocument } from '../../shared/canvasDsl'
-import type { CanvasSource } from '../../shared/canvasArticle'
-import {
-  parseWechatBlockDocument,
-  type WechatBlockDocument,
-} from '../../shared/wechatBlockDsl'
-import type { CanvasDesignTemplateId } from '../../shared/canvasDesignTemplates'
 import type { ArticleWorkflow, ArticleWorkflowEvent, ArticleWorkflowStage } from '../../shared/articleWorkflow'
 import type { CandidateInput, CandidateEvent, GenerationCandidate } from '../../shared/generationCandidate'
 import type { WechatAnalyticsSnapshot } from '../../shared/wechatAnalytics'
@@ -25,11 +17,6 @@ import {
   type CreatorPersona,
   type CreatorWritingProfile,
 } from '../../shared/contentProduction'
-
-export interface CanvasDesignInput {
-  templateId: CanvasDesignTemplateId
-  designReference?: string
-}
 
 export interface WechatAccount {
   nickname: string
@@ -575,120 +562,6 @@ export async function saveCreatorWritingProfile(profile: CreatorWritingProfile):
   return normalizeCreatorWritingProfile(response.data)
 }
 
-export async function generateCanvasDocument(
-  prompt: string,
-  sources: CanvasSource[],
-  aiConfig: AIConfig,
-  onProgress?: (message: string) => void,
-  design?: CanvasDesignInput,
-): Promise<CanvasDocument> {
-  return withBrowserModel(browserArticleModel({ ...aiConfig }), undefined, async relayHeaders => {
-    const token = localStorage.getItem('auth_token')
-    const response = await fetch('/api/canvas/generate/stream', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...deepSeekKeyHeaders(), ...relayHeaders,
-      },
-      body: JSON.stringify({ prompt, sources, aiConfig: aiRequestConfig(aiConfig), ...design }),
-    })
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({})) as { error?: string }
-      throw new Error(error.error || `HTTP ${response.status}`)
-    }
-    if (!response.body) throw new Error('浏览器不支持流式响应')
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let result: CanvasDocument | null = null
-
-    const consumeBlock = (block: string) => {
-      const event = block.match(/^event:\s*(.+)$/m)?.[1]?.trim()
-      const dataText = block.match(/^data:\s*(.+)$/m)?.[1]?.trim()
-      if (!event || !dataText) return
-      const data = JSON.parse(dataText) as { message?: string; document?: unknown }
-      if (event === 'progress' && data.message) onProgress?.(data.message)
-      if (event === 'heartbeat') onProgress?.('AI 正在编排画布...')
-      if (event === 'error') throw new Error(data.message || 'AI 画布生成失败')
-      if (event === 'result') result = parseCanvasDocument(data.document)
-    }
-
-    while (true) {
-      const { done, value } = await reader.read()
-      buffer += decoder.decode(value, { stream: !done })
-      let boundary = buffer.indexOf('\n\n')
-      while (boundary >= 0) {
-        consumeBlock(buffer.slice(0, boundary))
-        buffer = buffer.slice(boundary + 2)
-        boundary = buffer.indexOf('\n\n')
-      }
-      if (done) break
-    }
-    if (buffer.trim()) consumeBlock(buffer)
-    if (!result) throw new Error('画布生成结束，但没有收到有效结果')
-    return result
-  })
-}
-
-export async function generateWechatBlockDocument(
-  prompt: string,
-  sources: CanvasSource[],
-  aiConfig: AIConfig,
-  onProgress?: (message: string) => void,
-  design?: CanvasDesignInput,
-): Promise<WechatBlockDocument> {
-  return withBrowserModel(browserArticleModel({ ...aiConfig }), undefined, async relayHeaders => {
-    const token = localStorage.getItem('auth_token')
-    const response = await fetch('/api/canvas/generate-block/stream', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...deepSeekKeyHeaders(), ...relayHeaders,
-      },
-      body: JSON.stringify({ prompt, sources, aiConfig: aiRequestConfig(aiConfig), ...design }),
-    })
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({})) as { error?: string }
-      throw new Error(error.error || `HTTP ${response.status}`)
-    }
-    if (!response.body) throw new Error('浏览器不支持流式响应')
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let result: WechatBlockDocument | null = null
-
-    const consumeBlock = (block: string) => {
-      const event = block.match(/^event:\s*(.+)$/m)?.[1]?.trim()
-      const dataText = block.match(/^data:\s*(.+)$/m)?.[1]?.trim()
-      if (!event || !dataText) return
-      const data = JSON.parse(dataText) as { message?: string; document?: unknown }
-      if (event === 'progress' && data.message) onProgress?.(data.message)
-      if (event === 'heartbeat') onProgress?.('AI 正在编排 HTML 内容块...')
-      if (event === 'error') throw new Error(data.message || 'AI 块排版生成失败')
-      if (event === 'result') result = parseWechatBlockDocument(data.document)
-    }
-
-    while (true) {
-      const { done, value } = await reader.read()
-      buffer += decoder.decode(value, { stream: !done })
-      let boundary = buffer.indexOf('\n\n')
-      while (boundary >= 0) {
-        consumeBlock(buffer.slice(0, boundary))
-        buffer = buffer.slice(boundary + 2)
-        boundary = buffer.indexOf('\n\n')
-      }
-      if (done) break
-    }
-    if (buffer.trim()) consumeBlock(buffer)
-    if (!result) throw new Error('块排版生成结束，但没有收到有效结果')
-    return result
-  })
-}
-
 export async function fetchUploadedArticleImages(articleId: string): Promise<Array<{ src: string; alt: string }>> {
   const response = await axios.get('/api/images/uploaded', { params: { articleId } })
   const rows = Array.isArray(response.data) ? response.data : []
@@ -854,18 +727,6 @@ export async function uploadLocalImage(file: File): Promise<{
   formData.append("image", file)
   const response = await axios.post("/api/images/upload", formData)
   return response.data as { id: string; url: string; originalName: string }
-}
-
-export async function importXiumiImage(url: string): Promise<string> {
-  const response = await axios.post<Blob>("/api/canvas/xiumi-image", { url }, {
-    responseType: "blob",
-    timeout: 30000,
-  })
-  const image = response.data
-  const uploaded = await uploadLocalImage(new File(
-    [image], `xiumi.${image.type.split("/")[1] || "png"}`, { type: image.type },
-  ))
-  return new URL(uploaded.url, window.location.origin).href
 }
 
 export async function uploadBase64Image(input: {
@@ -1092,24 +953,6 @@ export async function testAIConnection(cfg: AIConfig): Promise<{ ok: boolean; ms
     return { ok: false, msg: e instanceof Error ? e.message : '网络连接失败，请检查 Base URL' }
   }
 }
-
-// 复用已有图库读取接口，仅返回经过校验、可安全插入画布的图片元数据。
-export async function fetchCanvasLibraryImages(): Promise<CanvasLibraryImage[]> {
-  const response = await axios.get<unknown>("/api/images")
-  if (!Array.isArray(response.data)) return []
-  return response.data.flatMap((item: unknown) => {
-    if (!item || typeof item !== "object") return []
-    const record = item as Record<string, unknown>
-    const image = parseCanvasLibraryImage({ url: record.imageUrl, title: record.title })
-    return image ? [image] : []
-  })
-}
-
-export async function fetchXiumiReference(url: string): Promise<{title: string; reference: string; styleCount: number}> {
-  const response = await axios.post("/api/canvas/xiumi-reference", {url}, {timeout: 60000})
-  return response.data
-}
-
 
 /** 样式管理统一复用登录请求；未填写本地密钥时保留服务端配置。 */
 export async function generateArticleStyle(prompt: string, baseCSS: string, aiConfig: AIConfig): Promise<string> {

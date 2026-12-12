@@ -24,9 +24,7 @@ const RegisterPage = lazy(() => import('./pages/RegisterPage/RegisterPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage/AdminPage'))
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage/MonitoringPage'))
 const PromptsPage = lazy(() => import('./pages/PromptsPage/PromptsPage'))
-const CronPage = lazy(() => import('./pages/CronPage/CronPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage/AccountPage'))
-const CanvasStudio = lazy(() => import('./pages/CanvasStudio/CanvasStudio'))
 const TopicInsights = lazy(() => import('./pages/TopicInsights/TopicInsights'))
 const FirstSetupPage = lazy(() => import('./pages/FirstSetupPage/FirstSetupPage'))
 
@@ -80,11 +78,11 @@ export default function App() {
         <Route path="/rag" element={<PrivateRoute><RagPage /></PrivateRoute>} />
         <Route path="/token-usage" element={<PrivateRoute><TokenUsagePage /></PrivateRoute>} />
         <Route path="/prompts" element={<PrivateRoute><PromptsPage /></PrivateRoute>} />
-        <Route path="/cron" element={<PrivateRoute><CronPage /></PrivateRoute>} />
+        <Route path="/cron" element={<Navigate to="/" replace />} />
         <Route path="/scores" element={<Navigate to="/insights" replace />} />
         <Route path="/insights" element={<PrivateRoute><TopicInsights /></PrivateRoute>} />
         <Route path="/account" element={<PrivateRoute><AccountPage /></PrivateRoute>} />
-        <Route path="/canvas" element={<PrivateRoute><CanvasStudio /></PrivateRoute>} />
+        <Route path="/canvas" element={<Navigate to="/" replace />} />
 
         {/* 管理员路由 */}
         <Route path="/admin" element={<PrivateRoute requireAdmin><AdminPage /></PrivateRoute>} />

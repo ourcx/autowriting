@@ -114,7 +114,6 @@ export default function ArticleEditor() {
   // 封面是否已存在（从 localStorage 读取，CoverGenerator 生成/粘贴后更新）
   const [hasCover, setHasCover] = useState(false)
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null)
-  const [hasSavedLayout, setHasSavedLayout] = useState(false)
   const [workflow, setWorkflow] = useState<ArticleWorkflow>(() => normalizeArticleWorkflow(null, createEmptyArticleData()))
   const { user } = useAuth()
   const savedData = useRef(createEmptyArticleData())
@@ -148,7 +147,6 @@ export default function ArticleEditor() {
     const savedCover = localStorage.getItem(`cover_image_${articleId}`)
     setCoverImageUrl(savedCover)
     setHasCover(!!savedCover)
-    setHasSavedLayout(Boolean(localStorage.getItem(`xiumi-article-html-v1:${articleId}`)))
   }, [articleId])
 
   // 写作任务模板
@@ -342,10 +340,6 @@ export default function ArticleEditor() {
     setSearchParams({ tab: 'publish', platform }, { replace: true })
     if (platform === 'wechat') void handleWorkflowEvent('wechat_draft_opened')
   }, [data.article, data.articleToutiao, handleSave, handleWorkflowEvent, setSearchParams])
-
-  const openLayoutStudio = async () => {
-    if (await handleSave()) navigate(`/canvas?articleId=${encodeURIComponent(articleId)}`)
-  }
 
   const handleGenerate = useCallback(() => {
     if (!data.task.trim()) {
@@ -963,8 +957,6 @@ export default function ArticleEditor() {
                 <Button variant="plain" onClick={() => setActiveTab(publishPlatform === 'wechat' ? 'article' : publishPlatform)}><Edit3 size={14} />返回正文</Button>
                 <Button variant="plain" onClick={() => setActiveTab('cover')} data-tooltip="生成、上传或粘贴封面，已有封面会保留"><Image size={14} />封面</Button>
                 <Button variant="plain" onClick={() => setActiveTab('library')}><LayoutList size={14} />图片库</Button>
-                {publishPlatform === 'wechat' && <Button variant="plain" disabled={saving || !data.article.trim()} onClick={() => void openLayoutStudio()}
-                  data-tooltip={hasSavedLayout ? '已有秀米排版，点击继续编辑或推送；本页预览使用正文与样式模板' : '在秀米、旧版排版或自由画布中继续编辑本篇文章'}><Palette size={14} />{hasSavedLayout ? '已保存秀米排版' : '秀米 / 画布'}</Button>}
               </nav>
                 <div className="publish-platform-picker">
                   <Select label="发布平台" value={publishPlatform} onValueChange={value => selectPublishPlatform(resolvePublishPlatform(value))}

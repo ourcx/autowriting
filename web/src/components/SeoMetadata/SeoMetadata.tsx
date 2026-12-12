@@ -30,11 +30,9 @@ const PRIVATE_ROUTE_TITLES: Array<[RegExp, string]> = [
   [/^\/rag\/?$/, '知识库'],
   [/^\/token-usage\/?$/, '用量统计'],
   [/^\/prompts\/?$/, '提示词'],
-  [/^\/cron\/?$/, '定时任务'],
   [/^\/(?:scores|insights)\/?$/, '数据看板'],
   [/^\/account\/?$/, '账号与发布'],
-  [/^\/canvas\/?$/, '排版画布'],
-  [/^\/admin\/?$/, '用户管理'],
+  [/^\/admin\/?$/, '管理后台'],
   [/^\/monitoring\/?$/, '系统监控'],
 ]
 
