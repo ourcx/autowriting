@@ -352,7 +352,7 @@ export async function generateUnifiedImage(req: UnifiedImageRequest): Promise<Un
     const key = String(config.doubaoApiKey || "").trim()
     const model = (req.model || String(config.doubaoModel || "")).trim()
     const baseUrl = String(config.doubaoBaseUrl || "https://ark.cn-beijing.volces.com/api/v3").trim()
-    if (!key || !model) throw new ImageGenerationError("平台尚未配置豆包 Seedream Key 或模型接入点", 400)
+    if (!key || !model) throw new ImageGenerationError("豆包方舟 API Key 或图片模型未配置，请联系管理员在管理后台配置", 400)
     const imageUrl = await generateWithDoubao(req.prompt, key, model, baseUrl)
     return { provider: "doubao", model, imageUrl, mimeType: "image/png" }
   }
@@ -397,7 +397,7 @@ export async function generateUnifiedImage(req: UnifiedImageRequest): Promise<Un
   if (provider === "openrouter") {
     const openrouterKey = resolveOpenRouterApiKey(config, String(config.openrouterApiKey || ""))
     if (!openrouterKey || openrouterKey.length > 512 || /[\r\n]/.test(openrouterKey)) {
-      throw new ImageGenerationError("平台尚未配置有效的 OpenRouter API Key", 400)
+      throw new ImageGenerationError("OpenRouter API Key 未配置或格式不正确，请联系管理员在管理后台配置", 400)
     }
     const model = (req.model || String(config.openrouterImageModel || "openai/gpt-image-2")).trim()
     const finalPrompt = purpose === "cover" && req.title ? generateOpenRouterCoverPrompt(req.title) : req.prompt

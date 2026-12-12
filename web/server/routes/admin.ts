@@ -29,7 +29,7 @@ import {
   savePlatformAIConfig,
 } from '../aiPlatformConfig.ts'
 import { createArticleModel } from '../utils'
-import { searchWeb } from '../utils/search.ts'
+import { createWritingWebResearch } from '../writingResearch.ts'
 import axios from 'axios'
 
 function getUserDraftsDir(userId) {
@@ -324,7 +324,11 @@ router.post('/ai-config/test', validateBody(adminSchemas.testAIConfig), async (r
       return res.json({ ok: true, msg: `向量模型连通成功（${model}，${dims} 维）` })
     }
     if (domain === 'search') {
-      const results = await searchWeb('2026 高校招生', flat, { num: 2, timeout: 15_000 })
+      const research = createWritingWebResearch(flat)
+      if (!research.search) {
+        return res.json({ ok: false, msg: `当前搜索服务（${flat.searchProvider || '未指定'}）未配置有效 Key` })
+      }
+      const results = await research.search('2026 高校招生', AbortSignal.timeout(15_000))
       return res.json({
         ok: results.length > 0,
         msg: results.length > 0

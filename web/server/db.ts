@@ -54,6 +54,22 @@ migrateFromLegacyCache()
 
 const DB_PATH = path.join(DATA_DIR, "app.db")
 export const db = new Database(DB_PATH)
+// 缓存已编译的 SQLite Statement：既降低重复编译开销，也避免 Node 24 V8 弱回调析构临时 Statement 句柄触发崩溃
+const _preparedStmtCache = new Map<string, ReturnType<Database.Database["prepare"]>>()
+const _rawPrepare = db.prepare.bind(db)
+const _rawClose = db.close.bind(db)
+db.prepare = ((source: string) => {
+  const cached = _preparedStmtCache.get(source)
+  if (cached) return cached
+  const stmt = _rawPrepare(source)
+  if (_preparedStmtCache.size < 512) _preparedStmtCache.set(source, stmt)
+  return stmt
+}) as typeof db.prepare
+db.close = (() => {
+  const closed = _rawClose()
+  _preparedStmtCache.clear()
+  return closed
+}) as typeof db.close
 const GLOBAL_MEMORY_KEY = "global_memory"
 const USER_GLOBAL_MEMORY_PREFIX = `${GLOBAL_MEMORY_KEY}:`
 

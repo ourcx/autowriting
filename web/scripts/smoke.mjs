@@ -10,6 +10,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { smokeArticleStream } from './smoke-article-stream.mjs'
 import { smokeBrowserModel, smokeCandidates, smokeWritingAgent } from './smoke-candidates.mjs'
 import { smokePersonaAgent } from './smoke-persona-agent.mjs'
@@ -470,6 +471,8 @@ cases.push({
 })
 let token = null
 let smokeUserId = null
+let adminToken = null
+let adminUserId = null
 const smokeUser = {
   username: `smoke_${Date.now()}`,
   password: 'smoke_pw_8888',
@@ -502,6 +505,174 @@ cases.push({
     smokeUserId = j.user?.id
     if (!token) throw new Error('响应中没有 token')
     if (!smokeUserId) throw new Error('响应中没有用户 ID')
+    const adminLogin = await fetch(`${BASE}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin123' }),
+    })
+    if (!adminLogin.ok) throw new Error(`admin 登录失败 status=${adminLogin.status}`)
+    const adminJson = await adminLogin.json()
+    adminToken = adminJson.token
+    adminUserId = adminJson.user?.id
+    if (!adminToken || !adminUserId) throw new Error('admin 登录响应不完整')
+  },
+})
+cases.push({
+  name: '平台 AI 配置权限隔离、生图目录发现、免配 Key 生成与免费额度扣减/402 拦截',
+  run: async () => {
+    const userHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
+
+    // 1. 普通用户初始额度 + 禁止访问/篡改平台 AI 配置
+    const me = await (await fetch(`${BASE}/api/auth/me`, { headers: userHeaders })).json()
+    if (!me.user?.quota || me.user.quota.unlimited !== false || me.user.quota.total !== 5 || me.user.quota.used !== 0) {
+      throw new Error(`新用户初始试用额度异常：${JSON.stringify(me.user?.quota)}`)
+    }
+    const forbiddenAdminGet = await fetch(`${BASE}/api/admin/ai-config`, { headers: userHeaders })
+    if (forbiddenAdminGet.status !== 403) throw new Error(`普通用户读 /api/admin/ai-config 期望 403，实际 ${forbiddenAdminGet.status}`)
+    const forbiddenAdminPut = await fetch(`${BASE}/api/admin/ai-config`, {
+      method: 'PUT', headers: userHeaders, body: JSON.stringify({ quota: { defaultTrialArticles: 999 } }),
+    })
+    if (forbiddenAdminPut.status !== 403) throw new Error(`普通用户写 /api/admin/ai-config 期望 403，实际 ${forbiddenAdminPut.status}`)
+    const forbiddenSetting = await fetch(`${BASE}/api/settings`, {
+      method: 'POST', headers: userHeaders, body: JSON.stringify({ 'ai-config': { articleApiKey: 'hijack' } }),
+    })
+    if (forbiddenSetting.status !== 403) throw new Error(`普通用户写 ai-config 期望 403，实际 ${forbiddenSetting.status}`)
+    const forbiddenPlatformSetting = await fetch(`${BASE}/api/settings`, {
+      method: 'POST', headers: userHeaders, body: JSON.stringify({ platform_ai_config: '{}' }),
+    })
+    if (forbiddenPlatformSetting.status !== 403) throw new Error(`普通用户写 platform_ai_config 期望 403，实际 ${forbiddenPlatformSetting.status}`)
+
+    // 2. 启动本地 Mock LLM，由 Admin 写入平台 AI 配置并验证密钥脱敏与生图目录
+    const mockLlm = createServer((req, res) => {
+      let body = ''
+      req.setEncoding('utf8')
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => {
+        const parsed = JSON.parse(body || '{}')
+        if (parsed.stream) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+          res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '# 平台统一试写测试\n\n无需普通用户配置 Key，直接出稿。' }, finish_reason: 'stop' }] })}\n\n`)
+          return
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: '{"issues":[]}' }, finish_reason: 'stop' }] }))
+      })
+    })
+    await new Promise(resolve => mockLlm.listen(0, '127.0.0.1', resolve))
+    const mockPort = mockLlm.address().port
+    try {
+      const saveResp = await fetch(`${BASE}/api/admin/ai-config`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          writing: {
+            articleProvider: 'openai-compat',
+            articleModel: 'smoke-platform-model',
+            articleBaseUrl: `http://127.0.0.1:${mockPort}/v1`,
+          },
+          image: {
+            coverProvider: 'dashscope',
+            dashscopeModel: 'wan2.6-t2i',
+          },
+          secrets: {
+            articleApiKey: 'sk-platform-secret-plaintext-9999',
+            dashscopeApiKey: 'sk-dashscope-secret-plaintext-8888',
+          },
+        }),
+      })
+      if (!saveResp.ok) throw new Error(`Admin 保存平台 AI 配置失败 status=${saveResp.status}`)
+      const savedText = await saveResp.text()
+      if (savedText.includes('sk-platform-secret-plaintext-9999') || savedText.includes('sk-dashscope-secret-plaintext-8888')) {
+        throw new Error('管理后台 AI 配置响应泄露了明文密钥')
+      }
+      const savedJson = JSON.parse(savedText)
+      const secrets = savedJson.config?.secrets || savedJson.secrets
+      if (!secrets?.articleApiKey?.configured || !secrets?.dashscopeApiKey?.configured) {
+        throw new Error('管理后台未标记密钥已配置')
+      }
+
+      // 3. 验证生图目录发现（国内通义万相等已就绪）
+      const provResp = await fetch(`${BASE}/api/images/providers`, { headers: userHeaders })
+      if (!provResp.ok) throw new Error(`/api/images/providers status=${provResp.status}`)
+      const provData = await provResp.json()
+      const dash = provData.providers?.find(p => p.id === 'dashscope')
+      const flux = provData.providers?.find(p => p.id === 'flux-schnell')
+      if (!dash?.ready || !flux) throw new Error(`生图引擎目录异常：${JSON.stringify({ dash, flux })}`)
+
+      // 4. 普通用户不传任何 Key 即可使用平台配置生成候选稿，且带多视角与四维质检
+      const articleId = `20261212-quota-${Date.now()}`
+      const createCand = await fetch(`${BASE}/api/articles/${articleId}/candidates`, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({
+          task: '写一篇反常识破局短评',
+          materials: '测试素材：无需配置 Key 即可生成',
+          platform: 'wechat',
+          count: 1,
+          explorationPreset: 'contrarian-insight',
+        }),
+      })
+      if (!createCand.ok) throw new Error(`创建候选稿失败 status=${createCand.status}`)
+      const [cand] = await createCand.json()
+      if (cand.explorationPreset !== 'contrarian-insight') {
+        throw new Error(`候选稿未保留视角：${cand.explorationPreset}`)
+      }
+      const streamResp = await fetch(`${BASE}/api/articles/${articleId}/candidates/${cand.id}/stream`, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({ aiConfig: {} }),
+      })
+      const streamText = await streamResp.text()
+      if (!streamText.includes('event: done')) {
+        throw new Error(`普通用户免配 Key 生成失败：${streamText.slice(0, 300)}`)
+      }
+
+      // 5. 成功后试用额度应扣减为 1/5；管理员调低为 1 后再生成返回 402
+      const meAfter = await (await fetch(`${BASE}/api/auth/me`, { headers: userHeaders })).json()
+      if (meAfter.user?.quota?.used !== 1) {
+        throw new Error(`生成后额度未扣减：${JSON.stringify(meAfter.user?.quota)}`)
+      }
+      const listAfter = await (await fetch(`${BASE}/api/articles/${articleId}/candidates`, { headers: userHeaders })).json()
+      if (!listAfter[0]?.qualityReport || typeof listAfter[0].qualityReport.overall !== 'number') {
+        throw new Error('完成候选稿缺少四维质量评估报告')
+      }
+      const patchQuota = await fetch(`${BASE}/api/admin/users/${smokeUserId}/quota`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ articleQuota: 1 }),
+      })
+      if (!patchQuota.ok) throw new Error(`Admin 调整额度失败 status=${patchQuota.status}`)
+      const [cand2] = await (await fetch(`${BASE}/api/articles/${articleId}/candidates`, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({ task: '超额测试', materials: '素材', platform: 'wechat', count: 1 }),
+      })).json()
+      const blocked = await fetch(`${BASE}/api/articles/${articleId}/candidates/${cand2.id}/stream`, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({}),
+      })
+      if (blocked.status !== 402) throw new Error(`超出试用额度期望 402，实际 ${blocked.status}`)
+
+      // 清理：清空测试平台配置并恢复普通用户额度
+      await fetch(`${BASE}/api/admin/ai-config`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          image: { coverProvider: 'local' },
+          clearSecrets: ['articleApiKey', 'dashscopeApiKey'],
+        }),
+      })
+      await fetch(`${BASE}/api/admin/users/${smokeUserId}/quota`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ articleQuota: 5, resetUsed: true }),
+      })
+    } finally {
+      mockLlm.closeAllConnections()
+      await new Promise(resolve => mockLlm.close(resolve))
+    }
   },
 })
 cases.push({
@@ -1087,24 +1258,33 @@ cases.push({
 
 cases.push({
   name: '普通文章双平台生成在模型静默期间应持续保活并保存完整正文',
-  run: () => smokeArticleStream(BASE, token),
+  run: async () => {
+    const profileResp = await fetch(`${BASE}/api/creator-profile`, { headers: { Authorization: `Bearer ${token}` } })
+    const smokeProfile = await profileResp.json()
+    await fetch(`${BASE}/api/creator-profile`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(smokeProfile),
+    })
+    await smokeArticleStream(BASE, adminToken)
+  },
 })
 cases.push({
   name: '账号人设 Agent 应分析当前用户历史成稿和已发布摘要',
-  run: () => smokePersonaAgent(BASE, token),
+  run: () => smokePersonaAgent(BASE, adminToken),
 })
 cases.push({
   name: '候选稿并发上限、断点续写、原文保护与用户隔离',
-  run: () => smokeCandidates(BASE, token),
+  run: () => smokeCandidates(BASE, adminToken),
 })
 
 cases.push({
   name: '文章 Agent 先检索、拟提纲，再生成候选稿并记录参考',
-  run: () => smokeWritingAgent(BASE, token, join(SMOKE_DATA_ROOT, 'data'), smokeUserId),
+  run: () => smokeWritingAgent(BASE, adminToken, join(SMOKE_DATA_ROOT, 'data'), adminUserId),
 })
 cases.push({
   name: '浏览器代发候选稿模型请求并在断开时保存正文',
-  run: () => smokeBrowserModel(BASE, token),
+  run: () => smokeBrowserModel(BASE, adminToken),
 })
 cases.push({
   name: '修改密码后原 Token 应立即失效',
