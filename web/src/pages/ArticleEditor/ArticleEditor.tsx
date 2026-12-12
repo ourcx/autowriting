@@ -53,6 +53,7 @@ import {
   normalizeArticleData,
 } from '../../utils/articleData'
 import { renderWechatMarkdown } from '../../utils/wechatMarkdown'
+import { loadWechatTypographyOptions } from '../../../shared/wechatTypography'
 import { sanitizeHtml } from '../../utils/sanitizeHtml'
 import CoverGenerator from '../../components/CoverGenerator/CoverGenerator'
 import ImageLibrary from '../../components/ImageLibrary/ImageLibrary'
@@ -714,7 +715,7 @@ export default function ArticleEditor() {
   const sanitizedPreviewHtml = useMemo(() => {
     const body = stripLeadingDuplicateTitle(activePreviewMarkdown, activePreviewTitle)
     if (!body.trim()) return ''
-    return sanitizeHtml(renderWechatMarkdown(body))
+    return sanitizeHtml(renderWechatMarkdown(body, loadWechatTypographyOptions()))
   }, [activePreviewMarkdown, activePreviewTitle])
 
   const materialItems = useMemo(() => parseMaterialItems(data.materials), [data.materials])
@@ -1868,6 +1869,13 @@ export default function ArticleEditor() {
                       articleId={articleId}
                       platformMode={publishPlatform}
                       onDraftPushed={() => navigate('/drafts')}
+                      onContentChange={next => {
+                        if (publishPlatform === 'toutiao') {
+                          setData(prev => ({ ...prev, articleToutiao: next }))
+                        } else {
+                          setData(prev => ({ ...prev, article: next }))
+                        }
+                      }}
                     />
                   ) : (
                     <div className="publish-empty">

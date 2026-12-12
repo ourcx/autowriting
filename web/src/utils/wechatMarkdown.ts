@@ -1,26 +1,63 @@
 import MarkdownIt from "markdown-it"
 import hljs from "highlight.js"
+import {
+  applyChinesePunctuation,
+  applyPanguSpacing,
+  DEFAULT_WECHAT_TYPOGRAPHY_OPTIONS,
+  hasManualChapterPrefix,
+  isWechatNativeUrl,
+  type WechatTypographyOptions,
+} from "../../shared/wechatTypography"
 
-type CalloutType = "note" | "tip" | "important" | "warning" | "caution"
+type CalloutType = "note" | "tip" | "important" | "warning" | "caution" | "summary" | "metrics"
 
-const CALLOUT_LABELS: Record<CalloutType, string> = {
-  note: "说明",
-  tip: "建议",
-  important: "重点",
-  warning: "注意",
-  caution: "警告",
+const CALLOUT_META: Record<Exclude<CalloutType, "metrics">, { label: string; glyph: string }> = {
+  summary: { label: "导读摘要", glyph: "◈" },
+  note: { label: "说明", glyph: "ℹ" },
+  tip: { label: "实用建议", glyph: "✦" },
+  important: { label: "核心观点", glyph: "◆" },
+  warning: { label: "注意", glyph: "▲" },
+  caution: { label: "风险提示", glyph: "!" },
+}
+
+const GENERIC_ALT_SET = new Set(["", "image", "img", "图片", "文章配图", "配图", "插图", "photo", "picture"])
+
+function normalizeLanguageLabel(language: string): string {
+  const clean = language.trim().toLowerCase()
+  if (!clean) return "CODE"
+  const aliases: Record<string, string> = {
+    js: "JavaScript",
+    ts: "TypeScript",
+    tsx: "TSX",
+    jsx: "JSX",
+    py: "Python",
+    sh: "Shell",
+    bash: "Bash",
+    zsh: "Shell",
+    yml: "YAML",
+    yaml: "YAML",
+    md: "Markdown",
+    sql: "SQL",
+    json: "JSON",
+    html: "HTML",
+    css: "CSS",
+    go: "Go",
+    rust: "Rust",
+  }
+  return aliases[clean] || clean.toUpperCase()
 }
 
 function highlightCode(source: string, language: string): string {
-  if (language && hljs.getLanguage(language)) {
+  const safeLang = language.trim().replace(/[^a-zA-Z0-9_+-]/g, "")
+  if (safeLang && hljs.getLanguage(safeLang)) {
     try {
-      const html = hljs.highlight(source, { language, ignoreIllegals: true }).value
-      return `<pre class="custom"><code class="hljs language-${language}">${html}</code></pre>`
+      const html = hljs.highlight(source, { language: safeLang, ignoreIllegals: true }).value
+      return `<pre class="custom" data-lang="${safeLang}"><code class="hljs language-${safeLang}">${html}</code></pre>`
     } catch {
       // 未识别的语言回退为安全转义文本。
     }
   }
-  return `<pre class="custom"><code class="hljs">${MarkdownIt().utils.escapeHtml(source)}</code></pre>`
+  return `<pre class="custom" data-lang="${safeLang}"><code class="hljs">${MarkdownIt().utils.escapeHtml(source)}</code></pre>`
 }
 
 const parser = new MarkdownIt({
@@ -30,8 +67,10 @@ const parser = new MarkdownIt({
   highlight: highlightCode,
 })
 
-function enhanceHeadings(root: HTMLElement): void {
+function enhanceHeadings(root: HTMLElement, autoChapterNumbers: boolean): void {
+  let chapterIndex = 0
   root.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6").forEach(heading => {
+    const rawText = heading.textContent?.trim() || ""
     const content = document.createElement("span")
     content.className = "content"
     content.innerHTML = heading.innerHTML
@@ -39,6 +78,15 @@ function enhanceHeadings(root: HTMLElement): void {
     const prefix = document.createElement("span")
     prefix.className = "prefix"
     prefix.setAttribute("aria-hidden", "true")
+
+    if (heading.tagName === "H2" && autoChapterNumbers && rawText && !hasManualChapterPrefix(rawText)) {
+      chapterIndex += 1
+      const num = document.createElement("span")
+      num.className = "chapter-num"
+      num.textContent = String(chapterIndex).padStart(2, "0")
+      prefix.appendChild(num)
+      heading.classList.add("has-chapter-num")
+    }
 
     const suffix = document.createElement("span")
     suffix.className = "suffix"
@@ -50,7 +98,13 @@ function enhanceHeadings(root: HTMLElement): void {
 
 function enhanceTables(root: HTMLElement): void {
   root.querySelectorAll<HTMLTableElement>("table").forEach(table => {
-    if (table.parentElement?.classList.contains("table-container")) return
+    if (
+      table.classList.contains("wx-gallery-duo") ||
+      table.classList.contains("wx-metrics-table") ||
+      table.parentElement?.classList.contains("table-container")
+    ) {
+      return
+    }
     const container = document.createElement("div")
     container.className = "table-container"
     table.replaceWith(container)
@@ -58,22 +112,101 @@ function enhanceTables(root: HTMLElement): void {
   })
 }
 
+function buildMetricsCard(quote: HTMLQuoteElement): boolean {
+  const lines = Array.from(quote.querySelectorAll<HTMLParagraphElement>(":scope > p"))
+    .flatMap((p: HTMLParagraphElement) => (p.textContent || "").split("\n"))
+    .map((line: string) => line.replace(/^\[!METRICS\]\s*/i, "").trim())
+    .filter(Boolean)
+
+  const items = lines
+    .map((line: string) => {
+      const parts = line.split(/\s*[|｜]\s*/).map((s: string) => s.trim()).filter(Boolean)
+      if (parts.length < 2) return null
+      return { value: parts[0], label: parts[1], note: parts[2] || "" }
+    })
+    .filter((item): item is { value: string; label: string; note: string } => item !== null)
+
+  if (items.length === 0) return false
+
+  const wrapper = document.createElement("section")
+  wrapper.className = "wx-metrics-wrap"
+  const table = document.createElement("table")
+  table.className = "wx-metrics-table"
+  const tbody = document.createElement("tbody")
+  const tr = document.createElement("tr")
+
+  items.slice(0, 4).forEach(item => {
+    const td = document.createElement("td")
+    td.className = "wx-metric-cell"
+
+    const valueEl = document.createElement("div")
+    valueEl.className = "wx-metric-value"
+    valueEl.textContent = item.value
+
+    const labelEl = document.createElement("div")
+    labelEl.className = "wx-metric-label"
+    labelEl.textContent = item.label
+
+    td.appendChild(valueEl)
+    td.appendChild(labelEl)
+
+    if (item.note) {
+      const noteEl = document.createElement("div")
+      noteEl.className = "wx-metric-note"
+      noteEl.textContent = item.note
+      td.appendChild(noteEl)
+    }
+
+    tr.appendChild(td)
+  })
+
+  tbody.appendChild(tr)
+  table.appendChild(tbody)
+  wrapper.appendChild(table)
+  quote.replaceWith(wrapper)
+  return true
+}
+
 function enhanceQuotes(root: HTMLElement): void {
   root.querySelectorAll<HTMLQuoteElement>("blockquote").forEach(quote => {
     const firstParagraph = quote.querySelector(":scope > p")
-    const marker = firstParagraph?.textContent?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i)
+    const marker = firstParagraph?.textContent?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS)\]\s*/i)
     if (!marker || !firstParagraph) {
       quote.classList.add("multiquote-1")
       return
     }
 
-    const type = marker[1].toLowerCase() as CalloutType
-    firstParagraph.innerHTML = firstParagraph.innerHTML.replace(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i, "")
+    const rawType = marker[1].toLowerCase()
+    if (rawType === "metrics") {
+      if (buildMetricsCard(quote)) return
+    }
+
+    const type: Exclude<CalloutType, "metrics"> =
+      rawType === "key" ? "summary" : (rawType as Exclude<CalloutType, "metrics">)
+
+    firstParagraph.innerHTML = firstParagraph.innerHTML.replace(
+      /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS)\]\s*(?:<br\s*\/?>\s*)?/i,
+      "",
+    )
+    if (!firstParagraph.textContent?.trim()) {
+      firstParagraph.remove()
+    }
     quote.classList.add("callout", `callout-${type}`)
 
+    const meta = CALLOUT_META[type]
     const title = document.createElement("div")
     title.className = "callout-title"
-    title.textContent = CALLOUT_LABELS[type]
+
+    const iconSpan = document.createElement("span")
+    iconSpan.className = "callout-icon"
+    iconSpan.setAttribute("aria-hidden", "true")
+    iconSpan.textContent = meta.glyph
+
+    const labelSpan = document.createElement("span")
+    labelSpan.className = "callout-label"
+    labelSpan.textContent = meta.label
+
+    title.append(iconSpan, labelSpan)
     quote.prepend(title)
   })
 }
@@ -108,17 +241,291 @@ function enhanceImages(root: HTMLElement): void {
     const captionEmphasis = captionParagraph?.matches("p")
       ? captionParagraph.querySelector(":scope > em:only-child")
       : null
-    if (!captionEmphasis || !captionParagraph) {
-      if (!existingAlt) image.setAttribute("alt", "文章配图")
+
+    if (captionEmphasis && captionParagraph) {
+      const caption = document.createElement("figcaption")
+      caption.innerHTML = captionEmphasis.innerHTML
+      figure.appendChild(caption)
+      if (!existingAlt) image.setAttribute("alt", caption.textContent?.trim() || "文章配图")
+      captionParagraph.remove()
       return
     }
 
-    const caption = document.createElement("figcaption")
-    caption.innerHTML = captionEmphasis.innerHTML
-    figure.appendChild(caption)
-    if (!existingAlt) image.setAttribute("alt", caption.textContent?.trim() || "文章配图")
-    captionParagraph.remove()
+    if (existingAlt && !GENERIC_ALT_SET.has(existingAlt.toLowerCase())) {
+      const caption = document.createElement("figcaption")
+      caption.textContent = existingAlt
+      figure.appendChild(caption)
+    } else if (!existingAlt) {
+      image.setAttribute("alt", "文章配图")
+    }
   })
+}
+
+/**
+ * 连续多图自动升级：
+ * - 连续 2 张图 → 微信 100% 兼容的双列杂志拼图（table-layout: fixed）
+ * - 连续 3+ 张图 → 微信原生横滑相册（overflow-x: auto + inline-block 卡片 + 轻提示）
+ */
+function enhanceMultiImageGalleries(root: HTMLElement): void {
+  const children = Array.from(root.children)
+  let i = 0
+  while (i < children.length) {
+    if (children[i].tagName !== "FIGURE") {
+      i += 1
+      continue
+    }
+    const run: HTMLElement[] = [children[i] as HTMLElement]
+    let j = i + 1
+    while (j < children.length && children[j].tagName === "FIGURE") {
+      run.push(children[j] as HTMLElement)
+      j += 1
+    }
+
+    if (run.length === 2) {
+      const table = document.createElement("table")
+      table.className = "wx-gallery-duo"
+      const tbody = document.createElement("tbody")
+      const tr = document.createElement("tr")
+
+      run.forEach(fig => {
+        const td = document.createElement("td")
+        td.className = "wx-gallery-duo-cell"
+        td.appendChild(fig.cloneNode(true))
+        tr.appendChild(td)
+      })
+
+      tbody.appendChild(tr)
+      table.appendChild(tbody)
+      run[0].replaceWith(table)
+      run.slice(1).forEach(fig => fig.remove())
+    } else if (run.length >= 3) {
+      const section = document.createElement("section")
+      section.className = "wx-gallery-swipe"
+
+      const track = document.createElement("section")
+      track.className = "wx-gallery-track"
+
+      run.forEach(fig => {
+        const slide = document.createElement("section")
+        slide.className = "wx-gallery-slide"
+        slide.appendChild(fig.cloneNode(true))
+        track.appendChild(slide)
+      })
+
+      const hint = document.createElement("p")
+      hint.className = "wx-gallery-hint"
+      hint.textContent = `← 左右滑动查看全部 ${run.length} 张配图 →`
+
+      section.append(track, hint)
+      run[0].replaceWith(section)
+      run.slice(1).forEach(fig => fig.remove())
+    }
+
+    i = j
+  }
+}
+
+function enhanceCodeWindows(root: HTMLElement): void {
+  root.querySelectorAll<HTMLPreElement>("pre.custom").forEach(pre => {
+    if (pre.parentElement?.classList.contains("wx-code-block")) return
+    const lang = pre.getAttribute("data-lang") || ""
+    const wrapper = document.createElement("section")
+    wrapper.className = "wx-code-block"
+
+    const header = document.createElement("section")
+    header.className = "wx-code-header"
+
+    const dots = document.createElement("span")
+    dots.className = "wx-code-dots"
+    dots.setAttribute("aria-hidden", "true")
+    const dotColors = ["#ff5f56", "#ffbd2e", "#27c93f"]
+    dotColors.forEach(color => {
+      const dot = document.createElement("span")
+      dot.className = "wx-code-dot"
+      dot.style.backgroundColor = color
+      dots.appendChild(dot)
+    })
+
+    const langBadge = document.createElement("span")
+    langBadge.className = "wx-code-lang"
+    langBadge.textContent = normalizeLanguageLabel(lang)
+
+    header.append(dots, langBadge)
+    pre.replaceWith(wrapper)
+    wrapper.append(header, pre)
+  })
+}
+
+/** 将正文中的 ==高亮词== 转为 <mark class="wx-highlight">（严格跳过 code/pre） */
+function enhanceInlineHighlights(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  let current = walker.nextNode()
+  while (current) {
+    const parent = current.parentElement
+    if (
+      parent &&
+      !parent.closest("code, pre, script, style, .wx-footnotes") &&
+      current.nodeValue &&
+      current.nodeValue.includes("==")
+    ) {
+      nodes.push(current as Text)
+    }
+    current = walker.nextNode()
+  }
+
+  nodes.forEach(textNode => {
+    const value = textNode.nodeValue || ""
+    const regex = /==([^=\n]+?)==/g
+    if (!regex.test(value)) return
+    regex.lastIndex = 0
+
+    const frag = document.createDocumentFragment()
+    let lastIndex = 0
+    let match = regex.exec(value)
+    while (match) {
+      if (match.index > lastIndex) {
+        frag.appendChild(document.createTextNode(value.slice(lastIndex, match.index)))
+      }
+      const mark = document.createElement("mark")
+      mark.className = "wx-highlight"
+      mark.textContent = match[1]
+      frag.appendChild(mark)
+      lastIndex = match.index + match[0].length
+      match = regex.exec(value)
+    }
+    if (lastIndex < value.length) {
+      frag.appendChild(document.createTextNode(value.slice(lastIndex)))
+    }
+    textNode.replaceWith(frag)
+  })
+}
+
+/** 仅对正文纯文本节点执行盘古之白与中文标点微调 */
+function enhanceTextMicroTypography(
+  root: HTMLElement,
+  panguSpacing: boolean,
+  smartPunctuation: boolean,
+): void {
+  if (!panguSpacing && !smartPunctuation) return
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let current = walker.nextNode()
+  while (current) {
+    const parent = current.parentElement
+    if (parent && !parent.closest("code, pre, script, style, .wx-footnotes-url, .wx-code-header")) {
+      let val = current.nodeValue || ""
+      if (val.trim()) {
+        if (smartPunctuation) val = applyChinesePunctuation(val)
+        if (panguSpacing) val = applyPanguSpacing(val)
+        current.nodeValue = val
+      }
+    }
+    current = walker.nextNode()
+  }
+}
+
+/**
+ * 外链自动转文末参考脚注：
+ * 微信会吞掉非 mp.weixin.qq.com 外链，转为上标 [1] + 文末「参考资料」卡片。
+ */
+function enhanceExternalLinksToFootnotes(root: HTMLElement): void {
+  const footnotes: Array<{ index: number; label: string; url: string }> = []
+  const urlToIndex = new Map<string, number>()
+
+  root.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(anchor => {
+    const href = anchor.getAttribute("href")?.trim() || ""
+    if (!/^https?:\/\//i.test(href) || isWechatNativeUrl(href)) return
+
+    let idx = urlToIndex.get(href)
+    const labelText = anchor.textContent?.trim() || href
+    if (!idx) {
+      idx = footnotes.length + 1
+      urlToIndex.set(href, idx)
+      footnotes.push({ index: idx, label: labelText === href ? "参考链接" : labelText, url: href })
+    }
+
+    const wrapper = document.createElement("span")
+    wrapper.className = "wx-ext-link"
+    wrapper.innerHTML = anchor.innerHTML
+
+    const sup = document.createElement("sup")
+    sup.className = "wx-footnote-ref"
+    sup.textContent = `[${idx}]`
+
+    const frag = document.createDocumentFragment()
+    frag.append(wrapper, sup)
+    anchor.replaceWith(frag)
+  })
+
+  if (footnotes.length === 0) return
+
+  const section = document.createElement("section")
+  section.className = "wx-footnotes"
+
+  const heading = document.createElement("p")
+  heading.className = "wx-footnotes-title"
+  heading.textContent = "参考资料"
+  section.appendChild(heading)
+
+  const list = document.createElement("section")
+  list.className = "wx-footnotes-list"
+
+  footnotes.forEach(item => {
+    const row = document.createElement("p")
+    row.className = "wx-footnote-item"
+
+    const num = document.createElement("span")
+    num.className = "wx-footnote-num"
+    num.textContent = `[${item.index}] `
+
+    const label = document.createElement("span")
+    label.className = "wx-footnote-label"
+    label.textContent = `${item.label}：`
+
+    const url = document.createElement("span")
+    url.className = "wx-footnotes-url"
+    url.textContent = item.url
+
+    row.append(num, label, url)
+    list.appendChild(row)
+  })
+
+  section.appendChild(list)
+  root.appendChild(section)
+}
+
+/** 识别文章首段（若字数在 18~95 字且文首未单独放置导读摘要卡），标记为导语段 */
+function markLeadParagraph(root: HTMLElement): void {
+  if (root.querySelector(".callout-summary")) return
+  const firstBlocks = Array.from(root.children)
+  for (const el of firstBlocks) {
+    if (el.tagName === "H1") continue
+    if (el.tagName === "P") {
+      const len = (el.textContent || "").trim().length
+      if (len >= 18 && len <= 95) {
+        el.classList.add("lead-paragraph")
+      }
+    }
+    break
+  }
+}
+
+function appendEndColophon(root: HTMLElement): void {
+  const colophon = document.createElement("section")
+  colophon.className = "wx-colophon"
+
+  const leftLine = document.createElement("span")
+  leftLine.className = "wx-colophon-line"
+
+  const mark = document.createElement("span")
+  mark.className = "wx-colophon-mark"
+  mark.textContent = "END"
+
+  const rightLine = document.createElement("span")
+  rightLine.className = "wx-colophon-line"
+
+  colophon.append(leftLine, mark, rightLine)
+  root.appendChild(colophon)
 }
 
 function ensureImageAlt(root: HTMLElement): void {
@@ -127,8 +534,16 @@ function ensureImageAlt(root: HTMLElement): void {
   })
 }
 
-export function renderWechatMarkdown(markdown: string): string {
+export function renderWechatMarkdown(
+  markdown: string,
+  partialOptions?: Partial<WechatTypographyOptions>,
+): string {
   if (!markdown.trim()) return ""
+
+  const options: WechatTypographyOptions = {
+    ...DEFAULT_WECHAT_TYPOGRAPHY_OPTIONS,
+    ...partialOptions,
+  }
 
   const documentRoot = new DOMParser().parseFromString(
     `<section id="wechat-markdown-root">${parser.render(markdown)}</section>`,
@@ -137,11 +552,28 @@ export function renderWechatMarkdown(markdown: string): string {
   const root = documentRoot.querySelector<HTMLElement>("#wechat-markdown-root")
   if (!root) return parser.render(markdown)
 
-  enhanceHeadings(root)
-  enhanceTables(root)
+  enhanceHeadings(root, options.autoChapterNumbers)
   enhanceQuotes(root)
   enhanceTaskLists(root)
   enhanceImages(root)
+  if (options.multiImageGallery) {
+    enhanceMultiImageGalleries(root)
+  }
+  enhanceTables(root)
+  if (options.macCodeWindow) {
+    enhanceCodeWindows(root)
+  }
+  enhanceInlineHighlights(root)
+  if (options.externalLinksToFootnotes) {
+    enhanceExternalLinksToFootnotes(root)
+  }
+  if (options.leadParagraph) {
+    markLeadParagraph(root)
+  }
+  enhanceTextMicroTypography(root, options.panguSpacing, options.smartPunctuation)
+  if (options.endColophon) {
+    appendEndColophon(root)
+  }
   ensureImageAlt(root)
 
   return root.innerHTML

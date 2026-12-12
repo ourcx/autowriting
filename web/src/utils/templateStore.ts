@@ -14,8 +14,9 @@ import {
   CSS_GALLERY_STORY,
   CSS_RECEIPT_NOTE,
   CSS_SUNSET_FILM,
-  DEFAULT_WECHAT_TEMPLATE_ID,
   DECORATIVE_STYLE_TEMPLATES,
+  FLAGSHIP_EDITORIAL_TEMPLATES,
+  sortTemplatesForDisplay,
 } from "../../shared/defaultStyleTemplates"
 
 export interface TemplateItem {
@@ -906,36 +907,36 @@ export const CSS_AURORA = `/* ====== 极光紫 ====== */
 
 // ── 内置模板列表（前端本地副本，用于离线 fallback） ──────────────────────────
 
-export const BUILTIN_TEMPLATES: TemplateItem[] = [
+export const BUILTIN_TEMPLATES: TemplateItem[] = sortTemplatesForDisplay([
+  ...FLAGSHIP_EDITORIAL_TEMPLATES,
+  { id: 'best-practice', name: '经典默认', desc: '公众号通用基础排版，正文、列表、代码与表格完整适配', accentColor: '#1e6bb8', css: CSS_BEST_PRACTICE, isBuiltin: true, createdAt: 10, updatedAt: 10 },
+  { id: 'eastern-letter', name: '东方笺谱', desc: '现代人文长文，宋体留白与朱砂点睛', accentColor: '#a33a2b', css: CSS_EASTERN_LETTER, isBuiltin: true, createdAt: 11, updatedAt: 11 },
+  { id: 'receipt-note', name: '黑白小票', desc: '清单感与打印纸质感，适合教程和复盘', accentColor: '#171717', css: CSS_RECEIPT_NOTE, isBuiltin: true, createdAt: 12, updatedAt: 12 },
+  { id: 'sunset-film', name: '落日胶片', desc: '暖红与琥珀色调，适合故事和观点长文', accentColor: '#b33d25', css: CSS_SUNSET_FILM, isBuiltin: true, createdAt: 13, updatedAt: 13 },
+  { id: 'gallery-story', name: '留白画册', desc: '大留白与图片叙事，适合人物和品牌故事', accentColor: '#80503f', css: CSS_GALLERY_STORY, isBuiltin: true, createdAt: 14, updatedAt: 14 },
+  { id: "city-magazine", name: "城市杂志", desc: "大字刊头与砖红点睛，适合城市观察和人物专访", accentColor: "#25364a", css: CSS_CITY_MAGAZINE, isBuiltin: true, createdAt: 15, updatedAt: 15 },
+  { id: "research-brief", name: "研究简报", desc: "蓝灰章节与规整表格，适合行业分析和知识科普", accentColor: "#285e8a", css: CSS_RESEARCH_BRIEF, isBuiltin: true, createdAt: 16, updatedAt: 16 },
+  { id: "campus-dispatch", name: "校园快讯", desc: "红黑快讯结构，适合突发、政策和校内通知", accentColor: "#b42318", css: CSS_CAMPUS_DISPATCH, isBuiltin: true, createdAt: 17, updatedAt: 17 },
+  { id: "data-ledger", name: "数据账本", desc: "青绿表头与数字重点，适合排名、对比和就业数据", accentColor: "#146c64", css: CSS_DATA_LEDGER, isBuiltin: true, createdAt: 18, updatedAt: 18 },
+  { id: "oral-archive", name: "口述档案", desc: "衬线标题与对话引文，适合人物、校友和校园回忆", accentColor: "#3d6553", css: CSS_ORAL_ARCHIVE, isBuiltin: true, createdAt: 19, updatedAt: 19 },
+  { id: "field-notes", name: "调查手记", desc: "黑黄索引与问题清单，适合设施、权益和现场观察", accentColor: "#1f513f", css: CSS_FIELD_NOTES, isBuiltin: true, createdAt: 20, updatedAt: 20 },
+  { id: "seasalt", name: "海盐日记", desc: "清透蓝绿与开阔留白，适合海边旅行和生活记录", accentColor: "#176b78", css: CSS_SEASALT, isBuiltin: true, createdAt: 21, updatedAt: 21 },
+  { id: "wisteria", name: "紫藤诗页", desc: "淡紫折角引文与宋体刊头，适合散文和阅读随笔", accentColor: "#685084", css: CSS_WISTERIA, isBuiltin: true, createdAt: 22, updatedAt: 22 },
+  { id: "vermilion", name: "朱砂文录", desc: "朱红双线与暖白纸面，适合文化、历史和节日专题", accentColor: "#a0322b", css: CSS_VERMILION, isBuiltin: true, createdAt: 23, updatedAt: 23 },
+  { id: "coffee", name: "咖啡札记", desc: "暖棕纸感与相片细框，适合探店和日常随笔", accentColor: "#76513b", css: CSS_COFFEE, isBuiltin: true, createdAt: 24, updatedAt: 24 },
+  { id: "celadon", name: "青瓷雅集", desc: "青瓷绿与疏朗宋体，适合艺术、茶事和人文长文", accentColor: "#376b62", css: CSS_CELADON, isBuiltin: true, createdAt: 25, updatedAt: 25 },
+  { id: 'moss-journal', name: '青苔手记', desc: '自然绿与细侧线，适合日常、旅行和成长记录', accentColor: '#466650', css: CSS_MOSS_JOURNAL, isBuiltin: true, createdAt: 26, updatedAt: 26 },
+  { id: 'cream-letter', name: '奶油来信', desc: '暖纸色与信笺边框，适合书信和人文故事', accentColor: '#976140', css: CSS_CREAM_LETTER, isBuiltin: true, createdAt: 27, updatedAt: 27 },
+  { id: 'blue-column', name: '蓝调专栏', desc: '深蓝栏目标题与清晰层级，适合观点和知识分享', accentColor: '#284e70', css: CSS_BLUE_COLUMN, isBuiltin: true, createdAt: 28, updatedAt: 28 },
+  { id: 'rose-edition', name: '玫瑰刊物', desc: '柔粉刊头与圆角章节，适合生活美学和节日特辑', accentColor: '#965569', css: CSS_ROSE_EDITION, isBuiltin: true, createdAt: 29, updatedAt: 29 },
+  { id: 'default', name: '经典蓝', desc: '清爽专业，适合大多数文章', accentColor: '#1e6bb8', css: CSS_DEFAULT, isBuiltin: true, createdAt: 30, updatedAt: 30 },
+  { id: 'morandi', name: '莫兰迪', desc: '低饱和自然色调，文艺感强', accentColor: '#4F6F52', css: CSS_MORANDI, isBuiltin: true, createdAt: 31, updatedAt: 31 },
+  { id: 'minimal', name: '极简黑', desc: '干净有力，排版纯粹', accentColor: '#111111', css: CSS_MINIMAL, isBuiltin: true, createdAt: 32, updatedAt: 32 },
+  { id: "lemon", name: "柠檬小报", desc: "明亮黄绿与轻快章节，适合校园、活动和灵感清单", accentColor: "#53601d", css: CSS_LEMON, isBuiltin: true, createdAt: 33, updatedAt: 33 },
+  { id: 'sunset', name: '夕阳橙', desc: '暖色复古胶片，有温度感', accentColor: '#c8602a', css: CSS_SUNSET, isBuiltin: true, createdAt: 34, updatedAt: 34 },
+  { id: 'aurora', name: '极光紫', desc: '渐变紫调，年轻现代', accentColor: '#7c3aed', css: CSS_AURORA, isBuiltin: true, createdAt: 35, updatedAt: 35 },
   ...DECORATIVE_STYLE_TEMPLATES,
-  { id: "seasalt", name: "海盐日记", desc: "清透蓝绿与开阔留白，适合海边旅行和生活记录", accentColor: "#176b78", css: CSS_SEASALT, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "wisteria", name: "紫藤诗页", desc: "淡紫折角引文与宋体刊头，适合散文和阅读随笔", accentColor: "#685084", css: CSS_WISTERIA, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "vermilion", name: "朱砂文录", desc: "朱红双线与暖白纸面，适合文化、历史和节日专题", accentColor: "#a0322b", css: CSS_VERMILION, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "lemon", name: "柠檬小报", desc: "明亮黄绿与轻快章节，适合校园、活动和灵感清单", accentColor: "#53601d", css: CSS_LEMON, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "coffee", name: "咖啡札记", desc: "暖棕纸感与相片细框，适合探店和日常随笔", accentColor: "#76513b", css: CSS_COFFEE, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "celadon", name: "青瓷雅集", desc: "青瓷绿与疏朗宋体，适合艺术、茶事和人文长文", accentColor: "#376b62", css: CSS_CELADON, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "city-magazine", name: "城市杂志", desc: "大字刊头与砖红点睛，适合城市观察和人物专访", accentColor: "#25364a", css: CSS_CITY_MAGAZINE, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "research-brief", name: "研究简报", desc: "蓝灰章节与规整表格，适合行业分析和知识科普", accentColor: "#285e8a", css: CSS_RESEARCH_BRIEF, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "campus-dispatch", name: "校园快讯", desc: "红黑快讯结构，适合突发、政策和校内通知", accentColor: "#b42318", css: CSS_CAMPUS_DISPATCH, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "data-ledger", name: "数据账本", desc: "青绿表头与数字重点，适合排名、对比和就业数据", accentColor: "#146c64", css: CSS_DATA_LEDGER, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "oral-archive", name: "口述档案", desc: "衬线标题与对话引文，适合人物、校友和校园回忆", accentColor: "#3d6553", css: CSS_ORAL_ARCHIVE, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: "field-notes", name: "调查手记", desc: "黑黄索引与问题清单，适合设施、权益和现场观察", accentColor: "#1f513f", css: CSS_FIELD_NOTES, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'moss-journal', name: '青苔手记', desc: '自然绿与细侧线，适合日常、旅行和成长记录', accentColor: '#466650', css: CSS_MOSS_JOURNAL, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'cream-letter', name: '奶油来信', desc: '暖纸色与信笺边框，适合书信和人文故事', accentColor: '#976140', css: CSS_CREAM_LETTER, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'blue-column', name: '蓝调专栏', desc: '深蓝栏目标题与清晰层级，适合观点和知识分享', accentColor: '#284e70', css: CSS_BLUE_COLUMN, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'rose-edition', name: '玫瑰刊物', desc: '柔粉刊头与圆角章节，适合生活美学和节日特辑', accentColor: '#965569', css: CSS_ROSE_EDITION, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-
-  { id: DEFAULT_WECHAT_TEMPLATE_ID, name: '默认样式', desc: '公众号最佳实践，正文、列表、代码与表格完整适配', accentColor: '#1e6bb8', css: CSS_BEST_PRACTICE, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'eastern-letter', name: '东方笺谱', desc: '现代人文长文，宋体留白与朱砂点睛', accentColor: '#a33a2b', css: CSS_EASTERN_LETTER, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'receipt-note', name: '黑白小票', desc: '清单感与打印纸质感，适合教程和复盘', accentColor: '#171717', css: CSS_RECEIPT_NOTE, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'sunset-film', name: '落日胶片', desc: '暖红与琥珀色调，适合故事和观点长文', accentColor: '#b33d25', css: CSS_SUNSET_FILM, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'gallery-story', name: '留白画册', desc: '大留白与图片叙事，适合人物和品牌故事', accentColor: '#80503f', css: CSS_GALLERY_STORY, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'default', name: '经典蓝', desc: '清爽专业，适合大多数文章', accentColor: '#1e6bb8', css: CSS_DEFAULT, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'morandi', name: '莫兰迪', desc: '低饱和自然色调，文艺感强', accentColor: '#4F6F52', css: CSS_MORANDI, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'minimal', name: '极简黑', desc: '干净有力，排版纯粹', accentColor: '#111111', css: CSS_MINIMAL, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'sunset', name: '夕阳橙', desc: '暖色复古胶片，有温度感', accentColor: '#c8602a', css: CSS_SUNSET, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-  { id: 'aurora', name: '极光紫', desc: '渐变紫调，年轻现代', accentColor: '#7c3aed', css: CSS_AURORA, isBuiltin: true, createdAt: 0, updatedAt: 0 },
-]
+])
 
 // ── API-based CRUD（主路径） + localStorage fallback ─────────────────────────
 
@@ -954,13 +955,13 @@ export async function fetchAllTemplates(): Promise<TemplateItem[]> {
       updatedAt:   Number(t.updated_at  ?? t.updatedAt  ?? 0),
     }))
     const builtinIds = new Set(BUILTIN_TEMPLATES.map(template => template.id))
-    return [
+    return sortTemplatesForDisplay([
       ...BUILTIN_TEMPLATES,
       ...serverTemplates.filter(template => !builtinIds.has(template.id)),
-    ]
+    ])
   } catch {
     // fallback：内置模板 + localStorage 自定义
-    return [...BUILTIN_TEMPLATES, ...loadCustomTemplatesLocal()]
+    return sortTemplatesForDisplay([...BUILTIN_TEMPLATES, ...loadCustomTemplatesLocal()])
   }
 }
 
@@ -1022,70 +1023,82 @@ export function createNewTemplate(base?: Partial<TemplateItem>): TemplateItem {
 
 /** 用于预览的示例 Markdown，覆盖常见文章元素 */
 /** 用完整短文观察阅读节奏，元素清单放在组件预览中。 */
-export const PREVIEW_MARKDOWN = `# 把日子过成一封慢慢写的信
+export const PREVIEW_MARKDOWN = `# 把周末留给东山口：旧街区的新生
 
-周末的清晨，推开窗，街边的树叶已经换了一种绿。楼下的早餐铺刚刚开门，热气从蒸笼的缝隙里冒出来。这些寻常的小事，让忙了一周的人终于愿意慢下来。
+从红砖洋房走到东湖边，半天步行路线，也是一份随时可以拐弯的周末计划。用AI在2026年整理出这条3.2公里慢走路线。
 
-我们总想给生活留下一点特别的记录。后来发现，**值得记下的，往往就是眼前这一刻**：一顿认真做的饭，一次没有目的地的散步，和朋友聊到天黑的下午。
+> [!SUMMARY]
+> 这篇城市散步笔记把新河浦、培正路与东湖串成一条不赶时间的半日动线，附实测时间分配与避坑建议。
 
-## 01 留一点时间给自己
+## 穿过新河浦的红砖街巷
 
-不必把每个空闲都填满。找一本读到一半的书，泡一杯喜欢的茶，把手机放远一点。没有完成什么，也可以是一个很好的下午。
+周六下午，我从东山口站出来，拐进了新河浦。前一条街还挤着排队买咖啡的人，再拐两个弯，==耳边就只剩下自行车铃声和树叶响==。
 
-> 生活的丰盛，有时来自我们愿意停下来，看见已经拥有的东西。
+> 城市散步最好的节奏，不是打卡清单，而是允许自己随时拐进一条安静的岔路。
 
-## 02 收藏平凡里的微光
+> [!METRICS]
+> 3.2 km | 步行总长 | 轻松无坡度
+> 3.5 小时 | 建议预留 | 含咖啡与阅读
+> 6 处 | 推荐停靠 | 老建筑与书店
 
-给窗边的植物浇水，记下今天听到的一句话，认真回复一位老朋友。日常里的温柔并不声张，却能在回头看的时候，连成一条清晰的线。
+## 两条实测小建议
 
-### 从一件小事开始
+> [!TIP]
+> 尽量在下午 3:30 以后出发：红砖墙在斜阳下层次最好看，且能刚好在日落前走到东湖西门。
 
-- 给自己做一份热乎的早餐。
-- 沿着熟悉的街道，多走十分钟。
-- 在睡前写下今天值得记住的一件事。
+更多街区开放时间可参考 [广州历史建筑开放名录](https://example.com/gz-heritage) 或直接在 [公众号往期合集](https://mp.weixin.qq.com/s/demo-route) 中查看。
 
-## 03 与喜欢的人好好相处
+![独立书店与午后光线](/assets/ui/article-cover-default.webp)
 
-约一次见面，不必等到大家都有大段的空闲。一起吃顿饭，聊聊近况，就足以让普通的一天变得不同。
+![手写笔记与咖啡桌面](/assets/ui/hero-studio.webp)
 
----
+## 结语
 
-愿我们都能在匆忙的日子里，留住一点从容。下一封写给生活的信，就从今天开始。
+愿我们都能在匆忙的日子里，留住一段随时可以拐弯的路。
 `
 
 /** 组件模式用于集中检查模板对扩展语义块的覆盖程度。 */
-export const PREVIEW_COMPONENTS_MARKDOWN = `# 样式组件总览
+export const PREVIEW_COMPONENTS_MARKDOWN = `# 刊物级组件总览
 
-## 标题与强调
+这是一段位于标题后的导语，用于展示首段摘要卡片与中英文 2026 年微排版呼吸感。
 
-### 三级标题
+## 重点强调与语义卡片
 
-普通正文、**重点文字**、*斜体说明*、~~删除内容~~、[链接文本](#)与\`inline code\`。
+普通正文、**重点加粗**、==荧光重点高亮==、*斜体说明*、[外链自动转脚注](https://github.com/ourcx/autowriting) 与 \`inline code\`。
 
-> 普通引用块用于展示摘录和观点。
+> 普通金句引文用于展示人物摘录与核心观点。
 
 > [!TIP] 行动建议提示块，用于展示可执行的下一步。
 
-> [!IMPORTANT] 重点提示块，用于展示核心结论。
+> [!IMPORTANT] 核心观点提示块，用于强化关键结论。
 
-> [!WARNING] 注意提示块，用于展示风险和限制。
+> [!WARNING] 注意事项提示块，用于标明边界和限制。
 
-- [x] 已完成事项
-- [ ] 待处理事项
+> [!METRICS]
+> 9,420 | 累计阅读 | 近7日
+> 98.4% | 完读率 | +12%
+> 21 字 | 手机行宽 | 黄金节奏
 
-![图片与图注预览](https://picsum.photos/seed/components/600/320)
+- [x] 已完成排版体检
+- [ ] 待推送微信草稿箱
 
-*图片说明文字*
+## 双图并排与数据表格
 
-| 内容类型 | 展示重点 |
-|---|---|
-| 表格 | 边框、底色、对齐 |
-| 代码 | 字体、背景、高亮 |
+![左图：书店空间](/assets/ui/article-cover-default.webp)
+
+![右图：出版物静物](/assets/ui/publish-still-life.webp)
+
+| 内容模块 | 微信实机适配 | 视觉特征 |
+|---|---|---|
+| 站外链接 | 自动转文末脚注 | 上标序号 + 底部参考资料 |
+| 连续多图 | 双列拼排 / 横滑相册 | 不霸屏、保留图注 |
+| 代码块 | Mac 顶栏 + 内联高亮 | 横滑不折行 |
 
 \`\`\`typescript
-interface ArticleStyle {
+interface EditorialTheme {
   name: string
   accentColor: string
+  darkModeSafe: boolean
 }
 \`\`\`
 `

@@ -9,9 +9,11 @@ import { createArticleModel } from '../utils'
 import { recordTokenUsage, getEffectivePrompt } from '../db.js'
 import { authMiddleware } from '../authMiddleware.ts'
 import { hasArticleApiKey } from '../utils/providerKeys.ts'
+import { logger } from '../logger.ts'
 
 const router = Router()
 router.use('/generate-style', authMiddleware)
+router.use('/enhance-layout', authMiddleware)
 
 // 内置 system prompt（当数据库中没有自定义版本时使用）
 const BUILTIN_STYLE_SYSTEM_PROMPT = `你是一名专业的微信公众号 CSS 设计师，专门为微信公众号文章设计高质量排版样式。
@@ -136,8 +138,142 @@ ${baseCSS.slice(0, 2000)}
 
     res.json({ css: cleanCss })
   } catch (err) {
-    console.error('样式生成失败', err?.response?.data || err.message)
-    res.status(500).json({ error: err?.response?.data?.error?.message || err.message || '生成失败' })
+    logger.error('STYLE', '样式生成失败', { error: err instanceof Error ? err.message : String(err) })
+    const message =
+      (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message
+      || (err instanceof Error ? err.message : '生成失败')
+    res.status(500).json({ error: message })
+  }
+})
+
+type EnhanceLayoutMode = 'editorial' | 'deep-read' | 'tutorial' | 'story'
+
+const ENHANCE_MODE_GUIDANCE: Record<EnhanceLayoutMode, string> = {
+  editorial: '现代深度专栏风（晚点/Monocle 气质）：克制留白、重点清晰、每段 60~100 字，适度用 ==高亮== 和 1~2 处金句引文或提示卡。',
+  'deep-read': '商业/行业研究风：突出核心结论与数据指标（已有明确对比数据时可提炼为 > [!METRICS] 指标条或 Markdown 表格），每节逻辑利落。',
+  tutorial: '少数派实用教程风：善用步骤清单、> [!TIP] 实操建议卡、> [!WARNING] 避坑提示卡，关键参数用行内代码或 ==高亮==。',
+  story: '单读人文叙事风：保持叙事流动与克制节奏，不堆砌过多卡片，仅拆长段并在转折处提炼 1~2 处简短金句引文。',
+}
+
+const ENHANCE_LAYOUT_SYSTEM_PROMPT = `你是一名资深微信公众号视觉版式主编，负责把一篇 Markdown 长文美化为手机端（375px）极度易读、充满现代刊物呼吸感的 Markdown。
+
+## 铁律（必须 100% 遵守）
+1. **严禁改写事实、严禁删减核心论点、严禁杜撰任何数字/案例/人名/链接**。你的任务只做「版式结构编排」，不是重写内容。
+2. **保留原文全部图片 \`![alt](url)\`、链接 \`[text](url)\`、代码块与标题语义**，绝不丢图或改坏 URL。
+3. **手机端黄金段落节奏**：把超过 110 字的密集大段，在自然语义停顿处拆分为 2~3 个 50~95 字的短段。
+4. **克制使用刊物级语义语法**（绝不过度花哨）：
+   - 全文挑出 3~6 处最核心的一句话结论或关键词，用 \`==重点词==\` 标出（每段最多 1 处，标题里不加）；
+   - 开头若有总起概括，可整理为简洁导语段，或用 \`> [!SUMMARY]\` 导读卡（不超过 60 字）；
+   - 若文中存在清晰的实用建议、关键提醒或避坑要点，将其升级为 \`> [!TIP]\`、\`> [!IMPORTANT]\` 或 \`> [!WARNING]\` 卡片（全文总计 1~3 张卡片即可）；
+   - 仅当原文明确包含 2~4 组并列核心数字指标时，可补充一个 \`> [!METRICS]\` 指标条，每行格式严格为 \`数值 | 指标名 | 可选简注\`；
+   - 若长文缺少层次且超过 800 字，可补充 2~4 个精准简洁的 \`##\` 小标题；若已有清晰 \`##\` 标题则保留原意。
+5. **输出严格 JSON**（不要包裹 markdown 代码块以外的闲聊）：
+\`\`\`json
+{
+  "enhancedMarkdown": "完整美化后的 Markdown 正文",
+  "summary": ["简明列出本次执行的 2~5 项版式美化动作"]
+}
+\`\`\``
+
+function parseEnhanceLayoutPayload(raw: string): { enhancedMarkdown: string; summary: string[] } {
+  const trimmed = raw.trim()
+  const jsonMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = (jsonMatch?.[1] || trimmed).trim()
+  const firstBrace = candidate.indexOf('{')
+  const lastBrace = candidate.lastIndexOf('}')
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    try {
+      const parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as {
+        enhancedMarkdown?: unknown
+        summary?: unknown
+      }
+      if (typeof parsed.enhancedMarkdown === 'string' && parsed.enhancedMarkdown.trim()) {
+        const summary = Array.isArray(parsed.summary)
+          ? parsed.summary.map(item => String(item).trim()).filter(Boolean).slice(0, 6)
+          : ['已优化手机端段落呼吸感与刊物层次']
+        return { enhancedMarkdown: parsed.enhancedMarkdown.trim(), summary }
+      }
+    } catch {
+      // 回退到纯 Markdown 提取
+    }
+  }
+  const stripped = trimmed.replace(/^```(?:markdown|md)?\s*/i, '').replace(/\s*```\s*$/i, '').trim()
+  return {
+    enhancedMarkdown: stripped,
+    summary: ['已按手机端阅读节奏完成版式编排'],
+  }
+}
+
+router.post('/enhance-layout', async (req, res) => {
+  try {
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+    const rawMode = typeof req.body?.mode === 'string' ? req.body.mode : 'editorial'
+    const mode: EnhanceLayoutMode =
+      rawMode === 'deep-read' || rawMode === 'tutorial' || rawMode === 'story' ? rawMode : 'editorial'
+    const clientAiConfig = req.body?.aiConfig
+
+    if (!content) return res.status(400).json({ error: '正文内容为空，无法美化排版' })
+    if (content.length > 40000) return res.status(400).json({ error: '单次智能排版内容请控制在 40,000 字以内' })
+
+    const aiConfig = resolveEffectiveAIConfig({
+      role: req.user.role,
+      requestConfig: clientAiConfig,
+      requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+    })
+
+    if (!hasArticleApiKey(aiConfig) && aiConfig.articleProvider !== 'maas') {
+      return res.status(400).json({ error: '未配置 AI API Key，请先在「AI 平台配置」中配置写作模型' })
+    }
+    if (aiConfig.articleProvider === 'maas' && !aiConfig.maasApiKey) {
+      return res.status(400).json({ error: '未配置 MaaS API Key' })
+    }
+
+    const { model, complete } = createArticleModel(aiConfig)
+    const userPrompt = `请为以下微信公众号文章做「智能版式编排」：
+
+- 目标气质：${ENHANCE_MODE_GUIDANCE[mode]}
+${title ? `- 文章标题：${title}` : ''}
+
+--- 原文 Markdown 开始 ---
+${content}
+--- 原文 Markdown 结束 ---
+
+请严格遵守不改事实、不丢图、不丢链接的原则，直接输出 JSON。`
+
+    const response = await complete({
+      messages: [
+        { role: 'system', content: ENHANCE_LAYOUT_SYSTEM_PROMPT },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.35,
+    })
+
+    const usage = response.data.usage
+    if (usage) {
+      recordTokenUsage({
+        userId: req.user?.id,
+        operation: 'layout_enhance',
+        model,
+        inputTokens: usage.prompt_tokens,
+        outputTokens: usage.completion_tokens,
+        totalTokens: usage.total_tokens,
+      })
+    }
+
+    const rawText = response.data.choices?.[0]?.message?.content || ''
+    const result = parseEnhanceLayoutPayload(rawText)
+    if (!result.enhancedMarkdown) {
+      return res.status(502).json({ error: 'AI 未返回有效排版结果，请重试' })
+    }
+
+    res.json(result)
+  } catch (err) {
+    logger.error('STYLE', 'AI 智能排版失败', { error: err instanceof Error ? err.message : String(err) })
+    const message =
+      (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message
+      || (err instanceof Error ? err.message : '智能排版失败，请稍后重试')
+    res.status(500).json({ error: message })
   }
 })
 

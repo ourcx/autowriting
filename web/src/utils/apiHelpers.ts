@@ -983,6 +983,37 @@ export async function generateArticleStyle(prompt: string, baseCSS: string, aiCo
   return css
 }
 
+export type EnhanceWechatLayoutMode = "editorial" | "deep-read" | "tutorial" | "story"
+
+export interface EnhanceWechatLayoutResult {
+  enhancedMarkdown: string
+  summary: string[]
+}
+
+/** AI 智能版式编排：不改事实，只升级手机端段落节奏、重点高亮、提示卡与指标条 */
+export async function enhanceWechatLayout(
+  input: { content: string; title?: string; mode?: EnhanceWechatLayoutMode },
+  aiConfig: AIConfig,
+): Promise<EnhanceWechatLayoutResult> {
+  const { data } = await postArticleModel<EnhanceWechatLayoutResult>(
+    "/api/enhance-layout",
+    {
+      content: input.content,
+      title: input.title,
+      mode: input.mode ?? "editorial",
+      ...(isLocalApiKeyConfigured(aiConfig) ? { aiConfig: aiRequestConfig(aiConfig) } : {}),
+    },
+    aiConfig,
+    240000,
+  )
+  const enhancedMarkdown = typeof data?.enhancedMarkdown === "string" ? data.enhancedMarkdown.trim() : ""
+  if (!enhancedMarkdown) throw new Error("AI 未返回有效排版内容，请重试")
+  const summary = Array.isArray(data.summary)
+    ? data.summary.map(item => String(item).trim()).filter(Boolean)
+    : ["已完成手机端刊物版式优化"]
+  return { enhancedMarkdown, summary }
+}
+
 export async function readStyleTemplates(): Promise<Array<Record<string, unknown>>> {
   return (await axios.get<Array<Record<string, unknown>>>("/api/templates")).data
 }

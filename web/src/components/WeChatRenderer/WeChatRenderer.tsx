@@ -1,15 +1,36 @@
 import { Checkbox, Collapse, Input, Textarea } from "../FormControls/FormControls"
 import Button from "../Button/Button"
-import React, { useState, useRef, useCallback, useEffect } from 'react'
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { toast } from '../Toast/Toast'
-import { Copy, Check, Minus, Plus, ExternalLink, Send, Loader2, Image as ImageIcon, Settings, Palette, Sparkles, Wand2, Code2, ChevronDown, ClipboardPaste } from 'lucide-react'
+import {
+  Copy, Check, Minus, Plus, ExternalLink, Send, Loader2, Image as ImageIcon,
+  Settings, Palette, Sparkles, Wand2, Code2, ChevronDown, ClipboardPaste,
+  Smartphone, Monitor, Sun, Moon, SlidersHorizontal, Activity, RotateCcw,
+} from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import MarkdownIt from 'markdown-it'
 import { fetchAllTemplates, BUILTIN_TEMPLATES, TemplateItem } from '../../utils/templateStore'
-import { DEFAULT_WECHAT_TEMPLATE_ID } from '../../../shared/defaultStyleTemplates'
+import {
+  DEFAULT_WECHAT_TEMPLATE_ID,
+  TEMPLATE_CATEGORIES,
+  WECHAT_SEMANTIC_BASE_CSS,
+  getTemplateCategory,
+  type TemplateCategory,
+} from '../../../shared/defaultStyleTemplates'
+import {
+  READING_RHYTHM_PRESETS,
+  analyzeWechatReadability,
+  buildRhythmOverrideCss,
+  loadWechatTypographyOptions,
+  saveWechatTypographyOptions,
+  type ReadingRhythmPreset,
+  type WechatTypographyOptions,
+} from '../../../shared/wechatTypography'
 import { renderWechatMarkdown } from '../../utils/wechatMarkdown'
+import { buildWechatExportHtml, copyWechatHtmlToClipboard } from '../../utils/wechatInliner'
 import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
 import {
+  enhanceWechatLayout,
   generateXiaohongshuArticleMetadata,
   publishToutiaoArticle,
   publishXiaohongshuNote,
@@ -17,6 +38,7 @@ import {
   uploadWechatThumb,
   fetchArticle,
   confirmWechatDraft,
+  type EnhanceWechatLayoutMode,
 } from '../../utils/apiHelpers'
 import type { ArticleWorkflow } from '../../../shared/articleWorkflow'
 import { hasXiaohongshuCookies, loadXiaohongshuCookies } from '../../utils/accountBindings'
@@ -33,186 +55,15 @@ interface WeChatRendererProps {
   articleId?: string
   platformMode?: PlatformMode
   onDraftPushed?: (context: { templateId: string }) => void
+  onContentChange?: (nextContent: string) => void
 }
 
-// ── 复制到公众号：getComputedStyle 内联所有样式（等价于 juice，无需额外依赖）──
-
-/**
- * WeMD 用 juice 把 CSS 文本内联到每个元素 style 属性。
- * 我们没有 juice，但浏览器渲染后可以用 getComputedStyle 读出计算值，
- * 手动写回 style 属性——效果完全等价，且兼容 CSS 变量、继承、权重。
- */
-
-// 需要内联的关键属性列表（微信编辑器会识别这些）
-// 注意：不内联 width / max-width ——这两个值是相对于隐藏容器（677px）算出的固定像素，
-// 粘到微信编辑器（~600px）后会导致子元素溢出、margin 失效。
-const INLINE_PROPS = [
-  'color', 'background-color', 'background-image', 'background-position',
-  'background-size', 'background-repeat',
-  'font-family', 'font-size', 'font-weight', 'font-style',
-  'line-height', 'letter-spacing', 'text-align', 'text-decoration',
-  'text-decoration-line', 'text-decoration-color', 'text-decoration-style',
-  'text-transform', 'text-indent',
-  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-  'border-top-width', 'border-top-style', 'border-top-color',
-  'border-right-width', 'border-right-style', 'border-right-color',
-  'border-bottom-width', 'border-bottom-style', 'border-bottom-color',
-  'border-left-width', 'border-left-style', 'border-left-color',
-  'border-radius', 'box-shadow', 'box-sizing',
-  'display', 'vertical-align', 'list-style-type',
-  'white-space', 'word-break', 'overflow-wrap',
-  'overflow-x', 'overflow-y', 'break-inside', 'filter',
-] as const
-
-// 常见默认值集合，命中则跳过内联（减少 HTML 体积）
-const DEFAULT_VALUES = new Set([
-  'rgba(0, 0, 0, 0)',   // transparent
-  'normal',             // font-weight / font-style / line-height / letter-spacing
-  'none',               // text-decoration / display:none 排除
-  '0px',                // margin / padding / border-width
-  'medium',             // border-width 默认
-  'currentcolor',       // border-color 默认
-  'auto',               // margin auto
-  'visible',            // overflow
-  'nowrap',             // white-space（仅当与父级一致时跳过）
-  'initial',
-  'inherit',
-  'start',              // text-align start = left in LTR，微信默认
-])
-
-function inlineComputedStyles(root: HTMLElement): void {
-  const all = [root, ...Array.from(root.querySelectorAll('*'))] as HTMLElement[]
-  all.forEach(el => {
-    const computed = window.getComputedStyle(el)
-    const parts: string[] = []
-    INLINE_PROPS.forEach(prop => {
-      const val = computed.getPropertyValue(prop)?.trim()
-      if (!val) return
-      if (DEFAULT_VALUES.has(val)) return
-      // 跳过透明背景
-      if (prop === 'background-color' && val === 'rgba(0, 0, 0, 0)') return
-      // border-style 为 none 时跳过 border-width/color
-      if (
-        (prop === 'border-top-width' || prop === 'border-left-width') &&
-        val === '0px'
-      ) return
-      parts.push(`${prop}:${val}`)
-    })
-    if (el instanceof HTMLImageElement) {
-      parts.push('max-width:100%', 'height:auto')
-    }
-    if (parts.length) el.setAttribute('style', parts.join(';'))
-  })
-}
-
-/** 调试用：把 container innerHTML 输出到控制台，确认内联样式是否正确 */
-function debugPrintHtml(container: HTMLElement) {
-  const snippet = container.innerHTML.slice(0, 2000)
-  console.group('[WeChatRenderer] clipboard HTML preview')
-  console.log(snippet)
-  console.groupEnd()
-}
-
-/**
- * 构建内联样式的 HTML 字符串，用于推送到微信草稿箱。
- * 微信草稿箱内容不支持 <style> 标签，必须把样式内联到每个元素。
- */
-function buildInlinedHtml(innerHtml: string, css: string, fontSize: number): string {
-  const COPY_ID = `wemd-draft-${Date.now()}`
-  const scopedCss = css.replace(/#wemd\b/g, `#${COPY_ID}`)
-
-  const container = document.createElement('div')
-  container.style.cssText = [
-    'position:fixed', 'top:0', 'left:0',
-    'width:677px', 'opacity:0', 'pointer-events:none',
-    'z-index:-9999', 'color-scheme:light', 'background:#ffffff',
-    `font-size:${fontSize}px`,
-    "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif",
-  ].join(';')
-
-  container.innerHTML = `<style>${scopedCss}</style><section id="${COPY_ID}">${innerHtml}</section>`
-  document.body.appendChild(container)
-
-  try {
-    const section = container.querySelector(`#${COPY_ID}`) as HTMLElement | null
-    if (!section) return innerHtml   // fallback：原始 html
-
-    inlineComputedStyles(section)
-
-    // 移除 <style>
-    container.querySelector('style')?.remove()
-
-    return section.outerHTML
-  } finally {
-    document.body.removeChild(container)
-  }
-}
-
-function copyHtmlViaExecCommand(
-  innerHtml: string,
-  css: string,
-  fontSize: number,
-): boolean {
-  const COPY_ID = `wemd-copy-${Date.now()}`
-  const scopedCss = css.replace(/#wemd\b/g, `#${COPY_ID}`)
-
-  const container = document.createElement('div')
-  container.style.cssText = [
-    'position:fixed', 'top:0', 'left:0',
-    'width:677px', 'opacity:0', 'pointer-events:none',
-    'z-index:-9999', 'color-scheme:light', 'background:#ffffff',
-    `font-size:${fontSize}px`,
-    "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif",
-  ].join(';')
-
-  container.innerHTML = `<style>${scopedCss}</style><section id="${COPY_ID}">${innerHtml}</section>`
-  document.body.appendChild(container)
-
-  try {
-    const section = container.querySelector(`#${COPY_ID}`) as HTMLElement | null
-    if (!section) return false
-
-    // 1. 把所有计算后样式内联到每个元素 style 属性（等价于 juice）
-    inlineComputedStyles(section)
-
-    // 2. 保留模板纸色，清掉左右 padding。
-    //    模板 CSS 的 padding（如 24px）已被 getComputedStyle 内联进来，
-    //    但我们用子元素 margin 来实现左右缩进，所以 section 本身不需要左右 padding，
-    //    否则 padding + 子 margin 叠加会让缩进翻倍。
-    section.style.setProperty('padding-left', '0px')
-    section.style.setProperty('padding-right', '0px')
-
-    // 3. 给每个直接子块加 margin-left/right，等同于容器左右 padding 60px。
-    //    用子元素 margin 而非容器 padding 的原因：
-    //    微信编辑器在粘贴时会清洗外层 <section> 的 padding，但会保留块级元素自身的 margin。
-    const SIDE = '32px'
-      ; (Array.from(section.children) as HTMLElement[]).forEach(child => {
-        child.style.setProperty('margin-left', SIDE)
-        child.style.setProperty('margin-right', SIDE)
-      })
-
-    // 4. 移除 <style> 标签（样式已内联，不需要再带进剪贴板）
-    container.querySelector('style')?.remove()
-
-    // 调试：确认第一个直接子元素的 margin-left 是否生效
-    debugPrintHtml(container)
-
-    // 5. selectNodeContents(container)：container 里现在只有 section，
-    //    所以 section 元素本身（含所有 style 属性）会进入剪贴板
-    const sel = window.getSelection()
-    if (!sel) return false
-    const range = document.createRange()
-    range.selectNodeContents(container)
-    sel.removeAllRanges()
-    sel.addRange(range)
-    const ok = document.execCommand('copy')
-    sel.removeAllRanges()
-    return ok
-  } finally {
-    document.body.removeChild(container)
-  }
-}
+const ENHANCE_MODES: Array<{ id: EnhanceWechatLayoutMode; label: string; desc: string }> = [
+  { id: 'editorial', label: '编辑部专栏', desc: '拆长段 + 关键高亮 + 导读卡' },
+  { id: 'deep-read', label: '商业深度', desc: '提炼数据指标条与清晰论点' },
+  { id: 'tutorial', label: '实用教程', desc: '步骤清单 + 实用建议/避坑卡' },
+  { id: 'story', label: '人文叙事', desc: '克制拆段与金句引文留白' },
+]
 
 // ── 主组件 ──────────────────────────────────────────────────────────────────
 
@@ -252,18 +103,38 @@ function hasWxCreds(): boolean {
   } catch { return false }
 }
 
-export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, articleId, platformMode = 'wechat', onDraftPushed }) => {
+export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, articleId, platformMode = 'wechat', onDraftPushed, onContentChange }) => {
   const navigate = useNavigate()
 
   // 从服务端加载模板，初始用内置副本保证无白屏
   const [templates, setTemplates] = useState<TemplateItem[]>(BUILTIN_TEMPLATES)
   const [templateId, setTemplateId] = useState(DEFAULT_WECHAT_TEMPLATE_ID)
-  const [editedCss, setEditedCss] = useState(() => BUILTIN_TEMPLATES[0]?.css ?? '')
+  const [templateCategory, setTemplateCategory] = useState<TemplateCategory | 'all'>('editorial')
+  const [editedCss, setEditedCss] = useState(() => (
+    BUILTIN_TEMPLATES.find(t => t.id === DEFAULT_WECHAT_TEMPLATE_ID)?.css
+    ?? BUILTIN_TEMPLATES[0]?.css
+    ?? ''
+  ))
   const [cssEditorOpen, setCssEditorOpen] = useState(false)
   const [fontSize, setFontSize] = useState(16)
+  const [previewWidthMode, setPreviewWidthMode] = useState<'mobile' | 'desktop'>('mobile')
+  const [wechatDarkMode, setWechatDarkMode] = useState(false)
+  const [typography, setTypography] = useState<WechatTypographyOptions>(() => loadWechatTypographyOptions())
+  const [openPopover, setOpenPopover] = useState<'typography' | 'health' | 'ai' | null>(null)
+  const [enhanceMode, setEnhanceMode] = useState<EnhanceWechatLayoutMode>('editorial')
+  const [enhancingLayout, setEnhancingLayout] = useState(false)
+  const [enhancedDraft, setEnhancedDraft] = useState<{ markdown: string; summary: string[] } | null>(null)
   const [copied, setCopied] = useState(false)
   const [ttCopied, setTtCopied] = useState(false)
   const previewRef = useRef<HTMLDivElement>(null)
+
+  const updateTypography = useCallback((patch: Partial<WechatTypographyOptions>) => {
+    setTypography(prev => {
+      const next = { ...prev, ...patch }
+      saveWechatTypographyOptions(next)
+      return next
+    })
+  }, [])
 
   // 推送草稿状态（公众号）
   const [wxBound, setWxBound] = useState(false)
@@ -328,8 +199,10 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       setSelectedCoverImage(null)
     }
   }, [articleId])
+  // 正文变更时若用户未点应用，保留当前 AI 预览；文章切换时重置 AI 预览
+  useEffect(() => { setEnhancedDraft(null) }, [articleId])
   // 修改正文、排版或封面后，可以保存新版本；旧回执仍作为历史记录展示。
-  useEffect(() => { setPushDone(false) }, [content, title, templateId, editedCss, fontSize, selectedCoverImage?.imageUrl])
+  useEffect(() => { setPushDone(false) }, [content, enhancedDraft?.markdown, title, templateId, editedCss, fontSize, typography, selectedCoverImage?.imageUrl])
 
   // 拖拽分栏宽度
   const [sidebarWidth, setSidebarWidth] = useState(260)
@@ -412,8 +285,37 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     return () => window.removeEventListener('wxtemplates-updated', sync)
   }, [templateId])
 
-  const html = renderWechatMarkdown(content)
-  const charCount = content?.replace(/\s/g, '').length ?? 0
+  const activeContent = enhancedDraft?.markdown ?? content
+  const html = useMemo(() => renderWechatMarkdown(activeContent, typography), [activeContent, typography])
+  const readability = useMemo(() => analyzeWechatReadability(activeContent), [activeContent])
+  const charCount = readability.charCount
+  const effectiveCss = useMemo(
+    () => `${WECHAT_SEMANTIC_BASE_CSS}\n${editedCss}\n${buildRhythmOverrideCss(typography.rhythmPreset)}`,
+    [editedCss, typography.rhythmPreset],
+  )
+  const filteredTemplates = useMemo(() => {
+    if (templateCategory === 'all') return templates
+    return templates.filter(t => getTemplateCategory(t.id, t.isBuiltin) === templateCategory)
+  }, [templates, templateCategory])
+  const categoryCounts = useMemo(() => {
+    const counts: Record<TemplateCategory, number> = { editorial: 0, column: 0, creative: 0, custom: 0 }
+    templates.forEach(t => {
+      counts[getTemplateCategory(t.id, t.isBuiltin)] += 1
+    })
+    return counts
+  }, [templates])
+  const enabledEnhanceCount = useMemo(() => (
+    [
+      typography.panguSpacing,
+      typography.smartPunctuation,
+      typography.externalLinksToFootnotes,
+      typography.autoChapterNumbers,
+      typography.multiImageGallery,
+      typography.macCodeWindow,
+      typography.leadParagraph,
+      typography.endColophon,
+    ].filter(Boolean).length
+  ), [typography])
 
   // 今日头条：轮询 Chromium 安装状态，直到 ready 或 failed
   useEffect(() => {
@@ -458,25 +360,58 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       el.id = id
       document.head.appendChild(el)
     }
-    el.textContent = `#wemd { font-size: ${fontSize}px; }\n${editedCss}`
+    el.textContent = `#wemd { font-size: ${fontSize}px; }\n${effectiveCss}`
     return () => { if (el) el.textContent = '' }
-  }, [editedCss, fontSize])
+  }, [effectiveCss, fontSize])
 
   const handleSelectTemplate = (t: TemplateItem) => {
     setTemplateId(t.id)
     setEditedCss(t.css)
   }
 
+  const handleEnhanceLayout = useCallback(async (modeOverride?: EnhanceWechatLayoutMode) => {
+    const source = content?.trim()
+    if (!source) {
+      toast.warn('正文为空，无法执行 AI 智能排版')
+      return
+    }
+    const targetMode = modeOverride ?? enhanceMode
+    setEnhancingLayout(true)
+    setOpenPopover(null)
+    try {
+      const result = await enhanceWechatLayout(
+        { content: source, title: title?.trim(), mode: targetMode },
+        loadAIConfig(),
+      )
+      setEnhancedDraft({ markdown: result.enhancedMarkdown, summary: result.summary })
+      toast.success('已完成 AI 刊物级版式编排，可预览后一键应用到正文')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'AI 智能排版失败')
+    } finally {
+      setEnhancingLayout(false)
+    }
+  }, [content, title, enhanceMode])
+
+  const handleApplyEnhancedDraft = useCallback(() => {
+    if (!enhancedDraft) return
+    if (onContentChange) {
+      onContentChange(enhancedDraft.markdown)
+      setEnhancedDraft(null)
+      toast.success('已将美化后的版式写回文章正文，记得保存')
+    } else {
+      toast.info('当前预览已生效，可直接复制排版或推送草稿箱')
+    }
+  }, [enhancedDraft, onContentChange])
+
   const handleCopy = useCallback(() => {
-    // padding 和 background 已经在 copyHtmlViaExecCommand 内部用 inline style 直接设置
-    const ok = copyHtmlViaExecCommand(html, editedCss, fontSize)
+    const ok = copyWechatHtmlToClipboard(html, effectiveCss, fontSize)
     if (ok) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2500)
     } else {
       toast.warn('复制失败，请手动全选 (Ctrl+A) 后复制')
     }
-  }, [html, editedCss, fontSize])
+  }, [html, effectiveCss, fontSize])
 
   // 今日头条：复制原始 Markdown
   const handleCopyMarkdown = useCallback(async () => {
@@ -712,8 +647,8 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     pushLock.current = true
     setPushing(true)
     try {
-      // 用内联样式版本作为草稿内容（微信支持 HTML，但不支持 <style>，需内联）
-      const inlinedHtml = buildInlinedHtml(html, editedCss, fontSize)
+      // 用零失真内联引擎构建微信草稿 HTML（实体化伪元素 + 过滤冗余边框 + 手机安全边距）
+      const inlinedHtml = buildWechatExportHtml(html, effectiveCss, fontSize)
       const digest = title.trim()
 
       // 简单估算 UTF-8 字节数（中文 3 字节，ASCII 1 字节）
@@ -751,7 +686,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         digest,
         thumbMediaId: thumb_media_id,
         articleId: articleId && !articleId.startsWith("local:") ? articleId : undefined,
-        sourceArticle: content,
+        sourceArticle: activeContent,
         templateId,
         coverImageUrl,
       }, getWxHeaders())
@@ -777,7 +712,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       setPushing(false)
       void refreshReceipt().catch(() => {})
     }
-  }, [html, editedCss, fontSize, title, content, selectedCoverImage, onDraftPushed, navigate, templateId, wxBound, articleId, refreshReceipt])
+  }, [html, effectiveCss, fontSize, title, activeContent, selectedCoverImage, onDraftPushed, navigate, templateId, wxBound, articleId, refreshReceipt])
 
   const confirmReceipt = async (confirmedAbsent = false) => {
     if (!articleId || pushing) return
@@ -830,22 +765,231 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                 <Button variant="secondary" className="wr-receipt-btn" disabled={pushing} onClick={() => void confirmReceipt(true)}>已核对，草稿未生成</Button>
               </>}
           </div>}
-          {/* 顶部工具栏 */}
+          {/* 顶部排版控制台 */}
           <div className="wr-toolbar">
             <div className="wr-toolbar-left">
               {/* 字号控制 */}
               <div className="wr-fontsize">
-                <Button variant="plain" className="wr-fontsize-btn" onClick={() => setFontSize(s => Math.max(12, s - 1))} title="减小字号">
+                <Button variant="plain" className="wr-fontsize-btn" onClick={() => setFontSize(s => Math.max(13, s - 1))} title="减小字号">
                   <Minus size={11} />
                 </Button>
                 <span className="wr-fontsize-value">{fontSize}px</span>
-                <Button variant="plain" className="wr-fontsize-btn" onClick={() => setFontSize(s => Math.min(22, s + 1))} title="增大字号">
+                <Button variant="plain" className="wr-fontsize-btn" onClick={() => setFontSize(s => Math.min(20, s + 1))} title="增大字号">
                   <Plus size={11} />
                 </Button>
               </div>
-              <span className="wr-stat">{charCount.toLocaleString()} 字</span>
+
+              {/* 阅读节奏分段 */}
+              <div className="wr-segmented" role="group" aria-label="阅读节奏">
+                {(['compact', 'editorial', 'airy'] as ReadingRhythmPreset[]).map(preset => (
+                  <Button
+                    key={preset}
+                    variant="plain"
+                    className={`wr-seg-btn ${typography.rhythmPreset === preset ? 'is-active' : ''}`}
+                    onClick={() => updateTypography({ rhythmPreset: preset })}
+                    title={READING_RHYTHM_PRESETS[preset].desc}
+                  >
+                    {preset === 'compact' ? '紧凑' : preset === 'editorial' ? '标准' : '疏朗'}
+                  </Button>
+                ))}
+              </div>
+
+              {/* 手机 375px / 宽屏 600px 切换 */}
+              <div className="wr-segmented" role="group" aria-label="预览视口">
+                <Button
+                  variant="plain"
+                  className={`wr-seg-btn ${previewWidthMode === 'mobile' ? 'is-active' : ''}`}
+                  onClick={() => setPreviewWidthMode('mobile')}
+                  title="微信手机实机宽度（375px）"
+                >
+                  <Smartphone size={12} />
+                  <span>375px</span>
+                </Button>
+                <Button
+                  variant="plain"
+                  className={`wr-seg-btn ${previewWidthMode === 'desktop' ? 'is-active' : ''}`}
+                  onClick={() => setPreviewWidthMode('desktop')}
+                  title="桌面宽屏预览（600px）"
+                >
+                  <Monitor size={12} />
+                  <span>宽屏</span>
+                </Button>
+              </div>
+
+              {/* 微信深色模式模拟 */}
+              <Button
+                variant="plain"
+                className={`wr-tool-pill ${wechatDarkMode ? 'is-active' : ''}`}
+                onClick={() => setWechatDarkMode(dark => !dark)}
+                title="模拟微信深色模式下的可读性"
+              >
+                {wechatDarkMode ? <Moon size={13} /> : <Sun size={13} />}
+                <span>{wechatDarkMode ? '深色模拟' : '浅色'}</span>
+              </Button>
+
+              <span className="wr-stat">{charCount.toLocaleString()} 字 · 约 {readability.readingMinutes} 分钟</span>
+            </div>
+
+            <div className="wr-toolbar-controls">
+              {/* 微排版增强选项 */}
+              <div className="wr-popover-anchor">
+                <Button
+                  variant="plain"
+                  className={`wr-tool-pill ${openPopover === 'typography' ? 'is-active' : ''}`}
+                  onClick={() => setOpenPopover(p => p === 'typography' ? null : 'typography')}
+                  aria-expanded={openPopover === 'typography'}
+                >
+                  <SlidersHorizontal size={13} />
+                  <span>微排版</span>
+                  <span className="wr-pill-badge">{enabledEnhanceCount}</span>
+                </Button>
+                {openPopover === 'typography' && (
+                  <div className="wr-popover-card wr-popover-card--wide" role="dialog" aria-label="微排版增强设置">
+                    <div className="wr-popover-head">
+                      <strong>中文微排版与组件增强</strong>
+                      <span>实时生效，同步到复制与草稿箱</span>
+                    </div>
+                    <div className="wr-typo-checks">
+                      <Checkbox checked={typography.panguSpacing} onCheckedChange={v => updateTypography({ panguSpacing: Boolean(v) })}>
+                        盘古之白（中英/数字自动细间距）
+                      </Checkbox>
+                      <Checkbox checked={typography.smartPunctuation} onCheckedChange={v => updateTypography({ smartPunctuation: Boolean(v) })}>
+                        中文标点微调（破折号/省略号/弯引号）
+                      </Checkbox>
+                      <Checkbox checked={typography.externalLinksToFootnotes} onCheckedChange={v => updateTypography({ externalLinksToFootnotes: Boolean(v) })}>
+                        站外链接自动转文末「参考资料」脚注
+                      </Checkbox>
+                      <Checkbox checked={typography.autoChapterNumbers} onCheckedChange={v => updateTypography({ autoChapterNumbers: Boolean(v) })}>
+                        H2 自动生成真实 DOM 章节序标（01/02）
+                      </Checkbox>
+                      <Checkbox checked={typography.multiImageGallery} onCheckedChange={v => updateTypography({ multiImageGallery: Boolean(v) })}>
+                        连续多图自动升级双图并排 / 横滑相册
+                      </Checkbox>
+                      <Checkbox checked={typography.macCodeWindow} onCheckedChange={v => updateTypography({ macCodeWindow: Boolean(v) })}>
+                        Mac 风格代码顶栏与完整语法高亮
+                      </Checkbox>
+                      <Checkbox checked={typography.leadParagraph} onCheckedChange={v => updateTypography({ leadParagraph: Boolean(v) })}>
+                        首段短导语自动卡片化
+                      </Checkbox>
+                      <Checkbox checked={typography.endColophon} onCheckedChange={v => updateTypography({ endColophon: Boolean(v) })}>
+                        文末追加极简 — END — 刊物尾标
+                      </Checkbox>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 手机端阅读体检 */}
+              <div className="wr-popover-anchor">
+                <Button
+                  variant="plain"
+                  className={`wr-tool-pill wr-health-pill ${openPopover === 'health' ? 'is-active' : ''} ${readability.score < 80 ? 'is-warn' : ''}`}
+                  onClick={() => setOpenPopover(p => p === 'health' ? null : 'health')}
+                  aria-expanded={openPopover === 'health'}
+                >
+                  <Activity size={13} />
+                  <span>阅读体检 {readability.score}分</span>
+                </Button>
+                {openPopover === 'health' && (
+                  <div className="wr-popover-card wr-popover-card--wide" role="dialog" aria-label="手机阅读体检报告">
+                    <div className="wr-popover-head">
+                      <strong>手机端阅读节奏体检</strong>
+                      <span className={`wr-health-score ${readability.score >= 85 ? 'is-good' : 'is-warn'}`}>{readability.score} / 100</span>
+                    </div>
+                    <div className="wr-health-metrics">
+                      <div><strong>{readability.longParagraphs.length}</strong><span>超长段(&gt;110字)</span></div>
+                      <div><strong>{readability.externalLinkCount}</strong><span>已转脚注外链</span></div>
+                      <div><strong>{readability.imageGalleryGroups}</strong><span>自动画廊组</span></div>
+                      <div><strong>{readability.h2Count}</strong><span>小节锚点</span></div>
+                    </div>
+                    <ul className="wr-health-tips">
+                      {readability.tips.map((tip, idx) => <li key={idx}>{tip}</li>)}
+                    </ul>
+                    {readability.longParagraphs.length > 0 && (
+                      <div className="wr-health-long-list">
+                        <p className="wr-health-sub">超长段落定位：</p>
+                        {readability.longParagraphs.slice(0, 3).map(item => (
+                          <div key={item.index} className="wr-health-long-item">
+                            <span>第 {item.index} 段 · {item.length} 字</span>
+                            <p>{item.preview}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* AI 智能版式编排 */}
+              <div className="wr-popover-anchor">
+                <Button
+                  variant="plain"
+                  className={`wr-ai-layout-btn ${openPopover === 'ai' || enhancedDraft ? 'is-active' : ''}`}
+                  onClick={() => setOpenPopover(p => p === 'ai' ? null : 'ai')}
+                  disabled={enhancingLayout}
+                  aria-expanded={openPopover === 'ai'}
+                >
+                  {enhancingLayout ? <Loader2 size={13} className="wr-spin" /> : <Sparkles size={13} />}
+                  <span>{enhancingLayout ? 'AI 编排中…' : 'AI 智能排版'}</span>
+                </Button>
+                {openPopover === 'ai' && (
+                  <div className="wr-popover-card wr-popover-card--wide" role="dialog" aria-label="AI 智能版式编排">
+                    <div className="wr-popover-head">
+                      <strong>AI 刊物级版式编排</strong>
+                      <span>不改事实、不丢图，仅优化结构节奏</span>
+                    </div>
+                    <div className="wr-ai-mode-list">
+                      {ENHANCE_MODES.map(m => (
+                        <Button
+                          key={m.id}
+                          variant="plain"
+                          className={`wr-ai-mode-item ${enhanceMode === m.id ? 'is-active' : ''}`}
+                          onClick={() => setEnhanceMode(m.id)}
+                        >
+                          <strong>{m.label}</strong>
+                          <span>{m.desc}</span>
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="wr-popover-actions">
+                      <Button
+                        variant="brand"
+                        onClick={() => void handleEnhanceLayout()}
+                        disabled={enhancingLayout}
+                      >
+                        <Wand2 size={14} />
+                        立即美化当前文章
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+
+          {/* AI 智能排版预览横幅 */}
+          {enhancedDraft && (
+            <div className="wr-ai-banner" role="status">
+              <div className="wr-ai-banner-info">
+                <span className="wr-ai-banner-tag"><Sparkles size={12} /> AI 版式编排预览中</span>
+                <div className="wr-ai-banner-chips">
+                  {enhancedDraft.summary.map((s, i) => <span key={i} className="wr-ai-banner-chip">{s}</span>)}
+                </div>
+              </div>
+              <div className="wr-ai-banner-actions">
+                <Button variant="secondary" onClick={() => setEnhancedDraft(null)}>
+                  <RotateCcw size={13} />
+                  撤回原稿
+                </Button>
+                {onContentChange && (
+                  <Button variant="brand" onClick={handleApplyEnhancedDraft}>
+                    <Check size={13} />
+                    应用到正文
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* 图片库选择器（浮层） */}
           {showImageLibrary && (
@@ -894,8 +1038,33 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                   管理
                 </Button>
               </div>
+              <div className="wr-cat-tabs" role="tablist" aria-label="样式分组">
+                {TEMPLATE_CATEGORIES.filter(cat => cat.id !== 'custom' || categoryCounts.custom > 0).map(cat => (
+                  <Button
+                    key={cat.id}
+                    variant="plain"
+                    role="tab"
+                    aria-selected={templateCategory === cat.id}
+                    className={`wr-cat-tab ${templateCategory === cat.id ? 'is-active' : ''}`}
+                    onClick={() => setTemplateCategory(cat.id)}
+                  >
+                    <span>{cat.label}</span>
+                    <em>{categoryCounts[cat.id]}</em>
+                  </Button>
+                ))}
+                <Button
+                  variant="plain"
+                  role="tab"
+                  aria-selected={templateCategory === 'all'}
+                  className={`wr-cat-tab ${templateCategory === 'all' ? 'is-active' : ''}`}
+                  onClick={() => setTemplateCategory('all')}
+                >
+                  <span>全部</span>
+                  <em>{templates.length}</em>
+                </Button>
+              </div>
               <div className="wr-template-list">
-                {templates.map(t => (
+                {filteredTemplates.map(t => (
                   <Button variant="plain"
                     key={t.id}
                     className={`wr-tmpl-item ${templateId === t.id ? 'active' : ''}`}
@@ -905,7 +1074,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                     <div className="wr-tmpl-info">
                       <span className="wr-tmpl-name">
                         {t.name}
-                        {t.id === DEFAULT_WECHAT_TEMPLATE_ID && <span className="wr-default-badge">默认</span>}
+                        {t.id === DEFAULT_WECHAT_TEMPLATE_ID && <span className="wr-default-badge">旗舰</span>}
                       </span>
                       <span className="wr-tmpl-desc">{t.desc}</span>
                     </div>
@@ -945,12 +1114,23 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
             />
 
             {/* 右侧预览 */}
-            <div className="wr-preview">
-              <div className="wr-article-card">
+            <div className={`wr-preview ${wechatDarkMode ? 'is-wechat-dark-bg' : ''}`} onClick={() => { if (openPopover) setOpenPopover(null) }}>
+              <div className={`wr-article-card ${previewWidthMode === 'mobile' ? 'is-mobile-frame' : ''} ${wechatDarkMode ? 'is-wechat-dark' : ''}`}>
+                {previewWidthMode === 'mobile' && (
+                  <div className="wr-phone-statusbar" aria-hidden="true">
+                    <span>09:41</span>
+                    <span className="wr-phone-pill">微信实机 · 375px{wechatDarkMode ? ' · 深色模式' : ''}</span>
+                    <span>5G</span>
+                  </div>
+                )}
                 {title && (
                   <div className="wr-article-header">
-                    <span className="wr-article-badge">公众号预览</span>
                     <h2 className="wr-article-title">{title}</h2>
+                    <div className="wr-article-meta">
+                      <span className="wr-article-account">公众号原创</span>
+                      <span>{new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}</span>
+                      <span>约 {readability.readingMinutes} 分钟读完</span>
+                    </div>
                   </div>
                 )}
                 <div

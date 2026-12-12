@@ -47,6 +47,7 @@
     "test:wechat-image-cache": "node --import tsx --test scripts/test-wechat-image-cache.ts",
     "test:wechat-publish": "node --import tsx --test scripts/test-wechat-publishing.ts",
     "test:wechat-drafts-ui": "node scripts/test-wechat-drafts-ui.mjs",
+    "test:wechat-typography": "node --import tsx scripts/test-wechat-typography.ts",
     "test:toutiao-publish": "node --import tsx scripts/test-toutiao-publish.ts",
     "test:doubao-cover": "node --import tsx scripts/test-doubao-cover.ts",
     "test:cover-prompt": "node --import tsx scripts/test-cover-prompt.ts",

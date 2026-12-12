@@ -8,6 +8,8 @@ import {
   Wand2,
   Loader2,
   X,
+  Moon,
+  Sun,
 } from "lucide-react"
 import Button from "../../components/Button/Button"
 import { Input, Textarea } from "../../components/FormControls/FormControls"
@@ -27,7 +29,12 @@ import {
 } from "../../utils/templateStore"
 import { renderWechatMarkdown } from "../../utils/wechatMarkdown"
 import { sanitizeHtml } from "../../utils/sanitizeHtml"
-import { DEFAULT_WECHAT_TEMPLATE_ID } from "../../../shared/defaultStyleTemplates"
+import {
+  DEFAULT_WECHAT_TEMPLATE_ID,
+  TEMPLATE_CATEGORIES,
+  WECHAT_SEMANTIC_BASE_CSS,
+  getTemplateCategory,
+} from "../../../shared/defaultStyleTemplates"
 import "./StyleEditor.css"
 
 const AI_STYLE_TAGS = [
@@ -55,9 +62,10 @@ export default function StyleEditor() {
   const [aiGenerating, setAiGenerating] = useState(false)
   const [aiPreviewCss, setAiPreviewCss] = useState("")
 
-  // 预览模式与宽度切换
+  // 预览模式与宽度、微信深色模拟切换
   const [previewMode, setPreviewMode] = useState<"article" | "components">("article")
   const [previewViewport, setPreviewViewport] = useState<"mobile" | "wide">("mobile")
+  const [previewDarkMode, setPreviewDarkMode] = useState(false)
 
   const styleElRef = useRef<HTMLStyleElement | null>(null)
   const cssTextareaRef = useRef<HTMLTextAreaElement>(null)
@@ -95,7 +103,7 @@ export default function StyleEditor() {
       }
       styleElRef.current = el
     }
-    styleElRef.current.textContent = aiPreviewCss || editCss
+    styleElRef.current.textContent = `${WECHAT_SEMANTIC_BASE_CSS}\n${aiPreviewCss || editCss}`
     return () => {
       if (styleElRef.current) styleElRef.current.textContent = ""
     }
@@ -263,9 +271,6 @@ export default function StyleEditor() {
     }
   }
 
-  const builtinList = useMemo(() => templates.filter(t => t.isBuiltin), [templates])
-  const customList = useMemo(() => templates.filter(t => !t.isBuiltin), [templates])
-
   return (
     <WorkspaceLayout activePath="/styles" breadcrumb="样式库">
       <div className="se-page">
@@ -308,47 +313,36 @@ export default function StyleEditor() {
                 <h2 className="se-col-title">样式模板</h2>
               </div>
               <div className="se-list-scroll">
-                <div className="se-list-group">
-                  {builtinList.map(t => {
-                    const active = selectedId === t.id
-                    return (
-                      <Button
-                        variant="plain"
-                        key={t.id}
-                        className={`se-tmpl-item${active ? " is-active" : ""}`}
-                        disabled={aiGenerating}
-                        onClick={() => setSelectedId(t.id)}
-                        title={t.desc}
-                      >
-                        <span className="se-tmpl-name">{t.name}</span>
-                        {t.id === DEFAULT_WECHAT_TEMPLATE_ID && (
-                          <span className="se-tmpl-tag">默认</span>
-                        )}
-                      </Button>
-                    )
-                  })}
-                </div>
-
-                {customList.length > 0 && (
-                  <div className="se-list-group se-list-group--custom">
-                    <div className="se-list-divider">自定义样式</div>
-                    {customList.map(t => {
-                      const active = selectedId === t.id
-                      return (
-                        <Button
-                          variant="plain"
-                          key={t.id}
-                          className={`se-tmpl-item${active ? " is-active" : ""}`}
-                          disabled={aiGenerating}
-                          onClick={() => setSelectedId(t.id)}
-                          title={t.desc || "自定义模板"}
-                        >
-                          <span className="se-tmpl-name">{t.name}</span>
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
+                {TEMPLATE_CATEGORIES.map(cat => {
+                  const groupItems = templates.filter(t => getTemplateCategory(t.id, t.isBuiltin) === cat.id)
+                  if (groupItems.length === 0) return null
+                  return (
+                    <div key={cat.id} className="se-list-group">
+                      <div className="se-list-divider">{cat.label} · {groupItems.length}</div>
+                      {groupItems.map(t => {
+                        const active = selectedId === t.id
+                        return (
+                          <Button
+                            variant="plain"
+                            key={t.id}
+                            className={`se-tmpl-item${active ? " is-active" : ""}`}
+                            disabled={aiGenerating}
+                            onClick={() => setSelectedId(t.id)}
+                            title={t.desc}
+                          >
+                            <span className="se-tmpl-name">
+                              <span className="se-tmpl-swatch" style={{ background: t.accentColor }} />
+                              {t.name}
+                            </span>
+                            {t.id === DEFAULT_WECHAT_TEMPLATE_ID && (
+                              <span className="se-tmpl-tag">旗舰</span>
+                            )}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                  )
+                })}
               </div>
             </aside>
 
@@ -513,6 +507,14 @@ export default function StyleEditor() {
                 <div className="se-col-head-right">
                   <Button
                     variant="plain"
+                    className={`se-preview-toggle${previewDarkMode ? " is-active" : ""}`}
+                    onClick={() => setPreviewDarkMode(d => !d)}
+                    title="模拟微信深色模式"
+                  >
+                    {previewDarkMode ? <Moon size={12} /> : <Sun size={12} />}
+                  </Button>
+                  <Button
+                    variant="plain"
                     className={`se-preview-toggle${previewMode === "components" ? " is-active" : ""}`}
                     onClick={() => setPreviewMode(m => (m === "article" ? "components" : "article"))}
                     title={previewMode === "article" ? "切换组件总览" : "切换文章预览"}
@@ -530,7 +532,7 @@ export default function StyleEditor() {
                 </div>
               </div>
 
-              <div className="se-preview-scroll">
+              <div className={`se-preview-scroll${previewDarkMode ? " is-wechat-dark" : ""}`}>
                 <div className={`se-preview-measure se-preview-measure--${previewViewport}`}>
                   <div
                     id="wemd"

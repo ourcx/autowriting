@@ -419,6 +419,28 @@
   flex-shrink: 0;
 }
 
+.se-tmpl-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 7px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.se-preview-scroll.is-wechat-dark {
+  background: var(--neutral-900);
+}
+
+.se-preview-scroll.is-wechat-dark #wemd {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+.se-preview-scroll.is-wechat-dark #wemd img {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 /* Crisp light-canvas monospace CSS editor */
 .se-code-body {
   flex: 1;

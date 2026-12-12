@@ -1,4 +1,14 @@
-export const DEFAULT_WECHAT_TEMPLATE_ID = "best-practice"
+export {
+  FLAGSHIP_EDITORIAL_TEMPLATES,
+  WECHAT_SEMANTIC_BASE_CSS,
+  TEMPLATE_CATEGORIES,
+  getTemplateCategory,
+  sortTemplatesForDisplay,
+  type TemplateCategory,
+  type TemplateCategoryMeta,
+} from "./editorialTemplates.ts"
+
+export const DEFAULT_WECHAT_TEMPLATE_ID = "editorial-emerald"
 
 export const CSS_BEST_PRACTICE = `/* ====== 默认样式 · 最佳实践 ====== */
 #wemd {

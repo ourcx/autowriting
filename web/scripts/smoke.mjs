@@ -1310,6 +1310,39 @@ cases.push({
   },
 })
 cases.push({
+  name: '刊物级模板同步与 AI 智能排版接口鉴权/校验',
+  run: async () => {
+    const unauth = await fetch(`${BASE}/api/enhance-layout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: '测试内容' }),
+    })
+    if (![401, 403].includes(unauth.status)) {
+      throw new Error(`未登录 /api/enhance-layout 期望 401/403，实际 ${unauth.status}`)
+    }
+
+    const emptyResp = await fetch(`${BASE}/api/enhance-layout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: '   ' }),
+    })
+    if (emptyResp.status !== 400) {
+      throw new Error(`空正文 /api/enhance-layout 期望 400，实际 ${emptyResp.status}`)
+    }
+
+    const tmplResp = await fetch(`${BASE}/api/templates`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    if (!tmplResp.ok) throw new Error(`GET /api/templates 失败 status=${tmplResp.status}`)
+    const list = await tmplResp.json()
+    const ids = new Set(list.map(t => t.id))
+    for (const id of ['editorial-emerald', 'latepost-ink', 'sspai-clean', 'dandu-serif', 'swiss-grid', 'morning-photo']) {
+      if (!ids.has(id)) throw new Error(`缺少内置刊物主题 ${id}`)
+    }
+  },
+})
+
+cases.push({
   name: '登出后原 Token 应立即失效',
   run: async () => {
     const logoutResponse = await fetch(`${BASE}/api/auth/logout`, {
