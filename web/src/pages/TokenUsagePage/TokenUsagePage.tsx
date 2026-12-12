@@ -4,9 +4,9 @@ import Button from "../../components/Button/Button"
  * 展示：8 指标总览、趋势、I/O 比例、模型分布、操作横向图、明细表
  */
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Zap, TrendingUp, BarChart3, RefreshCw, Cpu } from 'lucide-react'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
+import { fetchJson } from '../../utils/apiHelpers'
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -61,14 +61,14 @@ const OP_LABELS: Record<string, string> = {
   materials: '素材生成',
 }
 
-/* Clay 品牌色（hex，recharts 不支持 CSS var）*/
+/* Refactoring UI 克制图表色板（hex，recharts 不支持 CSS var）*/
 const CLAY_HEX = [
-  '#a4d4c5', // mint
-  '#ffb084', // peach
-  '#e8b94a', // ochre
-  '#ff4d8b', // pink
-  '#ff6b5a', // coral
-  '#b8a4ed', // lavender（仅图表内部用）
+  '#065f46', // brand-800
+  '#059669', // brand-600
+  '#d97706', // amber-600
+  '#4f46e5', // indigo-600
+  '#0284c7', // sky-600
+  '#7c3aed', // violet-600
 ]
 function clayColor(idx: number) { return CLAY_HEX[idx % CLAY_HEX.length] }
 
@@ -103,12 +103,12 @@ function TrendTooltip({ active, payload, label }: any) {
     <div className="tu-tooltip">
       <div className="tu-tt-date">{label}</div>
       <div className="tu-tt-row">
-        <span className="tu-tt-dot" style={{ background: '#a4d4c5' }} />
+        <span className="tu-tt-dot" style={{ background: '#059669' }} />
         <span>Tokens</span>
         <strong>{fmtNum(tokens)}</strong>
       </div>
       <div className="tu-tt-row">
-        <span className="tu-tt-dot" style={{ background: '#ff4d8b' }} />
+        <span className="tu-tt-dot" style={{ background: '#d97706' }} />
         <span>调用</span>
         <strong>{calls} 次</strong>
       </div>
@@ -141,23 +141,15 @@ function OpTooltip({ active, payload }: any) {
    主组件
 ══════════════════════════════════════════════ */
 export default function TokenUsagePage() {
-  const navigate = useNavigate()
-
   const [data,    setData]    = useState<UsageData | null>(null)
   const [loading, setLoading] = useState(true)
   const [days,    setDays]    = useState(30)
 
-  function authHeaders(): Record<string, string> {
-    const token = localStorage.getItem('auth_token')
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  }
-
   async function fetchUsage(d: number) {
     setLoading(true)
     try {
-      const res = await fetch(`/api/settings/token-usage?days=${d}`, { headers: authHeaders() })
-      if (!res.ok) throw new Error('拉取失败')
-      setData(await res.json())
+      const json = await fetchJson<UsageData>(`/api/settings/token-usage?days=${d}`)
+      setData(json)
     } catch { setData(null) }
     finally  { setLoading(false) }
   }
@@ -228,23 +220,27 @@ export default function TokenUsagePage() {
   }))
 
   return (
-    <div className="tu-root">
-
-      <PageHeader
-        title="Token 用量"
-        icon={<Zap size={15} className="tu-header-icon" />}
-        onBack={() => navigate(-1)}
-        actions={<div className="tu-days-switch">
-          {[7, 30, 90].map(d => (
-            <Button variant="plain"
-              key={d}
-              className={`tu-day-btn${days === d ? ' tu-day-btn--active' : ''}`}
-              aria-pressed={days === d}
-              onClick={() => setDays(d)}
-            >{d}天</Button>
-          ))}
-        </div>}
-      />
+    <WorkspaceLayout activePath="/token-usage" breadcrumb="Token 用量">
+      <div className="tu-root">
+        <div className="ws-page tu-page">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">Token 用量</h1>
+              <p className="ws-page-sub">查看近 {days} 天的模型调用趋势、输入输出占比与各项写作操作消耗明细。</p>
+            </div>
+            <div className="ws-page-actions">
+              <div className="tu-days-switch">
+                {[7, 30, 90].map(d => (
+                  <Button variant="plain"
+                    key={d}
+                    className={`tu-day-btn${days === d ? ' tu-day-btn--active' : ''}`}
+                    aria-pressed={days === d}
+                    onClick={() => setDays(d)}
+                  >{d}天</Button>
+                ))}
+              </div>
+            </div>
+          </header>
 
       {/* ══ 加载 ══ */}
       {loading && (
@@ -273,8 +269,6 @@ export default function TokenUsagePage() {
       {/* ══ 主体内容 ══ */}
       {!loading && data && hasUsage && (
         <main className="tu-body">
-
-          <h1 className="tu-heading">用量概览</h1>
           <div className="tu-kpi-grid">
             <div className="tu-kpi">
               <div className="tu-kpi-label">总消耗</div>
@@ -343,38 +337,38 @@ export default function TokenUsagePage() {
                     <ComposedChart
                       data={chartData}
                       barCategoryGap="32%"
-                      margin={{ top: 4, right: 16, left: -10, bottom: 0 }}
+                      margin={{ top: 4, right: 16, left: 4, bottom: 0 }}
                     >
-                      <CartesianGrid vertical={false} stroke="#e5e5e5" strokeDasharray="3 3" />
+                      <CartesianGrid vertical={false} stroke="#eaeae5" strokeDasharray="3 3" />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 10, fill: '#9a9a9a' }}
+                        tick={{ fontSize: 11, fill: '#9d9d94' }}
                         axisLine={false}
                         tickLine={false}
                         interval={chartData.length > 20 ? 4 : chartData.length > 10 ? 2 : 0}
                       />
                       <YAxis
                         yAxisId="left"
-                        tick={{ fontSize: 10, fill: '#9a9a9a' }}
+                        tick={{ fontSize: 11, fill: '#9d9d94' }}
                         axisLine={false}
                         tickLine={false}
                         tickFormatter={v => fmtNum(v)}
-                        width={44}
+                        width={52}
                       />
                       <YAxis
                         yAxisId="right"
                         orientation="right"
-                        tick={{ fontSize: 10, fill: '#ff4d8b' }}
+                        tick={{ fontSize: 11, fill: '#d97706' }}
                         axisLine={false}
                         tickLine={false}
-                        width={28}
+                        width={30}
                       />
-                      <Tooltip content={<TrendTooltip />} cursor={{ fill: '#f5f0e022' }} />
-                      <Bar yAxisId="left" dataKey="total_tokens" radius={[3, 3, 0, 0]} maxBarSize={24}>
+                      <Tooltip content={<TrendTooltip />} cursor={{ fill: 'rgba(6, 95, 70, 0.05)' }} />
+                      <Bar yAxisId="left" dataKey="total_tokens" radius={[4, 4, 0, 0]} maxBarSize={26}>
                         {chartData.map((_, i) => (
                           <Cell
                             key={i}
-                            fill={i === chartData.length - 1 ? '#e8b94a' : '#a4d4c5'}
+                            fill={i === chartData.length - 1 ? '#065f46' : '#6ee7b7'}
                           />
                         ))}
                       </Bar>
@@ -382,10 +376,10 @@ export default function TokenUsagePage() {
                         yAxisId="right"
                         type="monotone"
                         dataKey="call_count"
-                        stroke="#ff4d8b"
+                        stroke="#d97706"
                         strokeWidth={2}
                         dot={false}
-                        activeDot={{ r: 4, fill: '#ff4d8b' }}
+                        activeDot={{ r: 4, fill: '#d97706' }}
                       />
                     </ComposedChart>
                   </ResponsiveContainer>
@@ -597,6 +591,8 @@ export default function TokenUsagePage() {
 
         </main>
       )}
-    </div>
+        </div>
+      </div>
+    </WorkspaceLayout>
   )
 }

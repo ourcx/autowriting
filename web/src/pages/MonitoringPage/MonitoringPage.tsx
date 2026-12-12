@@ -1,9 +1,8 @@
 import Button from "../../components/Button/Button"
 import { useState, useEffect } from 'react'
 import { AlertCircle, Activity, Zap, TrendingUp, RefreshCw } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
 import axios, { AxiosError } from 'axios'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import './MonitoringPage.css'
 
 interface LogEntry {
@@ -22,7 +21,6 @@ interface Alert {
 }
 
 export default function MonitoringPage() {
-  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<'logs' | 'metrics' | 'alerts' | 'health'>('metrics')
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [metrics, setMetrics] = useState<any>(null)
@@ -122,13 +120,9 @@ export default function MonitoringPage() {
   })
 
   return (
-    <div className="monitoring-page">
-      <PageHeader
-        title="系统监控"
-        icon={<Activity size={16} />}
-        onBack={() => navigate('/admin')}
-      />
-      <div className="monitoring-container">
+    <WorkspaceLayout activePath="/monitoring" breadcrumb="系统监控">
+      <div className="monitoring-page">
+        <div className="ws-page monitoring-container">
         {/* 页面标题 */}
         <div className="monitoring-header">
           <h1 className="monitoring-title">系统监控</h1>
@@ -370,5 +364,6 @@ export default function MonitoringPage() {
         )}
       </div>
     </div>
+    </WorkspaceLayout>
   )
 }

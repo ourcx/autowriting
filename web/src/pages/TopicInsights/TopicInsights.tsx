@@ -33,7 +33,7 @@ import {
 import { useAuth } from "../../store/useAuth"
 import { analyzeTopic, rankWechatArticles, topicBrief, wechatAnalyticsSchema, type WechatAnalyticsSnapshot } from "../../../shared/wechatAnalytics"
 import Button from "../../components/Button/Button"
-import PageHeader from "../../components/PageHeader/PageHeader"
+import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import { toast } from "../../components/Toast/Toast"
 import { articleEditorUrl } from "../../utils/articleNavigation"
 import "./TopicInsights.css"
@@ -202,15 +202,18 @@ export default function TopicInsights() {
     finally { setBusy(false) }
   }
 
-  return <main className="topic-page">
-    <PageHeader
-      title="账号观察"
-      icon={<BarChart3 size={16}/>}
-      backLabel="返回工作台"
-      onBack={() => navigate("/")}
-      actions={<a className="topic-header-action" href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">微信后台<ExternalLink size={14}/></a>}
-    />
-    <div className="topic-content">
+  return <WorkspaceLayout activePath="/insights" breadcrumb="数据看板">
+    <main className="topic-page">
+      <div className="ws-page topic-content">
+        <header className="ws-page-head">
+          <div className="ws-page-head-copy">
+            <h1 className="ws-page-title">数据看板</h1>
+            <p className="ws-page-sub">同步微信阅读、分享与流量来源表现，按主题筛选高关注文章并生成下一篇选题任务。</p>
+          </div>
+          <div className="ws-page-actions">
+            <a className="topic-header-action" href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">微信后台<ExternalLink size={14}/></a>
+          </div>
+        </header>
     <section className="topic-sync" aria-label="微信数据同步">
       <div className={`topic-sync-state topic-sync-state--${state.status}`}><span />
         <strong>{state.status === "collecting" ? "正在同步" : state.status === "failed" ? "同步中断" : state.lastSuccessAt ? `上次同步 ${new Date(state.lastSuccessAt).toLocaleString()}` : "尚未同步"}</strong>
@@ -385,6 +388,7 @@ export default function TopicInsights() {
         </aside>
       </section>
     </> : <div className="topic-empty"><h2>暂无文章数据</h2><p>同步微信数据或导入离线快照，即可按主题筛选文章并整理选题。</p></div>}
-    </div>
-  </main>
+      </div>
+    </main>
+  </WorkspaceLayout>
 }

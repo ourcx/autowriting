@@ -1,34 +1,32 @@
 /* ===== Monitoring Page — Clay Design System ===== */
 .monitoring-page {
-  min-height: 100vh;
+  min-height: 100%;
   background: var(--color-canvas);
 }
 
 .monitoring-container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 40px clamp(16px, 4vw, 40px) 80px;
+  width: 100%;
 }
 
 /* ---- Header ---- */
 .monitoring-header {
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .monitoring-title {
-  font-size: var(--type-page-title);
-  font-weight: 500;
+  font-size: 26px;
+  font-weight: 700;
   color: var(--color-ink);
-  margin: 0 0 12px 0;
-  letter-spacing: -0.5px;
-  line-height: 1.3;
+  margin: 0 0 6px 0;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
 }
 
 .monitoring-subtitle {
-  font-size: 15px;
-  color: var(--color-body);
+  font-size: 13.5px;
+  color: var(--color-muted);
   margin: 0;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 /* ---- Tabs Navigation ---- */
@@ -93,10 +91,11 @@
 
 /* ---- Cards ---- */
 .monitoring-card {
-  background: var(--color-canvas);
-  border: 1px solid var(--color-hairline);
-  border-radius: 16px;
-  padding: 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 22px 24px;
 }
 
 .monitoring-card-title {

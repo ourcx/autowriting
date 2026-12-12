@@ -1,12 +1,11 @@
 import { Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   Plus, Edit2, Trash2, Copy, History, Eye, EyeOff,
   RotateCcw, CheckCircle, Zap, Search,
 } from 'lucide-react'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import { fetchJson } from '../../utils/apiHelpers'
 import '../../styles/PromptsPage.css'
 
@@ -66,7 +65,6 @@ const PROMPT_USAGE_TIPS: Record<string, string> = {
 }
 
 export default function PromptsPage() {
-  const navigate = useNavigate()
   const [prompts, setPrompts] = useState<Prompt[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
@@ -262,10 +260,12 @@ export default function PromptsPage() {
 
   if (loading) {
     return (
-      <div className="pp-root pp-loading">
-        <div className="pp-loading-dot" />
-        <span>加载中...</span>
-      </div>
+      <WorkspaceLayout activePath="/prompts" breadcrumb="提示词" fullBleed>
+        <div className="pp-root pp-loading">
+          <div className="pp-loading-dot" />
+          <span>加载中...</span>
+        </div>
+      </WorkspaceLayout>
     )
   }
 
@@ -554,21 +554,22 @@ export default function PromptsPage() {
   })()
 
   return (
-    <div className="pp-root">
-      {/* Toast */}
-      {toast && (
-        <div className={`pp-toast pp-toast--${toast.type}`}>{toast.msg}</div>
-      )}
-
-      <PageHeader
-        title="提示词管理"
-        icon={<Zap size={15} />}
-        onBack={() => navigate(-1)}
-        actions={<Button variant="plain" className="pp-create-btn" onClick={handleCreateNew}>
+    <WorkspaceLayout
+      activePath="/prompts"
+      breadcrumb="提示词"
+      fullBleed
+      headerActions={
+        <Button variant="plain" className="pp-create-btn" onClick={handleCreateNew}>
           <Plus size={14} />
           新建提示词
-        </Button>}
-      />
+        </Button>
+      }
+    >
+      <div className="pp-root">
+        {/* Toast */}
+        {toast && (
+          <div className={`pp-toast pp-toast--${toast.type}`}>{toast.msg}</div>
+        )}
 
       <div className="pp-body">
         {/* 左侧列表 */}
@@ -637,6 +638,7 @@ export default function PromptsPage() {
           {rightContent}
         </main>
       </div>
-    </div>
+      </div>
+    </WorkspaceLayout>
   )
 }

@@ -1,29 +1,32 @@
 .ashell-root {
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
   background: var(--color-canvas);
   color: var(--color-ink);
   overflow: hidden;
 }
 
-/* ── 左侧导航栏（低调退居幕后，衬托右侧白色卡片主内容） ── */
-.ashell-sidebar {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--color-surface-soft);
-  border-right: 1px solid rgba(22, 22, 20, 0.07);
-  padding: 14px 12px 12px;
-  gap: 12px;
-}
-
-.ashell-brand-row {
+/* ── 顶部通栏导航（与 Penpot 56px 白色顶栏 1:1） ── */
+.ashell-topbar {
+  flex: 0 0 56px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px 6px;
+  gap: 16px;
+  padding: 0 24px 0 18px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--neutral-200);
+  z-index: 30;
+}
+
+.ashell-topbar-left,
+.ashell-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }
 
 .ashell-brand {
@@ -34,9 +37,10 @@
   background: transparent;
   color: var(--color-ink);
   cursor: pointer;
-  padding: 2px;
+  padding: 2px 4px;
   border-radius: var(--rounded-sm);
-  transition: opacity 150ms ease;
+  transition: opacity 140ms ease;
+  flex-shrink: 0;
 }
 
 .ashell-brand:hover {
@@ -54,7 +58,7 @@
   font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 3px rgba(6, 78, 59, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 3px rgba(6, 78, 59, 0.24);
 }
 
 .ashell-brand-name {
@@ -64,6 +68,115 @@
   color: var(--color-ink);
 }
 
+.ashell-topbar-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--neutral-200);
+  flex-shrink: 0;
+}
+
+.ashell-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.ashell-crumb-root {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: var(--rounded-xs);
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.ashell-crumb-root:hover {
+  color: var(--color-ink);
+  background: var(--neutral-100);
+}
+
+.ashell-crumb-sep {
+  color: var(--color-muted-soft);
+  flex-shrink: 0;
+}
+
+.ashell-crumb-current {
+  color: var(--color-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ashell-topbar-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-pill);
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  flex-shrink: 0;
+}
+
+.ashell-topbar-user:hover {
+  background: var(--neutral-100);
+  border-color: var(--neutral-200);
+}
+
+.ashell-topbar-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--brand-100);
+}
+
+.ashell-topbar-username {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-body-strong);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 下方主体：左侧安静 220px 导航 + 右侧画布 ── */
+.ashell-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.ashell-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-surface-soft);
+  border-right: 1px solid var(--neutral-200);
+  padding: 16px 12px 12px;
+  gap: 10px;
+}
+
+.ashell-mobile-head,
 .ashell-mobile-close,
 .ashell-mobile-trigger,
 .ashell-backdrop {
@@ -76,8 +189,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 4px 2px 12px;
+  gap: 16px;
+  padding: 0 2px 12px;
 }
 
 .ashell-nav::-webkit-scrollbar {
@@ -92,7 +205,7 @@
 .ashell-section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ashell-section-title {
@@ -116,7 +229,7 @@
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 35px;
+  min-height: 34px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--rounded-sm);
@@ -195,7 +308,7 @@
   flex-shrink: 0;
 }
 
-/* ── 底部用户信息条 ── */
+/* ── 底部工作区信息条 ── */
 .ashell-sidebar-footer {
   display: flex;
   align-items: center;
@@ -209,7 +322,6 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
   padding: 6px 8px;
   border: 0;
   border-radius: var(--rounded-sm);
@@ -221,20 +333,6 @@
 
 .ashell-user-card:hover {
   background: rgba(22, 22, 20, 0.045);
-}
-
-.ashell-user-avatar {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--color-surface);
-  color: var(--brand-800);
-  font-size: 12px;
-  font-weight: 700;
-  box-shadow: var(--shadow-xs);
 }
 
 .ashell-user-info {
@@ -250,7 +348,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 
 .ashell-user-info small {
@@ -259,7 +357,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .ashell-footer-actions {
@@ -286,103 +384,132 @@
   color: var(--color-ink);
 }
 
-/* ── 右侧主画布与顶栏 ── */
-.ashell-stage {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.ashell-topbar {
-  flex: 0 0 56px;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 28px;
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(22, 22, 20, 0.065);
-  z-index: 20;
-}
-
-.ashell-topbar-left,
-.ashell-topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.ashell-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  min-width: 0;
-}
-
-.ashell-crumb-root {
-  color: var(--color-muted);
-  font-weight: 500;
-}
-
-.ashell-crumb-sep {
-  color: var(--color-muted-soft);
-}
-
-.ashell-crumb-current {
-  color: var(--color-ink);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/* ── 右侧主画布滚动区 ── */
 .ashell-body {
-  flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  background: var(--color-canvas);
+}
+
+.ashell-body--bleed {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── 统一工作区页面抬头与容器（与 Penpot 28px H1 + 副标题 + 右侧主次按钮 1:1） ── */
+.ws-page {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 36px 56px;
+}
+
+.ws-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+.ws-page-head-copy {
+  min-width: 0;
+}
+
+.ws-page-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  color: var(--color-ink);
+}
+
+.ws-page-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--color-muted);
+}
+
+.ws-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-surface-card {
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 /* ── 平板与移动端抽屉 ── */
 @media (max-width: 960px) {
   .ashell-root {
-    grid-template-columns: minmax(0, 1fr);
     height: auto;
     min-height: 100dvh;
     overflow: visible;
   }
 
-  .ashell-stage {
+  .ashell-root--bleed {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .ashell-topbar {
+    position: sticky;
+    top: 0;
+    padding: 0 14px;
+  }
+
+  .ashell-topbar-sep,
+  .ashell-topbar-username {
+    display: none;
+  }
+
+  .ashell-workspace {
+    grid-template-columns: minmax(0, 1fr);
     overflow: visible;
+  }
+
+  .ashell-root--bleed .ashell-workspace {
+    overflow: hidden;
   }
 
   .ashell-body {
     overflow: visible;
   }
 
-  .ashell-topbar {
-    position: sticky;
-    top: 0;
-    padding: 0 16px;
+  .ashell-body--bleed {
+    overflow: hidden;
   }
 
   .ashell-mobile-trigger {
     display: grid;
     place-items: center;
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--color-hairline);
     border-radius: var(--rounded-sm);
     background: var(--color-surface);
     color: var(--color-ink);
     cursor: pointer;
     box-shadow: var(--shadow-btn-secondary);
+    flex-shrink: 0;
+  }
+
+  .ashell-mobile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px 8px;
   }
 
   .ashell-sidebar {
@@ -432,6 +559,14 @@
   .ashell-nav-item {
     min-height: 42px;
     font-size: 14px;
+  }
+
+  .ws-page {
+    padding: 18px 16px 40px;
+  }
+
+  .ws-page-title {
+    font-size: 22px;
   }
 }
 

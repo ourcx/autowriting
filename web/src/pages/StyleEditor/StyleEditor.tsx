@@ -3,7 +3,6 @@ import Button from "../../components/Button/Button"
 import { generateArticleStyle, extractErrorMessage } from "../../utils/apiHelpers"
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   Plus,
   Trash2,
@@ -20,7 +19,7 @@ import {
   Smartphone,
 } from 'lucide-react'
 import { toast, showConfirm } from '../../components/Toast/Toast'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import { loadAIConfig } from '../../utils/aiConfig'
 import {
   TemplateItem,
@@ -40,8 +39,6 @@ import './StyleEditor.css'
 // ── 组件 ──────────────────────────────────────────────────────────────────
 
 export default function StyleEditor() {
-  const navigate = useNavigate()
-
   const [templates, setTemplates] = useState<TemplateItem[]>([])
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_WECHAT_TEMPLATE_ID)
   const [editName, setEditName] = useState('')
@@ -282,41 +279,40 @@ export default function StyleEditor() {
   const builtinList = templates.filter(t => t.isBuiltin)
   const customList = templates.filter(t => !t.isBuiltin)
 
-  return (
-    <div className="se-root">
-      <PageHeader
-        title={(
-          <div className="se-header-title">
-            <span className="se-header-section">样式管理</span>
-            <span className="se-header-name">{editName || '未命名'}</span>
-            {isDirty && <span className="se-unsaved" role="status">未保存</span>}
-          </div>
-        )}
-        onBack={() => navigate(-1)}
-        actions={<div className="se-header-actions">
-          {isBuiltin ? (
-            <Button variant="secondary" onClick={handleClone} disabled={aiGenerating}>
-              <Copy size={14} />
-              克隆此模板
-            </Button>
-          ) : (
-            <>
-              <Button variant="danger" onClick={handleDelete}>
-                <Trash2 size={14} />
-                删除
-              </Button>
-              <Button variant="primary"
-                onClick={handleSave}
-                disabled={!isDirty && !saved}
-              >
-                {saved ? <Check size={14} /> : <Save size={14} />}
-                {saved ? '已保存' : '保存'}
-              </Button>
-            </>
-          )}
-        </div>}
-      />
+  const headerActions = (
+    <div className="se-header-actions">
+      {isDirty && <span className="se-unsaved" role="status">未保存</span>}
+      {isBuiltin ? (
+        <Button variant="secondary" onClick={handleClone} disabled={aiGenerating}>
+          <Copy size={14} />
+          克隆此模板
+        </Button>
+      ) : (
+        <>
+          <Button variant="danger" onClick={handleDelete}>
+            <Trash2 size={14} />
+            删除
+          </Button>
+          <Button variant="primary"
+            onClick={handleSave}
+            disabled={!isDirty && !saved}
+          >
+            {saved ? <Check size={14} /> : <Save size={14} />}
+            {saved ? '已保存' : '保存'}
+          </Button>
+        </>
+      )}
+    </div>
+  )
 
+  return (
+    <WorkspaceLayout
+      activePath="/styles"
+      breadcrumb={`样式库 · ${editName || '未命名'}`}
+      headerActions={headerActions}
+      fullBleed
+    >
+      <div className="se-root">
       <div className="se-body">
         {/* ── 左侧模板列表 ── */}
         <aside className="se-sidebar" style={{ width: sidebarWidth }}>
@@ -589,6 +585,7 @@ export default function StyleEditor() {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </WorkspaceLayout>
   )
 }

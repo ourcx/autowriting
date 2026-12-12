@@ -1,6 +1,6 @@
 .topic-page {
   width: 100%;
-  min-height: 100vh;
+  min-height: 100%;
   margin: 0;
   padding: 0;
   color: var(--color-ink);
@@ -8,9 +8,7 @@
 }
 
 .topic-content {
-  width: min(100%, 1280px);
-  margin: 0 auto;
-  padding: var(--spacing-xl) var(--spacing-lg) 80px;
+  width: 100%;
 }
 
 .topic-page,
@@ -32,29 +30,31 @@
 
 .topic-header-action {
   display: inline-flex;
-  min-height: 36px;
+  height: 36px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-  color: var(--color-ink);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  color: var(--color-body-strong);
   text-decoration: none;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+  box-shadow: var(--shadow-btn-secondary);
 }
 
 .topic-sync {
-  min-height: 88px;
+  min-height: 80px;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 20px;
-  border: 1px solid var(--color-hairline);
+  padding: 18px 22px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
-  background: var(--color-surface-soft);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
   color: var(--color-ink);
 }
 

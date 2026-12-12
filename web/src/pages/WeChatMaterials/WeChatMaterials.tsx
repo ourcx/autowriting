@@ -28,7 +28,7 @@ import {
   Video,
   X,
 } from 'lucide-react'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import { toast } from '../../components/Toast/Toast'
 import { fetchBlob, fetchJson } from '../../utils/apiHelpers'
 import './WeChatMaterials.css'
@@ -278,6 +278,7 @@ export default function WeChatMaterials() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({})
 
   const [detail, setDetail] = useState<MaterialDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -522,15 +523,22 @@ export default function WeChatMaterials() {
 
   if (bound === false) {
     return (
-      <div className="wm-root">
-        <PageHeader title="公众号素材" onBack={() => navigate(-1)} />
-        <div className="wm-empty">
-          <div className="wm-empty-icon" aria-hidden="true"><FileImage size={20} /></div>
-          <h2 className="wm-empty-title">绑定公众号</h2>
-          <p className="wm-empty-desc">绑定后可上传正文图片，并查看公众号里的永久素材。</p>
-          <Button variant="plain" className="wm-primary-btn" onClick={() => navigate('/account')}>前往绑定</Button>
-        </div>
-      </div>
+      <WorkspaceLayout activePath="/wechat/materials" breadcrumb="公众号素材">
+        <main className="ws-page wm-page">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">公众号素材</h1>
+              <p className="ws-page-sub">上传文章正文插图或永久素材，统一检索并复制图片地址与 media_id。</p>
+            </div>
+          </header>
+          <div className="wm-empty ws-surface-card">
+            <img className="wm-empty-art" src="/assets/ui/empty-desk.webp" alt="" aria-hidden="true" />
+            <h2 className="wm-empty-title">先连接微信公众号</h2>
+            <p className="wm-empty-desc">绑定公众号 AppID 与 AppSecret 后，即可直接上传正文插图、管理永久图片/音视频与图文素材。</p>
+            <Button variant="plain" className="wm-primary-btn" onClick={() => navigate('/account')}>前往连接公众号</Button>
+          </div>
+        </main>
+      </WorkspaceLayout>
     )
   }
 
@@ -544,174 +552,190 @@ export default function WeChatMaterials() {
   }, detail.type) : ''
 
   return (
-    <div className="wm-root">
-      <PageHeader
-        title="公众号素材"
-        onBack={() => navigate(-1)}
-        actions={
-          <>
-          <Button variant="plain" className="wm-secondary-btn" onClick={() => navigate('/drafts')}>
-            草稿箱
-          </Button>
-          <Button variant="plain" className="wm-secondary-btn" disabled={loading} onClick={() => fetchMaterials(0, true)}>
-            <RefreshCw size={14} className={loading ? 'wm-spin' : ''} />
-            刷新
-          </Button>
-          </>
-        }
-      />
-
-      <main className="wm-main">
-        <div className="wm-section-heading"><h2>上传素材</h2></div>
-        <section className="wm-tool-grid">
-          <article className="wm-panel wm-panel--feature">
-            <h3>正文图片</h3>
-            <p>用于文章内插图。上传后可以复制微信图片地址。</p>
-            <div className="wm-upload-stack">
-              <MaterialDropzone
-                accept="image/*"
-                file={contentImageFile}
-                imageOnly
-                inputRef={contentFileInputRef}
-                onFile={setContentImageFile}
-              />
-              <div className="wm-upload-footer">
-                <span>支持 JPG、PNG，服务端会自动压缩到微信要求</span>
-                <Button variant="plain" className="wm-primary-btn" disabled={contentImageUploading || !contentImageFile} onClick={handleUploadContentImage}>
-                  {contentImageUploading ? <Loader2 size={14} className="wm-spin" /> : <Upload size={14} />}
-                  {contentImageUploading ? '上传中...' : '上传正文图片'}
-                </Button>
-              </div>
+    <WorkspaceLayout activePath="/wechat/materials" breadcrumb="公众号素材">
+      <div className="wm-root">
+        <main className="ws-page wm-main">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">公众号素材</h1>
+              <p className="ws-page-sub">上传文章正文插图或永久素材，统一管理图片、音频、视频与图文资源。</p>
             </div>
-            {contentImageUrl ? (
-              <div className="wm-result">
-                <div className="wm-result-head">
-                  <span>微信正文图片 URL</span>
-                  <Button variant="plain" className="wm-chip-btn" onClick={() => setContentImageUrl('')}>
-                    <X size={13} />
-                    清空
-                  </Button>
+            <div className="ws-page-actions">
+              <Button variant="plain" className="wm-secondary-btn" onClick={() => navigate('/drafts')}>
+                <FileText size={14} />
+                微信草稿
+              </Button>
+              <Button variant="plain" className="wm-secondary-btn" disabled={loading} onClick={() => fetchMaterials(0, true)}>
+                <RefreshCw size={14} className={loading ? 'wm-spin' : ''} />
+                刷新
+              </Button>
+            </div>
+          </header>
+
+          <section className="wm-tool-grid" aria-label="上传素材">
+            <article className="wm-panel wm-panel--feature">
+              <div className="wm-panel-head">
+                <div>
+                  <h3>正文图片</h3>
+                  <p>用于文章内插图，上传后直接复制微信图片 URL。</p>
                 </div>
-                <code>{contentImageUrl}</code>
-                <div className="wm-action-row">
-                  <Button variant="plain" className="wm-chip-btn" onClick={() => copyText(contentImageUrl, '已复制正文图片 URL')}>
-                    <Link2 size={13} />
-                    复制 URL
+                <span className="wm-panel-tag">不占永久配额</span>
+              </div>
+              <div className="wm-upload-stack">
+                <MaterialDropzone
+                  accept="image/*"
+                  file={contentImageFile}
+                  imageOnly
+                  inputRef={contentFileInputRef}
+                  onFile={setContentImageFile}
+                />
+                <div className="wm-upload-footer">
+                  <span>支持 JPG、PNG，服务端会自动压缩到微信要求</span>
+                  <Button variant="plain" className="wm-primary-btn" disabled={contentImageUploading || !contentImageFile} onClick={handleUploadContentImage}>
+                    {contentImageUploading ? <Loader2 size={14} className="wm-spin" /> : <Upload size={14} />}
+                    {contentImageUploading ? '上传中...' : '上传正文图片'}
                   </Button>
-                  <Button variant="plain" className="wm-chip-btn" onClick={() => copyText(`![${contentImageAlt.replace(/[[\]]/g, '')}](${contentImageUrl})`, '已复制 Markdown 图片语法')}>
-                    <Copy size={13} />
-                    复制 Markdown
-                  </Button>
-                  <Button variant="plain" className="wm-chip-btn" onClick={() => copyText(`<img src="${contentImageUrl}" alt="${escapeHtmlAttribute(contentImageAlt)}" />`, '已复制 HTML 图片代码')}>
-                    <Copy size={13} />
-                    复制 HTML
-                  </Button>
-                  <a className="wm-chip-btn" href={contentImageUrl} target="_blank" rel="noreferrer">
-                    <ExternalLink size={13} />
-                    打开图片
-                  </a>
                 </div>
               </div>
-            ) : null}
-          </article>
-
-          <article className="wm-panel wm-panel--feature">
-            <h3>永久素材</h3>
-            <p>用于封面、缩略图、音频和视频。上传后可以复制 media_id。</p>
-            <div className="wm-upload-stack">
-              <label className="wm-field">
-                <span>素材类型</span>
-                <SelectField
-                  value={uploadType}
-                  onChange={e => {
-                    setUploadType(e.target.value as UploadMaterialType)
-                    setUploadFile(null)
-                    if (materialFileInputRef.current) materialFileInputRef.current.value = ''
-                  }}
-                >
-                  <option value="image">图片</option>
-                  <option value="voice">音频</option>
-                  <option value="video">视频</option>
-                </SelectField>
-              </label>
-              <MaterialDropzone
-                accept={uploadAccept(uploadType)}
-                file={uploadFile}
-                imageOnly={uploadType === 'image'}
-                inputRef={materialFileInputRef}
-                onFile={setUploadFile}
-              />
-              {uploadType === 'video' ? (
-                <div className="wm-form-grid">
-                  <label className="wm-field">
-                    <span>视频标题</span>
-                    <Input
-                      type="text"
-                      value={uploadTitle}
-                      onChange={e => setUploadTitle(e.target.value)}
-                      placeholder="填写视频标题"
-                    />
-                  </label>
-                  <label className="wm-field">
-                    <span>视频简介</span>
-                    <Input
-                      type="text"
-                      value={uploadIntroduction}
-                      onChange={e => setUploadIntroduction(e.target.value)}
-                      placeholder="填写视频简介"
-                    />
-                  </label>
+              {contentImageUrl ? (
+                <div className="wm-result">
+                  <div className="wm-result-head">
+                    <span>微信正文图片 URL</span>
+                    <Button variant="plain" className="wm-chip-btn" onClick={() => setContentImageUrl('')}>
+                      <X size={13} />
+                      清空
+                    </Button>
+                  </div>
+                  <code>{contentImageUrl}</code>
+                  <div className="wm-action-row">
+                    <Button variant="plain" className="wm-chip-btn" onClick={() => copyText(contentImageUrl, '已复制正文图片 URL')}>
+                      <Link2 size={13} />
+                      复制 URL
+                    </Button>
+                    <Button variant="plain" className="wm-chip-btn" onClick={() => copyText(`![${contentImageAlt.replace(/[[\]]/g, '')}](${contentImageUrl})`, '已复制 Markdown 图片语法')}>
+                      <Copy size={13} />
+                      复制 Markdown
+                    </Button>
+                    <Button variant="plain" className="wm-chip-btn" onClick={() => copyText(`<img src="${contentImageUrl}" alt="${escapeHtmlAttribute(contentImageAlt)}" />`, '已复制 HTML 图片代码')}>
+                      <Copy size={13} />
+                      复制 HTML
+                    </Button>
+                    <a className="wm-chip-btn" href={contentImageUrl} target="_blank" rel="noreferrer">
+                      <ExternalLink size={13} />
+                      打开图片
+                    </a>
+                  </div>
                 </div>
               ) : null}
-              <div className="wm-upload-footer">
-                <Button variant="plain" className="wm-primary-btn" disabled={uploading || !uploadFile} onClick={handleUploadMaterial}>
-                  {uploading ? <Loader2 size={14} className="wm-spin" /> : <Upload size={14} />}
-                  {uploading ? '上传中...' : '上传永久素材'}
-                </Button>
+            </article>
+
+            <article className="wm-panel wm-panel--feature">
+              <div className="wm-panel-head">
+                <div>
+                  <h3>永久素材</h3>
+                  <p>用于封面、缩略图、音频和视频，上传后可复制 media_id。</p>
+                </div>
+                <label className="wm-inline-select">
+                  <span className="wm-sr-only">素材类型</span>
+                  <SelectField
+                    value={uploadType}
+                    aria-label="永久素材类型"
+                    onChange={e => {
+                      setUploadType(e.target.value as UploadMaterialType)
+                      setUploadFile(null)
+                      if (materialFileInputRef.current) materialFileInputRef.current.value = ''
+                    }}
+                  >
+                    <option value="image">图片</option>
+                    <option value="voice">音频</option>
+                    <option value="video">视频</option>
+                  </SelectField>
+                </label>
+              </div>
+              <div className="wm-upload-stack">
+                <MaterialDropzone
+                  accept={uploadAccept(uploadType)}
+                  file={uploadFile}
+                  imageOnly={uploadType === 'image'}
+                  inputRef={materialFileInputRef}
+                  onFile={setUploadFile}
+                />
+                {uploadType === 'video' ? (
+                  <div className="wm-form-grid">
+                    <label className="wm-field">
+                      <span>视频标题</span>
+                      <Input
+                        type="text"
+                        value={uploadTitle}
+                        onChange={e => setUploadTitle(e.target.value)}
+                        placeholder="填写视频标题"
+                      />
+                    </label>
+                    <label className="wm-field">
+                      <span>视频简介</span>
+                      <Input
+                        type="text"
+                        value={uploadIntroduction}
+                        onChange={e => setUploadIntroduction(e.target.value)}
+                        placeholder="填写视频简介"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+                <div className="wm-upload-footer">
+                  <span>上传成功后会同步出现在下方永久素材库中</span>
+                  <Button variant="plain" className="wm-primary-btn" disabled={uploading || !uploadFile} onClick={handleUploadMaterial}>
+                    {uploading ? <Loader2 size={14} className="wm-spin" /> : <Upload size={14} />}
+                    {uploading ? '上传中...' : '上传永久素材'}
+                  </Button>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          {error ? (
+            <div className="wm-error-bar">
+              <span>{error}</span>
+              <Button variant="plain" onClick={() => fetchMaterials(0, true)}>重试</Button>
+            </div>
+          ) : null}
+
+          <section className="wm-board ws-surface-card" aria-label="素材库">
+            <div className="wm-board-head">
+              <div className="wm-board-title-row">
+                <h2>素材库</h2>
+                <span className="wm-toolbar-meta">
+                  已加载 {items.length} / {total || 0} 个{search.trim() ? `，命中 ${filteredItems.length} 个` : ''}
+                </span>
+              </div>
+              <div className="wm-board-toolbar">
+                <div className="wm-type-tabs" role="tablist" aria-label="素材类型">
+                  {(Object.keys(typeMeta) as MaterialType[]).map(type => {
+                    const Icon = typeMeta[type].icon
+                    return (
+                      <Button variant="plain"
+                        key={type}
+                        className={`wm-type-tab ${materialType === type ? 'is-active' : ''}`}
+                        aria-pressed={materialType === type}
+                        onClick={() => setMaterialType(type)}
+                      >
+                        <Icon size={14} />
+                        {typeMeta[type].label}
+                      </Button>
+                    )
+                  })}
+                </div>
+                <label className="wm-search">
+                  <Search size={14} />
+                  <Input
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="搜索标题、文件名或 media_id..."
+                    aria-label="搜索素材"
+                  />
+                </label>
               </div>
             </div>
-          </article>
-        </section>
-
-        {error ? (
-          <div className="wm-error-bar">
-            <span>{error}</span>
-            <Button variant="plain" onClick={() => fetchMaterials(0, true)}>重试</Button>
-          </div>
-        ) : null}
-
-        <div className="wm-section-heading"><h2>素材库</h2></div>
-        <section className="wm-board">
-          <div className="wm-board-toolbar">
-            <div className="wm-type-tabs">
-              {(Object.keys(typeMeta) as MaterialType[]).map(type => {
-                const Icon = typeMeta[type].icon
-                return (
-                  <Button variant="plain"
-                    key={type}
-                    className={`wm-type-tab ${materialType === type ? 'is-active' : ''}`}
-                    aria-pressed={materialType === type}
-                    onClick={() => setMaterialType(type)}
-                  >
-                    <Icon size={14} />
-                    {typeMeta[type].label}
-                  </Button>
-                )
-              })}
-            </div>
-            <label className="wm-search">
-              <Search size={15} />
-              <Input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="标题、文件名或 media_id"
-                aria-label="搜索素材"
-              />
-            </label>
-            <div className="wm-toolbar-meta">
-              已加载 {items.length} / {total || 0} 个{search.trim() ? `，命中 ${filteredItems.length} 个` : ''}
-            </div>
-          </div>
 
           {detail ? (
             <section className="wm-detail-strip">
@@ -845,10 +869,18 @@ export default function WeChatMaterials() {
                 {filteredItems.map(item => (
                   <article key={item.media_id} className="wm-image-card">
                     <Button variant="plain" className="wm-image-frame" onClick={() => openDetail(item)}>
-                      {item.url ? (
-                        <img src={wxImg(item.url) || item.url} alt={`${item.name || item.media_id}图片素材预览`} loading="lazy" />
+                      {item.url && !brokenImages[item.media_id] ? (
+                        <img
+                          src={wxImg(item.url) || item.url}
+                          alt={`${item.name || item.media_id}图片素材预览`}
+                          loading="lazy"
+                          onError={() => setBrokenImages(prev => (prev[item.media_id] ? prev : { ...prev, [item.media_id]: true }))}
+                        />
                       ) : (
-                        <div className="wm-image-placeholder"><FileImage size={20} /></div>
+                        <div className="wm-image-placeholder">
+                          <FileImage size={22} />
+                          <span>{item.name || '预览暂不可用'}</span>
+                        </div>
                       )}
                     </Button>
                     <div className="wm-card-body">
@@ -922,5 +954,6 @@ export default function WeChatMaterials() {
         </section>
       </main>
     </div>
+    </WorkspaceLayout>
   )
 }

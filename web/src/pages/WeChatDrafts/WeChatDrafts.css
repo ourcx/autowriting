@@ -3,9 +3,141 @@
 .wd-root {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  overflow: hidden;
+  min-height: 100%;
   background: var(--color-canvas);
+}
+
+.wd-primary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--brand-800);
+  background: var(--brand-800);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--shadow-btn-primary);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.wd-primary-action:hover {
+  background: var(--brand-900);
+  transform: translateY(-1px);
+}
+
+.wd-board {
+  overflow: hidden;
+}
+
+.wd-board-head {
+  padding: 18px 22px 0;
+  border-bottom: 1px solid var(--neutral-200);
+}
+
+.wd-board-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.wd-board-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.wd-board-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--rounded-pill);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.wd-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.wd-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 280px;
+  max-width: 100%;
+  height: 36px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  color: var(--color-muted);
+}
+
+.wd-search:focus-within {
+  background: var(--color-surface);
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.08);
+}
+
+.wd-search input,
+.wd-search .ui-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.wd-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--rounded-pill);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.wd-status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-600);
+}
+
+.wd-empty-art {
+  width: 156px;
+  height: auto;
+  border-radius: var(--rounded-md);
+  object-fit: cover;
+  margin-bottom: 4px;
 }
 
 .wd-refresh-btn {
@@ -115,11 +247,12 @@
 .wd-empty {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--spacing-xs);
-  width: min(100%, 1120px);
-  margin: 0 auto;
-  padding: var(--spacing-xxl) var(--spacing-lg);
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  max-width: 560px;
+  margin: 24px auto;
+  padding: 40px 32px;
   color: var(--color-muted);
 }
 
@@ -150,38 +283,33 @@
 
 .wd-goto-btn {
   margin-top: 8px;
-  min-height: 44px;
-  padding: 10px 20px;
-  border-radius: 12px;
-  background: var(--color-ink);
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: var(--rounded-sm);
+  background: var(--brand-800);
   color: #fff;
   border: none;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s;
+  box-shadow: var(--shadow-btn-primary);
+  transition: background-color 150ms ease, transform 150ms ease;
 }
 
 .wd-goto-btn:hover {
-  background: #2a2a2a;
+  background: var(--brand-900);
+  transform: translateY(-1px);
 }
 
 /* ── 主内容 ── */
 .wd-main {
-  flex: 1;
-  overflow-y: auto;
-  padding: 24px;
+  padding: 0;
 }
 
 .wd-list {
   display: flex;
   flex-direction: column;
-  max-width: 1072px;
-  margin: 0 auto;
-  border-radius: var(--rounded-lg);
   background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
-  overflow: hidden;
 }
 
 /* 标题、正文摘要和对应动作占同一行，便于逐篇核对。 */
@@ -313,14 +441,15 @@
 }
 
 /* ════════════════════════════════════════
-   Tab 导航 — category-tab token
+   Tab 导航 — Penpot 下划线风格
 ════════════════════════════════════════ */
 .wd-tabs {
   display: flex;
-  gap: 4px;
-  padding: 10px max(24px, calc((100% - 1072px) / 2));
-  background: var(--color-canvas);
-  border-bottom: 1px solid var(--color-hairline);
+  gap: 6px;
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
+  margin-bottom: -1px;
   flex-shrink: 0;
 }
 
@@ -328,27 +457,30 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 16px;
-  border: none;
-  border-radius: var(--rounded-pill);
+  height: 38px;
+  padding: 0 12px 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: color 140ms ease, border-color 140ms ease;
   line-height: 1.4;
 }
-.wd-tab:hover { background: var(--color-surface-soft); color: var(--color-body); }
+.wd-tab:hover { color: var(--color-ink); }
 
 .wd-tab--active {
-  background: var(--color-surface-card);
-  color: var(--color-ink);
+  background: transparent;
+  color: var(--brand-800);
+  border-bottom-color: var(--brand-800);
   font-weight: 600;
 }
 
 .wd-tab-count {
-  background: var(--color-surface-strong);
+  background: var(--neutral-150);
   color: var(--color-muted);
   font-size: 11px;
   font-weight: 600;
@@ -357,8 +489,8 @@
   line-height: 1.5;
 }
 .wd-tab--active .wd-tab-count {
-  background: var(--color-surface-strong);
-  color: var(--color-ink);
+  background: var(--brand-50);
+  color: var(--brand-800);
 }
 
 /* ════════════════════════════════════════
@@ -386,14 +518,15 @@
 .wd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .wd-btn--publish {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  border-color: var(--color-primary);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  border-color: var(--brand-200);
 }
 
 .wd-btn--publish:hover:not(:disabled) {
-  background: var(--color-primary-active);
-  border-color: var(--color-primary-active);
+  background: var(--brand-800);
+  color: #ffffff;
+  border-color: var(--brand-800);
 }
 
 /* 删除 — error 色 */

@@ -5,10 +5,10 @@ import { useNavigate } from 'react-router-dom'
 import {
   RefreshCw, FileText, Clock, Layers,
   ExternalLink, Link2, Download, Loader2, Trash2,
-  Send, Image, BookOpen, BarChart2, ChevronRight, X, ShieldCheck,
+  Send, Image, BookOpen, BarChart2, ChevronRight, X, ShieldCheck, Search,
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import { fetchJson, publishWechatDraft, saveArticle } from '../../utils/apiHelpers'
 import {
   hasWechatAnalyticsCookies,
@@ -383,18 +383,29 @@ export default function WeChatDrafts() {
     } finally { setMatDeleting(null) }
   }
 
+  /* ── 搜索过滤 & 失效缩略图兜底 ── */
+  const [searchQuery, setSearchQuery] = useState('')
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({})
+
   /* ── 未绑定 ── */
   if (bound === false) {
     return (
-      <div className="wd-root">
-        <PageHeader title="发布到公众号" onBack={() => navigate(-1)} />
-        <div className="wd-empty">
-          <div className="wd-empty-icon" aria-hidden="true"><Link2 size={20} /></div>
-          <h2 className="wd-empty-title">绑定公众号</h2>
-          <p className="wd-empty-desc">绑定后可查看微信草稿、已发布文章和永久素材。</p>
-          <Button variant="plain" className="wd-goto-btn" onClick={() => navigate('/account')}>前往绑定</Button>
-        </div>
-      </div>
+      <WorkspaceLayout activePath="/drafts" breadcrumb="微信草稿">
+        <main className="ws-page wd-page">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">微信草稿</h1>
+              <p className="ws-page-sub">确认同步结果后再决定是否发表；已发布文章与永久素材也在这里管理。</p>
+            </div>
+          </header>
+          <div className="wd-empty ws-surface-card">
+            <img className="wd-empty-art" src="/assets/ui/publish-still-life.webp" alt="" aria-hidden="true" />
+            <h2 className="wd-empty-title">先连接微信公众号</h2>
+            <p className="wd-empty-desc">绑定公众号 AppID 与 AppSecret 后，即可同步和核对微信草稿箱、已发布文章及永久素材。</p>
+            <Button variant="plain" className="wd-goto-btn" onClick={() => navigate('/account')}>前往连接公众号</Button>
+          </div>
+        </main>
+      </WorkspaceLayout>
     )
   }
 
@@ -402,52 +413,86 @@ export default function WeChatDrafts() {
   const tabs = [
     { id: 'drafts'    as TabId, label: '草稿箱',   icon: FileText, count: draftTotal },
     { id: 'published' as TabId, label: '已发布',   icon: BookOpen, count: pubTotal },
-    { id: 'materials' as TabId, label: '素材库',   icon: Image,    count: matTotal },
+    { id: 'materials' as TabId, label: '公众号素材', icon: Image,  count: matTotal },
   ]
 
+  const keyword = searchQuery.trim().toLowerCase()
+  const visibleDrafts = keyword
+    ? drafts.filter(item => `${item.title} ${item.digest}`.toLowerCase().includes(keyword))
+    : drafts
+  const visiblePubItems = keyword
+    ? pubItems.filter(item => `${item.title} ${item.digest}`.toLowerCase().includes(keyword))
+    : pubItems
+  const visibleMatItems = keyword
+    ? matItems.filter(item => `${item.name} ${item.media_id}`.toLowerCase().includes(keyword))
+    : matItems
+
   return (
-    <div className="wd-root">
+    <WorkspaceLayout activePath="/drafts" breadcrumb="微信草稿">
+      <div className="wd-root">
+        <div className="ws-page wd-page">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">微信草稿</h1>
+              <p className="ws-page-sub">确认同步结果后，再决定是否发表；已发布文章与永久素材也在这里管理。</p>
+            </div>
+            <div className="ws-page-actions">
+              <Button variant="plain"
+                className="wd-refresh-btn"
+                title="刷新"
+                aria-label="刷新"
+                disabled={draftLoading || pubLoading || matLoading}
+                onClick={() => {
+                  if (tab === 'drafts')    { setDraftOffset(0); fetchDrafts(0) }
+                  if (tab === 'published') { setPubLoaded(false); setPubOffset(0) }
+                  if (tab === 'materials') { setMatLoaded(false); setMatOffset(0) }
+                }}
+              >
+                <RefreshCw size={14} className={(draftLoading || pubLoading || matLoading) ? 'wd-spin' : ''} />
+              </Button>
+              <Button variant="plain" className="wd-refresh-btn wd-materials-btn" onClick={() => navigate('/wechat/materials')}>
+                <Image size={14} /> 素材管理
+              </Button>
+              <Button variant="plain" className="wd-primary-action" onClick={() => navigate('/account')}>
+                <Link2 size={14} /> 账号连接
+              </Button>
+            </div>
+          </header>
 
-      <PageHeader
-        title={tab === 'drafts' ? '发布到公众号' : '公众号管理'}
-        subtitle="核对微信草稿后发布；已发布文章与永久素材也在这里管理"
-        onBack={() => navigate(-1)}
-        actions={<>
-        <Button variant="plain"
-          className="wd-refresh-btn"
-          title="刷新"
-          disabled={draftLoading || pubLoading || matLoading}
-          onClick={() => {
-            if (tab === 'drafts')    { setDraftOffset(0); fetchDrafts(0) }
-            if (tab === 'published') { setPubLoaded(false); setPubOffset(0) }
-            if (tab === 'materials') { setMatLoaded(false); setMatOffset(0) }
-          }}
-        >
-          <RefreshCw size={14} className={(draftLoading || pubLoading || matLoading) ? 'wd-spin' : ''} />
-        </Button>
-        <Button variant="plain" className="wd-refresh-btn wd-materials-btn" onClick={() => navigate('/wechat/materials')}>
-          <Image size={14} /> 素材管理
-        </Button>
-        </>}
-      />
-
-      {/* ── Tabs ── */}
-      <div className="wd-tabs">
-        {tabs.map(t => (
-          <Button variant="plain"
-            key={t.id}
-            className={`wd-tab${tab === t.id ? ' wd-tab--active' : ''}`}
-            aria-pressed={tab === t.id}
-            onClick={() => setTab(t.id)}
-          >
-            <t.icon size={14} />
-            {t.label}
-            {t.count > 0 && (
-              <span className="wd-tab-count">{t.count}</span>
-            )}
-          </Button>
-        ))}
-      </div>
+          <section className="wd-board ws-surface-card">
+            <div className="wd-board-head">
+              <div className="wd-board-head-top">
+                <h2 className="wd-board-title">微信草稿箱</h2>
+                <span className="wd-board-pill">公众号已连接</span>
+              </div>
+              <div className="wd-tabs-bar">
+                <div className="wd-tabs">
+                  {tabs.map(t => (
+                    <Button variant="plain"
+                      key={t.id}
+                      className={`wd-tab${tab === t.id ? ' wd-tab--active' : ''}`}
+                      aria-pressed={tab === t.id}
+                      onClick={() => setTab(t.id)}
+                    >
+                      <t.icon size={14} />
+                      {t.label}
+                      {t.count > 0 && (
+                        <span className="wd-tab-count">{t.count}</span>
+                      )}
+                    </Button>
+                  ))}
+                </div>
+                <label className="wd-search">
+                  <Search size={14} />
+                  <Input
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="搜索草稿或文章标题..."
+                    aria-label="搜索草稿或文章标题"
+                  />
+                </label>
+              </div>
+            </div>
 
       {/* ════════════════════════════════════════
           草稿箱 Tab
@@ -470,14 +515,14 @@ export default function WeChatDrafts() {
               <p className="wd-empty-desc">在文章排版页点击「保存到微信草稿」，再刷新这里查看</p>
             </div>
           )}
-          {drafts.length > 0 && (
+          {visibleDrafts.length > 0 && (
             <main className="wd-main">
               <div className="wd-list">
-                {drafts.map((item, index) => (
+                {visibleDrafts.map((item, index) => (
                   <div key={item.media_id} className="wd-card">
                     <div className="wd-card-thumb">
-                      {item.thumb_url
-                        ? <img src={wxImg(item.thumb_url)!} alt={`《${item.title || '未命名文章'}》草稿封面`} />
+                      {item.thumb_url && !brokenThumbs[item.media_id]
+                        ? <img src={wxImg(item.thumb_url)!} alt={`《${item.title || '未命名文章'}》草稿封面`} onError={() => setBrokenThumbs(prev => ({ ...prev, [item.media_id]: true }))} />
                         : <div className="wd-card-thumb-placeholder"><FileText size={18} /></div>
                       }
                     </div>
@@ -485,6 +530,7 @@ export default function WeChatDrafts() {
                       <div className="wd-card-title">{item.title}</div>
                       {item.digest && <div className="wd-card-digest">{item.digest}</div>}
                       <div className="wd-card-meta">
+                        <span className="wd-status-pill">已写入微信</span>
                         <span className="wd-card-time"><Clock size={11} />{formatTime(item.update_time)}</span>
                         {item.count > 1 && (
                           <span className="wd-card-multi"><Layers size={11} />{item.count} 篇图文</span>
@@ -599,7 +645,7 @@ export default function WeChatDrafts() {
               <p className="wd-empty-desc">从草稿箱点击「发布」，文章将出现在这里</p>
             </div>
           )}
-          {pubItems.length > 0 && (
+          {visiblePubItems.length > 0 && (
             <main className="wd-main">
               {/* 阅读统计摘要 */}
               {!statsLoading && Object.keys(statsMap).length > 0 && (
@@ -615,13 +661,13 @@ export default function WeChatDrafts() {
                 </div>
               )}
               <div className="wd-list">
-                {pubItems.map(item => {
+                {visiblePubItems.map(item => {
                   const stat = statsMap[item.title]
                   return (
                     <div key={item.article_id} className="wd-card">
                       <div className="wd-card-thumb">
-                        {item.thumb_url
-                          ? <img src={wxImg(item.thumb_url)!} alt={`《${item.title || '未命名文章'}》已发布封面`} />
+                        {item.thumb_url && !brokenThumbs[item.article_id]
+                          ? <img src={wxImg(item.thumb_url)!} alt={`《${item.title || '未命名文章'}》已发布封面`} onError={() => setBrokenThumbs(prev => ({ ...prev, [item.article_id]: true }))} />
                           : <div className="wd-card-thumb-placeholder"><BookOpen size={18} /></div>
                         }
                       </div>
@@ -726,15 +772,24 @@ export default function WeChatDrafts() {
             </div>
           )}
 
-          {matItems.length > 0 && (
+          {visibleMatItems.length > 0 && (
             <main className="wd-main">
               <div className={matType === 'image' ? 'wd-mat-grid' : 'wd-list'}>
-                {matItems.map(item => (
+                {visibleMatItems.map(item => (
                   matType === 'image' ? (
                     /* 图片网格 */
                     <div key={item.media_id} className="wd-mat-img-card">
                       <div className="wd-mat-img-wrap">
-                        <img src={wxImg(item.url)!} alt={`${item.name || '未命名'}图片素材预览`} loading="lazy" />
+                        {!brokenThumbs[item.media_id] ? (
+                          <img
+                            src={wxImg(item.url)!}
+                            alt={`${item.name || '未命名'}图片素材预览`}
+                            loading="lazy"
+                            onError={() => setBrokenThumbs(prev => ({ ...prev, [item.media_id]: true }))}
+                          />
+                        ) : (
+                          <div className="wd-card-thumb-placeholder"><Image size={22} /></div>
+                        )}
                         <div className="wd-mat-img-overlay">
                           <Button variant="plain"
                             className="wd-mat-del-btn"
@@ -805,6 +860,8 @@ export default function WeChatDrafts() {
           )}
         </>
       )}
+          </section>
+        </div>
 
       {publishTarget && publishOptions && (
         <div
@@ -909,5 +966,6 @@ export default function WeChatDrafts() {
         </div>
       )}
     </div>
+    </WorkspaceLayout>
   )
 }

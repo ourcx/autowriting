@@ -6,7 +6,7 @@
 .tu-root {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 100%;
   background: var(--color-canvas);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--color-ink);
@@ -16,27 +16,27 @@
 .tu-days-switch {
   display: flex;
   gap: 2px;
-  background: var(--color-surface-card);
-  border-radius: var(--rounded-pill);
+  background: var(--neutral-150);
+  border-radius: var(--rounded-sm);
   padding: 3px;
   flex-shrink: 0;
 }
 .tu-day-btn {
   padding: 6px 14px;
   border: none;
-  border-radius: var(--rounded-pill);
+  border-radius: var(--rounded-xs);
   background: transparent;
   color: var(--color-muted);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 .tu-day-btn--active {
-  background: var(--color-canvas);
+  background: var(--color-surface);
   color: var(--color-ink);
   font-weight: 600;
-
+  box-shadow: var(--shadow-xs);
 }
 
 /* ════════════════════════════════════════
@@ -79,13 +79,11 @@
    Body
 ════════════════════════════════════════ */
 .tu-body {
-  max-width: 1100px;
   width: 100%;
-  margin: 0 auto;
-  padding: 40px clamp(16px, 4vw, 40px) var(--spacing-xxl);
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: 20px;
 }
 
 /* ════════════════════════════════════════
@@ -100,19 +98,23 @@
 .tu-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-block: 1px solid var(--color-surface-strong);
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 .tu-kpi {
   min-width: 0;
-  padding: 16px clamp(12px, 2vw, 24px);
+  padding: 18px clamp(14px, 2vw, 24px);
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.tu-kpi + .tu-kpi { border-inline-start: 1px solid var(--color-surface-strong); }
-.tu-kpi:first-child { background: var(--color-surface-soft); }
+.tu-kpi + .tu-kpi { border-inline-start: 1px solid var(--neutral-200); }
+.tu-kpi:first-child { background: var(--color-surface); }
 
 @media (max-width: 720px) {
   .tu-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -154,9 +156,11 @@
 @media (max-width: 800px) { .tu-derived-row { grid-template-columns: 1fr 1fr; } }
 
 .tu-derived-cell {
-  background: var(--color-surface-card);
-  border-radius: var(--rounded-lg);
-  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-md);
+  box-shadow: var(--shadow-xs);
+  padding: 14px 18px;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -204,10 +208,11 @@
    通用卡片 — product-mockup-card token
 ════════════════════════════════════════ */
 .tu-card {
-  background: var(--color-canvas);
-  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
-  padding: var(--spacing-lg) var(--spacing-xl);
+  box-shadow: var(--shadow-sm);
+  padding: 20px 24px;
 }
 .tu-card--left { min-width: 0; }
 

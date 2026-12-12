@@ -9,14 +9,13 @@ import Button from "../../components/Button/Button"
  * - 相似度搜索测试
  */
 import { useEffect, useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   Database, RefreshCw, Search,
   FileText, Layers, BookOpen, AlertCircle, CheckCircle,
   ExternalLink, Cpu, Zap,
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import { useConfigStore, updateLocalConfig } from '../../store/useConfigStore'
 import './RagPage.css'
 
@@ -75,7 +74,6 @@ function fmtSize(bytes: number) {
 }
 
 export default function RagPage() {
-  const navigate = useNavigate()
   const { localConfig } = useConfigStore()
 
   // ── 配置模式：remote | local ────────────────────────────────────────────────
@@ -252,13 +250,15 @@ export default function RagPage() {
   const isCustomLocal = !!localModel && !LOCAL_MODEL_PRESETS.find(m => m.id === localModel)
 
   return (
-    <div className="rp-root">
-
-      <PageHeader
-        title="向量知识库"
-        icon={<Database size={17} />}
-        onBack={() => navigate('/')}
-      />
+    <WorkspaceLayout activePath="/rag" breadcrumb="知识库">
+      <div className="rp-root">
+        <div className="ws-page rp-page">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">知识库</h1>
+              <p className="ws-page-sub">配置向量模型、重建本地知识索引，并验证往期文章与参考素材的语义召回效果。</p>
+            </div>
+          </header>
 
       <div className="rp-body">
         <div className="rp-main-column">
@@ -771,6 +771,8 @@ export default function RagPage() {
         </Collapse>
 
       </div>
-    </div>
+        </div>
+      </div>
+    </WorkspaceLayout>
   )
 }

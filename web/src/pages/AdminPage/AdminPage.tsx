@@ -1,11 +1,11 @@
 import { Checkbox, Input } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { useAuth } from '../../store/useAuth'
 import { UserPlus, RotateCcw, Trash2, FileText, X, Eye, EyeOff, Activity, Settings, Users, Sliders } from 'lucide-react'
-import PageHeader from '../../components/PageHeader/PageHeader'
+import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import AdminAIConfigPanel from './AdminAIConfigPanel'
 import type { UserQuotaSnapshot } from '../../../shared/platformAiConfig'
 import './AdminPage.css'
@@ -36,7 +36,6 @@ type Modal =
   | null
 
 export default function AdminPage() {
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') === 'ai' ? 'ai' : 'users'
   const { user: me } = useAuth()
@@ -177,15 +176,13 @@ export default function AdminPage() {
   const activeUsers  = users.filter(u => !u.disabled).length
 
   return (
-    <div className="admin-root">
-      <PageHeader
-        title="管理后台"
-        backLabel="返回工作台"
-        onBack={() => navigate('/')}
-      />
-
-      {/* ── Content ── */}
-      <div className="admin-content">
+    <WorkspaceLayout
+      activePath={activeTab === 'ai' ? '/admin?tab=ai' : '/admin'}
+      breadcrumb={activeTab === 'ai' ? 'AI 平台配置' : '用户与权限'}
+    >
+      <div className="admin-root">
+        {/* ── Content ── */}
+        <div className="ws-page admin-content">
         <div className="admin-page-header">
           <div>
             <h1>{activeTab === 'ai' ? 'AI 平台配置中心' : '用户与额度管理'}</h1>
@@ -194,22 +191,17 @@ export default function AdminPage() {
               : '查看用户文章数量、免费试用额度、角色与账号状态。'}</p>
           </div>
           <div className="admin-header-actions">
-            <Button
-              variant="plain"
-              className={`admin-create-btn ${activeTab === 'users' ? '' : 'admin-create-btn--secondary'}`}
-              onClick={() => setSearchParams({}, { replace: true })}
-            >
-              <Users size={15} />
-              用户与额度
-            </Button>
-            <Button
-              variant="plain"
-              className={`admin-create-btn ${activeTab === 'ai' ? '' : 'admin-create-btn--secondary'}`}
-              onClick={() => setSearchParams({ tab: 'ai' }, { replace: true })}
-            >
-              <Settings size={15} />
-              AI 平台配置
-            </Button>
+            {activeTab === 'users' ? (
+              <Button variant="plain" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({ tab: 'ai' }, { replace: true })}>
+                <Settings size={15} />
+                AI 平台配置
+              </Button>
+            ) : (
+              <Button variant="plain" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({}, { replace: true })}>
+                <Users size={15} />
+                用户与额度
+              </Button>
+            )}
             <Link to="/monitoring" className="admin-create-btn admin-create-btn--secondary">
               <Activity size={15} />
               系统监控
@@ -558,5 +550,6 @@ export default function AdminPage() {
         </div>
       )}
     </div>
+    </WorkspaceLayout>
   )
 }

@@ -6,7 +6,7 @@ import {
   BarChart3, BookOpen, Brain, CheckCircle2, ChevronDown, ClipboardPaste, Database, Eye, EyeOff,
   ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, ShieldCheck, Sparkles, Zap,
 } from "lucide-react"
-import PageHeader from "../../components/PageHeader/PageHeader"
+import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import {
   analyzeCreatorPersona, collectWechatAnalytics, extractErrorMessage, fetchCreatorWritingProfile, fetchGlobalMemory,
   fetchToutiaoAccount, fetchWechatAccount, fetchWritingAssetOverview, saveCreatorWritingProfile,
@@ -438,7 +438,6 @@ export default function AccountPage() {
   const connectedPlatformCount = Number(wechatBound || wechatAnalyticsBound)
     + Number(toutiaoBound)
     + Number(xiaohongshuBound)
-  const fromSetup = searchParams.get("from") === "setup"
   const changeTab = (tab: "connections" | "writing") => {
     const next = new URLSearchParams(searchParams)
     if (tab === "writing") next.set("tab", "writing")
@@ -447,15 +446,13 @@ export default function AccountPage() {
   }
 
   return (
-    <main className="ap-root">
-      <PageHeader
-        title="账号与资产"
-        backLabel={fromSetup ? "返回首次设置" : "返回工作台"}
-        onBack={() => navigate(fromSetup ? "/setup" : "/")}
-        actions={<div className="ap-header-note"><ShieldCheck size={14} /> 凭据仅保存在当前浏览器</div>}
-      />
-
-      <section className="ap-content">
+    <WorkspaceLayout
+      activePath="/account"
+      breadcrumb="账号与资产"
+      headerActions={<div className="ap-header-note"><ShieldCheck size={14} /> 凭据仅保存在当前浏览器</div>}
+    >
+      <main className="ap-root">
+        <section className="ws-page ap-content">
         <div className="ap-heading">
           <div>
             <h1>{activeTab === "connections" ? "平台连接" : "写作资产"}</h1>
@@ -944,5 +941,6 @@ export default function AccountPage() {
         )}
       </section>
     </main>
+    </WorkspaceLayout>
   )
 }

@@ -6,7 +6,8 @@
 .se-root {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   background: var(--color-canvas);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -81,7 +82,7 @@
 
 .se-resizer:hover,
 .se-resizer.dragging {
-  background: #a4d4c5;
+  background: var(--brand-200);
 }
 
 /* ── 左侧模板列表 ────────────────────────────────────────────────── */

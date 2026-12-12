@@ -1,5 +1,5 @@
 .ap-root {
-  min-height: 100dvh;
+  min-height: 100%;
   background: var(--color-canvas);
   color: var(--color-ink);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -14,9 +14,7 @@
 }
 
 .ap-content {
-  width: min(1040px, calc(100% - 64px));
-  margin: 0 auto;
-  padding: 48px 0 96px;
+  width: 100%;
 }
 
 .ap-heading {
@@ -29,10 +27,10 @@
 
 .ap-heading h1 {
   margin: 0;
-  font-size: var(--type-page-title);
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
 }
 
 .ap-heading p {
@@ -88,12 +86,17 @@
 }
 
 .ap-platform-list {
-  border-top: 1px solid var(--color-surface-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .ap-platform-row {
-  padding: 0;
-  border-bottom: 1px solid var(--color-surface-strong);
+  padding: 0 22px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .ap-platform-head {
@@ -165,9 +168,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0 0 20px 52px;
-  border: 1px solid var(--color-surface-strong);
+  border: 1px solid var(--neutral-200);
   border-radius: var(--rounded-md);
-  background: var(--color-surface-soft);
+  background: var(--color-canvas);
   overflow: hidden;
 }
 

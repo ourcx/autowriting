@@ -1,17 +1,11 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import AppShell from "../../components/AppShell/AppShell"
+import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import Dashboard from "../Dashboard/Dashboard"
 import OnboardingGuide from "../../components/OnboardingGuide/OnboardingGuide"
-import { useAIReadiness, fetchServerStatus } from "../../store/useConfigStore"
-import { useAuth, logout } from "../../store/useAuth"
+import { useAIReadiness } from "../../store/useConfigStore"
+import { useAuth } from "../../store/useAuth"
 import { articleEditorUrl } from "../../utils/articleNavigation"
-import {
-  hasToutiaoCookies,
-  hasWechatAnalyticsCookies,
-  hasXiaohongshuCookies,
-  loadWechatCredentials,
-} from "../../utils/accountBindings"
 import { hasCompletedGuide } from "../../utils/userExperience"
 import "./DashboardPage.css"
 
@@ -22,38 +16,17 @@ export default function DashboardPage() {
   const [showOnboarding, setShowOnboarding] = useState(false)
 
   useEffect(() => {
-    fetchServerStatus()
     if (user && !hasCompletedGuide(user.id, "dashboard")) {
       setShowOnboarding(true)
     }
   }, [user])
 
-  const connectedPlatforms = Number(Boolean(loadWechatCredentials()) || (user ? hasWechatAnalyticsCookies(user.id) : false))
-    + Number(hasToutiaoCookies())
-    + Number(hasXiaohongshuCookies())
-
-  const quotaLabel = user?.quota
-    ? user.quota.unlimited
-      ? "管理员 · 无限额度"
-      : `免费额度 剩余 ${user.quota.remaining ?? 0}/${user.quota.total} 篇`
-    : undefined
-
   return (
     <div className="dp-root">
-      <AppShell
+      <WorkspaceLayout
         activePath="/"
         breadcrumb="文章工作台"
-        username={user?.username}
-        isAdmin={isAdmin}
-        apiKeyReady={apiKeyReady}
-        connectedPlatforms={connectedPlatforms}
-        quotaLabel={quotaLabel}
-        onNavigate={path => navigate(path)}
         onShowOnboarding={() => setShowOnboarding(true)}
-        onLogout={() => {
-          logout()
-          navigate("/login")
-        }}
       >
         <Dashboard
           quota={user?.quota}
@@ -65,7 +38,7 @@ export default function DashboardPage() {
           onPublishArticle={(id, title, platform) => navigate(articleEditorUrl(id, { title, platform }))}
           onOpenAdminAI={() => navigate("/admin?tab=ai")}
         />
-      </AppShell>
+      </WorkspaceLayout>
 
       {showOnboarding && user && (
         <OnboardingGuide

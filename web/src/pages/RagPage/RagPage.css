@@ -7,9 +7,7 @@
 .rp-root {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
+  min-height: 100%;
   background: var(--color-canvas);
   font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--color-ink);
@@ -18,18 +16,11 @@
 
 /* ── Body ────────────────────────────────────────────────── */
 .rp-body {
-  flex: 1;
-  min-height: 0;
-  padding: 24px 28px 40px;
-  max-width: 1320px;
-  margin: 0 auto;
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.85fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.85fr);
   align-items: start;
-  gap: var(--spacing-xl);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  gap: 24px;
 }
 
 .rp-main-column,
@@ -45,14 +36,19 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  padding: 22px 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .rp-section-label {
   margin: 0;
   color: var(--color-ink);
-  font-size: 20px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -542,11 +538,11 @@
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
 }
-.rp-local-model-item:hover { background: #f5f0e0; border-color: #c8c0b0; }
+.rp-local-model-item:hover { background: var(--color-canvas); border-color: var(--neutral-300); }
 .rp-local-model-item--active {
-  border-color: var(--color-ink);
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--color-ink);
+  border-color: var(--brand-700);
+  background: var(--brand-50);
+  box-shadow: 0 0 0 1px var(--brand-700);
 }
 .rp-local-model-item--custom { cursor: default; }
 .rp-local-model-item--custom:hover { background: #faf5e8; border-color: #e8e2d4; }
