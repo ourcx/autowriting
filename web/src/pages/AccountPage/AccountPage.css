@@ -1,4 +1,4 @@
-/* ===== AccountPage — Penpot Warm-Stone + Editorial Emerald ===== */
+/* ===== AccountPage — Penpot 设置 · 公众号及其他平台 1:1 (Warm-Stone + Editorial Emerald) ===== */
 
 .ap-root {
   min-height: 100%;
@@ -31,13 +31,13 @@
   width: 100%;
 }
 
-/* ── Page Heading ── */
+/* ── Page Heading (Penpot 账号与资产 + 检查连接) ── */
 .ap-heading {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 24px;
+  gap: 20px;
+  margin-bottom: 20px;
 }
 
 .ap-heading > div:first-child {
@@ -46,9 +46,9 @@
 
 .ap-heading h1 {
   margin: 0;
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
   letter-spacing: -0.03em;
   color: var(--color-ink);
 }
@@ -60,53 +60,36 @@
   line-height: 1.55;
 }
 
-.ap-summary {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-shrink: 0;
-  padding: 8px 14px;
-  border: 1px solid var(--border-subtle);
+.ap-check-btn {
+  min-height: 38px;
+  padding: 0 16px;
   border-radius: var(--rounded-md);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-xs);
 }
 
-.ap-summary strong {
-  color: var(--brand-800);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-
-.ap-summary span {
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-/* ── Top-Level Section Tabs ── */
+/* ── Top-Level White Underline Tab Bar (Penpot 1:1) ── */
 .ap-tabs {
   display: flex;
   align-items: center;
-  gap: 24px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid var(--neutral-200);
+  gap: 26px;
+  margin-bottom: 20px;
+  padding: 0 22px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-xs);
 }
 
 .ap-tabs button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 42px;
+  min-height: 46px;
   padding: 0 2px;
   margin-bottom: -1px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--color-muted);
+  color: var(--color-body);
   font: inherit;
   font-size: 13.5px;
   font-weight: 500;
@@ -122,235 +105,144 @@
 .ap-tabs button[aria-selected="true"] {
   border-bottom-color: var(--brand-800);
   color: var(--brand-800);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* ── Tab 1: Platform Connections ── */
-.ap-platform-list {
+/* ── Tab 1: Platform Connections (2-Card Vertical Rhythm) ── */
+.ap-conn-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
-.ap-platform-row {
-  padding: 0 22px;
+.ap-conn-card {
+  padding: 22px 24px;
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   box-shadow: var(--shadow-sm);
-  transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
-}
-
-.ap-platform-row:hover {
-  border-color: var(--neutral-300);
-}
-
-.ap-platform-head {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) auto 18px;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 18px 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ap-platform-head > div {
   min-width: 0;
 }
 
-.ap-platform-head:hover h2 {
-  color: var(--brand-800);
+.ap-conn-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--neutral-150);
 }
 
-.ap-platform-chevron {
-  color: var(--color-muted);
-  transition: transform 160ms var(--ease-out), color 140ms ease;
-}
-
-.ap-platform-chevron.is-open {
-  transform: rotate(180deg);
-  color: var(--brand-700);
-}
-
-.ap-platform-mark {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--rounded-sm);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-
-.ap-platform-mark--wechat { background: #078a52; }
-.ap-platform-mark--toutiao { background: #d9463e; }
-.ap-platform-mark--xiaohongshu { background: #b81d43; }
-
-.ap-platform-head h2 {
+.ap-conn-card-head h2 {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
-  color: var(--color-ink);
+  font-weight: 700;
   line-height: 1.35;
-  transition: color 140ms ease;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
 }
 
-.ap-platform-head p {
-  margin: 3px 0 0;
-  color: var(--color-muted);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.ap-status {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--neutral-200);
-  border-radius: var(--rounded-pill);
-  background: var(--color-surface-soft);
-  color: var(--color-muted);
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.ap-status--ok {
-  border-color: var(--brand-200);
-  background: var(--brand-50);
-  color: var(--brand-800);
-}
-
-.ap-capability-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 0 0 22px 52px;
-  border: 1px solid var(--neutral-200);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-  overflow: hidden;
-}
-
-.ap-capability-grid--focused {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-}
-
-.ap-capability {
+.ap-conn-list {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  padding: 20px;
 }
 
-.ap-capability--primary {
-  background: var(--color-canvas);
+.ap-conn-item {
+  padding: 18px 0;
 }
 
-.ap-capability--optional {
-  min-height: 0;
-  background: var(--color-surface-soft);
+.ap-conn-item + .ap-conn-item {
+  border-top: 1px solid var(--neutral-150);
 }
 
-.ap-capability + .ap-capability {
-  border-left: 1px solid var(--neutral-200);
+.ap-conn-item:last-child {
+  padding-bottom: 2px;
 }
 
-.ap-capability--single {
-  min-height: 0;
-  margin: 0 0 22px 52px;
-  padding: 20px;
-  border: 1px solid var(--neutral-200);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-}
-
-.ap-capability-title {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+.ap-conn-row {
+  display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
+  justify-content: space-between;
+  gap: 20px;
 }
 
-.ap-capability-title > div {
+.ap-conn-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
-.ap-capability-title > svg {
-  color: var(--brand-700);
-  flex-shrink: 0;
-}
-
-.ap-capability-title h3 {
+.ap-conn-copy h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.4;
   color: var(--color-ink);
-  line-height: 1.35;
 }
 
-.ap-capability-title p {
-  margin: 2px 0 0;
+.ap-conn-copy p {
+  margin: 0;
   color: var(--color-muted);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
-.ap-capability-title > span {
+.ap-conn-copy .ap-conn-inline-error {
+  margin-top: 4px;
+  color: var(--rose-700);
+  font-size: 12.5px;
+}
+
+.ap-conn-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* ── Status Pill (Penpot Crisp Emerald Tint) ── */
+.ap-conn-pill {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 9px;
-  border: 1px solid var(--neutral-200);
-  border-radius: var(--rounded-pill);
-  background: var(--color-surface);
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--rounded-xs);
+  background: var(--neutral-100);
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
 }
 
-.ap-capability-title > span.ready {
-  border-color: var(--brand-200);
+.ap-conn-pill.is-connected {
   background: var(--brand-50);
   color: var(--brand-800);
 }
 
-.ap-capability-toggle {
-  grid-template-columns: 20px minmax(0, 1fr) auto 16px;
-  width: 100%;
-  margin-bottom: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.ap-conn-trigger {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
 }
 
-.ap-capability--optional.is-open .ap-capability-toggle {
-  margin-bottom: 16px;
+/* ── Inline Expandable Configuration / Management Drawer ── */
+.ap-conn-drawer {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-md);
+  background: var(--color-canvas);
+  min-width: 0;
 }
 
-.ap-capability-toggle > svg:last-child {
-  color: var(--color-muted);
-  transition: transform 160ms var(--ease-out);
-}
-
-.ap-capability-toggle > svg:last-child.is-open {
-  transform: rotate(180deg);
+.ap-drawer-connected {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .ap-account-brief {
@@ -437,8 +329,18 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
+}
+
+.ap-bind-form--compact {
+  max-width: 680px;
+}
+
+.ap-bind-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
 }
 
 .ap-bind-form--horizontal {
@@ -722,8 +624,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: auto;
-  padding-top: 14px;
+  padding-top: 4px;
 }
 
 .ap-actions a:not(.ap-icon-btn),
@@ -752,7 +653,7 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 38px;
+  min-height: 36px;
   border-radius: var(--rounded-sm);
   font: inherit;
   font-size: 13px;
@@ -814,7 +715,7 @@
 }
 
 .ap-icon-btn {
-  width: 38px;
+  width: 36px;
   padding: 0;
   flex-shrink: 0;
 }
@@ -829,7 +730,7 @@
 /* ── Feedback Messages ── */
 .ap-error,
 .ap-limited {
-  margin: 4px 0 0;
+  margin: 0;
   padding: 8px 12px;
   border-radius: var(--rounded-sm);
   font-size: 12.5px;
@@ -848,7 +749,7 @@
   color: var(--amber-800);
 }
 
-/* ── Tab 2: Writing Assets ── */
+/* ── Tab 2: Writing Assets (5-Subtab Studio) ── */
 .ap-writing-profile {
   display: flex;
   flex-direction: column;
@@ -1625,22 +1526,13 @@
 }
 
 @media (max-width: 900px) {
-  .ap-capability-grid,
-  .ap-capability-grid--focused {
-    grid-template-columns: 1fr;
-  }
-
-  .ap-capability + .ap-capability {
-    border-top: 1px solid var(--neutral-200);
-    border-left: 0;
-  }
-
-  .ap-bind-form--horizontal {
-    grid-template-columns: 1fr;
+  .ap-bind-form--horizontal,
+  .ap-bind-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .ap-dna-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
 }
@@ -1663,11 +1555,16 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 14px;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
   }
 
   .ap-heading h1 {
-    font-size: 22px;
+    font-size: 24px;
+  }
+
+  .ap-check-btn {
+    width: 100%;
+    min-height: 42px;
   }
 
   .ap-root .ap-tabs {
@@ -1675,26 +1572,32 @@
     top: 56px;
     z-index: 15;
     margin-inline: 0;
-    margin-bottom: 18px;
-    padding-inline: 0;
-    background: var(--color-canvas);
-  }
-
-  .ap-root .ap-platform-row {
-    padding: 0 16px;
-  }
-
-  .ap-capability-grid,
-  .ap-capability-grid--focused,
-  .ap-capability--single {
-    grid-template-columns: 1fr;
-    margin-left: 0;
     margin-bottom: 16px;
+    padding: 0 16px;
+    background: var(--color-surface);
   }
 
-  .ap-capability,
-  .ap-capability--single {
-    padding: 16px;
+  .ap-conn-card {
+    padding: 18px 16px;
+  }
+
+  .ap-conn-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .ap-conn-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ap-conn-trigger {
+    min-height: 40px;
+  }
+
+  .ap-conn-drawer {
+    padding: 14px;
   }
 
   .ap-root .ap-actions {
@@ -1705,15 +1608,16 @@
     width: 100%;
   }
 
+  .ap-root .ap-actions .ui-button,
   .ap-root .ap-actions .ap-btn {
     flex: 1 1 auto;
-    min-height: 44px;
+    min-height: 42px;
   }
 
   .ap-root .ap-icon-btn {
-    width: 44px;
-    min-width: 44px;
-    min-height: 44px;
+    width: 42px;
+    min-width: 42px;
+    min-height: 42px;
   }
 
   .ap-cookie-field-head {
@@ -1826,29 +1730,6 @@
   .ap-decision-list a > strong {
     width: 100%;
     white-space: normal;
-  }
-}
-
-@media (max-width: 480px) {
-  .ap-platform-head {
-    grid-template-columns: 36px minmax(0, 1fr) 18px;
-    row-gap: 6px;
-  }
-
-  .ap-platform-mark {
-    width: 36px;
-    height: 36px;
-  }
-
-  .ap-platform-head > .ap-status {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: start;
-  }
-
-  .ap-platform-head > .ap-platform-chevron {
-    grid-column: 3;
-    grid-row: 1 / span 2;
   }
 }
 

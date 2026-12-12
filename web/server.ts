@@ -172,7 +172,13 @@ if (process.env.NODE_ENV === "production") {
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "接口不存在" })
   })
-  app.use(express.static(STATIC_DIR))
+  app.use(express.static(STATIC_DIR, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith("index.html")) {
+        res.setHeader("Cache-Control", "no-cache")
+      }
+    },
+  }))
   app.get("*", (_req, res) => {
     const isPrivateSpaRoute = PRIVATE_SPA_ROUTE_PATTERNS.some((pattern) => pattern.test(_req.path))
     if (_req.path !== "/" && !isPrivateSpaRoute) {
@@ -183,6 +189,8 @@ if (process.env.NODE_ENV === "production") {
     if (isPrivateSpaRoute) {
       res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
       res.setHeader("Cache-Control", "no-store")
+    } else {
+      res.setHeader("Cache-Control", "no-cache")
     }
     res.sendFile("index.html", { root: STATIC_DIR })
   })

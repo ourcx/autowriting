@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   FileText,
   HardDrive,
+  Layers,
   LayoutList,
   MessageCircle,
   Newspaper,
@@ -22,7 +23,7 @@ import {
   X,
 } from "lucide-react"
 import type { UserQuotaSnapshot } from "../../../shared/platformAiConfig"
-import { Collapse, Input } from "../../components/FormControls/FormControls"
+import { Collapse, Input, SelectField } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 import {
   deleteArticle,
@@ -76,6 +77,36 @@ function formatArticleDate(date?: string): string {
   return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`
 }
 
+function formatEditedTime(createdAt?: string, date?: string): string {
+  if (createdAt) {
+    const parsed = new Date(createdAt)
+    if (!Number.isNaN(parsed.getTime())) {
+      const month = parsed.getMonth() + 1
+      const day = parsed.getDate()
+      const hours = String(parsed.getHours()).padStart(2, "0")
+      const minutes = String(parsed.getMinutes()).padStart(2, "0")
+      const nowYear = new Date().getFullYear()
+      if (parsed.getFullYear() !== nowYear) {
+        return `${parsed.getFullYear()}年${month}月${day}日`
+      }
+      return `${month}月${day}日 ${hours}:${minutes}`
+    }
+  }
+  return formatArticleDate(date) || "—"
+}
+
+function getArticleTimestamp(article: Article): number {
+  if (article.createdAt) {
+    const t = Date.parse(article.createdAt)
+    if (!Number.isNaN(t)) return t
+  }
+  if (article.date && article.date.length >= 8) {
+    const t = Date.parse(`${article.date.slice(0, 4)}-${article.date.slice(4, 6)}-${article.date.slice(6, 8)}`)
+    if (!Number.isNaN(t)) return t
+  }
+  return 0
+}
+
 interface Article {
   id: string
   date: string
@@ -83,6 +114,8 @@ interface Article {
   status: "brief" | "materials" | "drafting" | "review" | "ready" | "wechat_draft" | "draft" | "generated" | "published"
   createdAt: string
 }
+
+type ArticleWithSource = Article & { _local: boolean }
 
 interface DashboardProps {
   quota?: UserQuotaSnapshot
@@ -120,20 +153,35 @@ const QUICK_START_PRESETS = [
   { id: "practical-talk", label: "朋友实话聊" },
 ] as const
 
-const STATUS_META: Record<string, { label: string; tone: "neutral" | "amber" | "indigo" | "brand" }> = {
-  brief:        { label: "补充任务", tone: "neutral" },
-  materials:    { label: "收集素材", tone: "neutral" },
-  drafting:     { label: "写作中",   tone: "neutral" },
-  draft:        { label: "草稿",     tone: "neutral" },
-  review:       { label: "待审核",   tone: "amber" },
-  generated:    { label: "待审核",   tone: "amber" },
-  ready:        { label: "待推送",   tone: "indigo" },
-  wechat_draft: { label: "已同步草稿", tone: "brand" },
-  published:    { label: "已发布",   tone: "brand" },
+const STATUS_META: Record<string, { label: string; tone: "neutral" | "amber" | "indigo" | "brand"; summary: string }> = {
+  brief:        { label: "补充任务",     tone: "indigo",  summary: "已创建主题任务，继续补充要点即可起草。" },
+  materials:    { label: "收集素材",     tone: "indigo",  summary: "素材采集中，整理完成后可生成候选稿。" },
+  drafting:     { label: "编辑中",       tone: "indigo",  summary: "正文和封面已保存，随时回到编辑器继续润色。" },
+  draft:        { label: "编辑中",       tone: "indigo",  summary: "草稿已保存到工作区，继续完善正文与配图。" },
+  review:       { label: "待核对回执",   tone: "amber",   summary: "候选稿已生成，先核对正文与细节再决定推送。" },
+  generated:    { label: "待审核",       tone: "amber",   summary: "已有候选版本可以对比和定稿。" },
+  ready:        { label: "候选稿已完成", tone: "brand",   summary: "排版与封面已就绪，可直接预览并同步微信草稿箱。" },
+  wechat_draft: { label: "已同步草稿",   tone: "brand",   summary: "已同步至微信公众号草稿箱，可继续微调或发表。" },
+  published:    { label: "已发布",       tone: "brand",   summary: "文章已发布，可回看内容或复用结构。" },
 }
 
 type StorageMode = "server" | "local"
 type ArticleViewMode = "list" | "status"
+type SortMode = "recent" | "oldest" | "title"
+type ArticleFilterId = "all" | "writing" | "review" | "ready" | "done"
+
+const ARTICLE_FILTERS = [
+  { id: "all", label: "全部", statuses: null },
+  { id: "writing", label: "写作中", statuses: ["brief", "materials", "drafting", "draft"] },
+  { id: "review", label: "待审核", statuses: ["review", "generated"] },
+  { id: "ready", label: "待推送", statuses: ["ready"] },
+  { id: "done", label: "已同步 / 发布", statuses: ["wechat_draft", "published"] },
+] as const
+
+function matchesArticleFilter(article: Article, id: ArticleFilterId): boolean {
+  const statuses: readonly string[] | null = ARTICLE_FILTERS.find(item => item.id === id)?.statuses || null
+  return !statuses || statuses.includes(article.status)
+}
 
 const ARTICLE_PAGE_SIZE = 16
 const STATUS_PREVIEW_SIZE = 4
@@ -182,10 +230,12 @@ export default function Dashboard({
   const [storageMode, setStorageMode] = useState<StorageMode>("server")
   const [migrating, setMigrating] = useState(false)
   const [query, setQuery] = useState("")
-  const [filter, setFilter] = useState<"all" | "writing" | "review" | "ready" | "done">("all")
+  const [filter, setFilter] = useState<ArticleFilterId>("all")
   const [viewMode, setViewMode] = useState<ArticleViewMode>("list")
+  const [sortBy, setSortBy] = useState<SortMode>("recent")
   const [page, setPage] = useState(1)
   const [loadError, setLoadError] = useState(false)
+  const [heroCoverBroken, setHeroCoverBroken] = useState(false)
   const [workflowMetrics, setWorkflowMetrics] = useState<WorkflowMetrics>({
     sampleSize: 0,
     medianMinutes: null,
@@ -216,7 +266,7 @@ export default function Dashboard({
 
   useEffect(() => {
     setPage(1)
-  }, [filter, query, viewMode])
+  }, [filter, query, viewMode, sortBy])
 
   useEffect(() => {
     if (showCreateForm) {
@@ -297,27 +347,28 @@ export default function Dashboard({
     })
   }
 
-  const allArticles = [
+  const allArticles: ArticleWithSource[] = useMemo(() => [
     ...articles.map(a => ({ ...a, _local: false })),
     ...localArticles.map(a => ({ ...a, _local: true })),
-  ]
+  ], [articles, localArticles])
 
-  const filters = [
-    { id: "all", label: "全部", statuses: null },
-    { id: "writing", label: "写作中", statuses: ["brief", "materials", "drafting", "draft"] },
-    { id: "review", label: "待审核", statuses: ["review", "generated"] },
-    { id: "ready", label: "待推送", statuses: ["ready"] },
-    { id: "done", label: "已同步 / 发布", statuses: ["wechat_draft", "published"] },
-  ] as const
+  const visibleArticles = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    const filtered = allArticles.filter(article =>
+      matchesArticleFilter(article, filter)
+      && `${article.title} ${article.date}`.toLowerCase().includes(keyword),
+    )
+    const sorted = [...filtered]
+    if (sortBy === "recent") {
+      sorted.sort((a, b) => getArticleTimestamp(b) - getArticleTimestamp(a))
+    } else if (sortBy === "oldest") {
+      sorted.sort((a, b) => getArticleTimestamp(a) - getArticleTimestamp(b))
+    } else if (sortBy === "title") {
+      sorted.sort((a, b) => (a.title || "").localeCompare(b.title || "", "zh-CN"))
+    }
+    return sorted
+  }, [allArticles, filter, query, sortBy])
 
-  const matchesFilter = (article: Article, id: typeof filter) => {
-    const statuses: readonly string[] | null = filters.find(item => item.id === id)?.statuses || null
-    return !statuses || statuses.includes(article.status)
-  }
-
-  const visibleArticles = allArticles.filter(article =>
-    matchesFilter(article, filter) && `${article.title} ${article.date}`.toLowerCase().includes(query.trim().toLowerCase()),
-  )
   const pageCount = Math.max(1, Math.ceil(visibleArticles.length / ARTICLE_PAGE_SIZE))
   const pagedArticles = visibleArticles.slice((page - 1) * ARTICLE_PAGE_SIZE, page * ARTICLE_PAGE_SIZE)
 
@@ -342,7 +393,11 @@ export default function Dashboard({
     resumeArticle && ["review", "ready", "wechat_draft", "generated", "published"].includes(resumeArticle.status),
   )
 
-  function renderArticleRows(list: typeof allArticles, emptyText: string) {
+  useEffect(() => {
+    setHeroCoverBroken(false)
+  }, [resumeArticle?.id, resumeCover])
+
+  function renderArticleTable(list: ArticleWithSource[], emptyText: string, compact = false) {
     if (list.length === 0) {
       return (
         <div className="dash-empty">
@@ -366,103 +421,114 @@ export default function Dashboard({
     }
 
     return (
-      <ul className="dash-article-list">
-        {list.map(article => {
-          const meta = STATUS_META[article.status] || STATUS_META.draft
-          const dateLabel = formatArticleDate(article.date)
-          const cover = getArticleCoverPreview(article.id)
-          const canPublish = ["review", "ready", "wechat_draft", "generated", "published"].includes(article.status)
+      <div className={compact ? "dash-table dash-table--compact" : "dash-table"}>
+        {!compact && (
+          <div className="dash-table-head" role="row">
+            <span role="columnheader">稿件</span>
+            <span role="columnheader">当前状态</span>
+            <span role="columnheader">最后编辑</span>
+            <span role="columnheader" className="dash-col-actions">操作</span>
+          </div>
+        )}
+        <ul className="dash-article-list">
+          {list.map(article => {
+            const meta = STATUS_META[article.status] || STATUS_META.draft
+            const dateLabel = formatArticleDate(article.date)
+            const editedLabel = formatEditedTime(article.createdAt, article.date)
+            const canPublish = ["review", "ready", "wechat_draft", "generated", "published"].includes(article.status)
+            const isWriting = ["brief", "materials", "drafting", "draft"].includes(article.status)
+            const primaryActionLabel = isWriting ? "继续编辑" : (article.status === "review" ? "核对草稿" : "打开")
 
-          return (
-            <li key={article.id} className="dash-article-item">
-              <Button
-                variant="plain"
-                className="dash-article-left"
-                onClick={() => onEditArticle?.(article.id, article.title)}
-                aria-label={`继续编辑：${article.title || "未命名文章"}`}
-              >
-                <div className="dash-article-thumb" aria-hidden="true">
-                  {cover ? (
-                    <img src={cover} alt="" />
-                  ) : (
-                    <FileText size={16} />
-                  )}
-                </div>
-                <div className="dash-article-text">
-                  <p className="dash-article-title">{article.title || "未命名文章"}</p>
-                  <div className="dash-article-sub">
-                    {dateLabel && <span className="dash-meta-date">{dateLabel}</span>}
-                    {article._local && (
+            return (
+              <li key={article.id} className="dash-article-item">
+                <Button
+                  variant="plain"
+                  className="dash-article-main"
+                  onClick={() => onEditArticle?.(article.id, article.title)}
+                  aria-label={`继续编辑：${article.title || "未命名文章"}`}
+                >
+                  <span className="dash-article-title">{article.title || "未命名文章"}</span>
+                  <span className="dash-article-sub">
+                    {dateLabel ? <span>{dateLabel}</span> : null}
+                    {dateLabel ? <span aria-hidden="true">·</span> : null}
+                    {article._local ? (
                       <span className="dash-local-tag">
                         <HardDrive size={11} />
                         仅存本地
                       </span>
+                    ) : (
+                      <span>工作区稿件</span>
                     )}
-                  </div>
-                </div>
-              </Button>
+                  </span>
+                </Button>
 
-              <div className="dash-article-status">
-                <span className={`dash-pill dash-pill--${meta.tone}`}>
-                  <span className="dash-pill-dot" aria-hidden="true" />
-                  {meta.label}
-                </span>
-              </div>
-
-              <div className="dash-article-right">
-                {canPublish && (
-                  <div className="dash-platform-actions">
-                    <Button
-                      variant="plain"
-                      className="dash-wechat-publish"
-                      title="公众号预览与推送"
-                      aria-label={`公众号：${article.title}`}
-                      onClick={() => onPublishArticle(article.id, article.title, "wechat")}
-                    >
-                      <MessageCircle size={14} />
-                      <span>推微信</span>
-                    </Button>
-                    <Button
-                      variant="plain"
-                      className="dash-icon-action"
-                      title="今日头条预览与发布"
-                      aria-label={`今日头条：${article.title}`}
-                      onClick={() => onPublishArticle(article.id, article.title, "toutiao")}
-                    >
-                      <Newspaper size={14} />
-                    </Button>
-                    <Button
-                      variant="plain"
-                      className="dash-icon-action"
-                      title="小红书预览与发布"
-                      aria-label={`小红书：${article.title}`}
-                      onClick={() => onPublishArticle(article.id, article.title, "xiaohongshu")}
-                    >
-                      <BookOpen size={14} />
-                    </Button>
+                {!compact && (
+                  <div className="dash-article-status">
+                    <span className={`dash-pill dash-pill--${meta.tone}`}>
+                      <span className="dash-pill-dot" aria-hidden="true" />
+                      {meta.label}
+                    </span>
                   </div>
                 )}
-                <Button
-                  variant="plain"
-                  className="dash-open-link"
-                  onClick={() => onEditArticle?.(article.id, article.title)}
-                >
-                  打开
-                </Button>
-                <Button
-                  variant="plain"
-                  className="dash-delete-btn"
-                  onClick={e => handleDelete(article.id, e)}
-                  title="删除"
-                  aria-label={`删除：${article.title}`}
-                >
-                  <Trash2 size={14} />
-                </Button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+
+                {!compact && (
+                  <div className="dash-article-time">{editedLabel}</div>
+                )}
+
+                <div className="dash-article-actions">
+                  {!compact && canPublish && (
+                    <div className="dash-platform-actions">
+                      <Button
+                        variant="plain"
+                        className="dash-icon-action"
+                        title="公众号预览与推送"
+                        aria-label={`公众号：${article.title}`}
+                        onClick={() => onPublishArticle(article.id, article.title, "wechat")}
+                      >
+                        <MessageCircle size={14} />
+                      </Button>
+                      <Button
+                        variant="plain"
+                        className="dash-icon-action"
+                        title="今日头条预览与发布"
+                        aria-label={`今日头条：${article.title}`}
+                        onClick={() => onPublishArticle(article.id, article.title, "toutiao")}
+                      >
+                        <Newspaper size={14} />
+                      </Button>
+                      <Button
+                        variant="plain"
+                        className="dash-icon-action"
+                        title="小红书预览与发布"
+                        aria-label={`小红书：${article.title}`}
+                        onClick={() => onPublishArticle(article.id, article.title, "xiaohongshu")}
+                      >
+                        <BookOpen size={14} />
+                      </Button>
+                    </div>
+                  )}
+                  <Button
+                    variant="plain"
+                    className="dash-open-link"
+                    onClick={() => onEditArticle?.(article.id, article.title)}
+                  >
+                    {primaryActionLabel}
+                  </Button>
+                  <Button
+                    variant="plain"
+                    className="dash-delete-btn"
+                    onClick={e => handleDelete(article.id, e)}
+                    title="删除"
+                    aria-label={`删除：${article.title}`}
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
     )
   }
 
@@ -474,8 +540,8 @@ export default function Dashboard({
   function renderStatusView() {
     return (
       <div className="dash-status-grid">
-        {filters.slice(1).map(item => {
-          const group = allArticles.filter(article => matchesFilter(article, item.id))
+        {ARTICLE_FILTERS.slice(1).map(item => {
+          const group = allArticles.filter(article => matchesArticleFilter(article, item.id))
           return (
             <section className="dash-status-section" key={item.id} aria-labelledby={`dash-status-${item.id}`}>
               <header>
@@ -491,7 +557,7 @@ export default function Dashboard({
                 )}
               </header>
               {group.length ? (
-                renderArticleRows(group.slice(0, STATUS_PREVIEW_SIZE), "")
+                renderArticleTable(group.slice(0, STATUS_PREVIEW_SIZE), "", true)
               ) : (
                 <p className="dash-status-empty">当前阶段暂无文章</p>
               )}
@@ -530,6 +596,10 @@ export default function Dashboard({
   const showQuickStartCard = !loading && !loadError && !quickDismissed
     && (allArticles.length === 0 || window.location.search.includes("welcome=1"))
 
+  const heroImageSrc = !heroCoverBroken
+    ? (resumeCover || "/assets/ui/article-cover-default.webp")
+    : "/assets/ui/article-cover-default.webp"
+
   return (
     <main className="dash-root">
       <div className="dash-container">
@@ -537,7 +607,7 @@ export default function Dashboard({
         <header className="dash-header">
           <div className="dash-header-copy">
             <h1>文章工作台</h1>
-            <p>查看你的稿件进度、候选版本与微信草稿状态。</p>
+            <p>查看你的稿件、候选版本和微信草稿进度。</p>
           </div>
           <Button
             variant="brand"
@@ -688,7 +758,7 @@ export default function Dashboard({
                 <AlertTriangle size={15} />
                 <span>{isAdmin ? "平台写作模型尚未配置，请先在管理后台完成配置。" : "平台写作服务正在维护或暂未就绪，请稍后再试。"}</span>
                 {isAdmin && onOpenAdminAI && (
-                  <Button variant="plain" onClick={onOpenAdminAI}>去管理后台配置 →</Button>
+                  <Button variant="plain" className="dash-text-btn" onClick={onOpenAdminAI}>去管理后台配置 →</Button>
                 )}
               </div>
             )}
@@ -744,7 +814,7 @@ export default function Dashboard({
           </section>
         )}
 
-        {/* ── 首屏双卡：左“继续编辑”主卡 + 右“待处理与脉搏”卡 ── */}
+        {/* ── 首屏双卡：左“继续编辑”满幅配图主卡 + 右“待处理”卡 ── */}
         {!loading && !loadError && resumeArticle && (
           <section className="dash-hero-grid" aria-label="创作概览">
             <article className="dash-resume-card">
@@ -752,21 +822,16 @@ export default function Dashboard({
                 <div className="dash-resume-kicker">
                   <PenLine size={13} />
                   <span>继续编辑</span>
-                  {resumeMeta && (
-                    <span className={`dash-pill dash-pill--${resumeMeta.tone}`}>
-                      <span className="dash-pill-dot" aria-hidden="true" />
-                      {resumeMeta.label}
-                    </span>
-                  )}
                 </div>
                 <h2>{resumeArticle.title || "未命名文章"}</h2>
                 <p className="dash-resume-meta">
-                  {formatArticleDate(resumeArticle.date) ? `日期 ${formatArticleDate(resumeArticle.date)}` : "最近编辑稿件"}
-                  {resumeArticle._local ? " · 保存在本地浏览器" : " · 已同步到工作区"}
+                  {resumeMeta?.summary || "正文和封面已保存。"}
+                  {formatArticleDate(resumeArticle.date) ? ` · ${formatArticleDate(resumeArticle.date)}` : ""}
                 </p>
                 <div className="dash-resume-actions">
                   <Button
                     variant="brand"
+                    className="dash-resume-cta"
                     onClick={() => onEditArticle?.(resumeArticle.id, resumeArticle.title)}
                   >
                     回到正文
@@ -786,13 +851,16 @@ export default function Dashboard({
 
               <div className="dash-resume-media">
                 <img
-                  src={resumeCover || "/assets/ui/article-cover-default.webp"}
+                  src={heroImageSrc}
                   alt={`${resumeArticle.title || "文章"}封面预览`}
+                  onError={() => {
+                    if (resumeCover && !heroCoverBroken) setHeroCoverBroken(true)
+                  }}
                 />
               </div>
             </article>
 
-            <aside className="dash-triage-card" aria-label="待处理与创作统计">
+            <aside className="dash-triage-card" aria-label="待处理事项">
               <div className="dash-triage-head">
                 <h3>待处理</h3>
                 <span className="dash-triage-count">{pendingItems.length} 项</span>
@@ -801,143 +869,86 @@ export default function Dashboard({
               {pendingItems.length > 0 ? (
                 <ul className="dash-triage-list">
                   {pendingItems.map(item => {
-                    const meta = STATUS_META[item.status] || STATUS_META.draft
+                    const isReview = item.status === "review" || item.status === "generated"
                     return (
                       <li key={item.id} className="dash-triage-item">
+                        <span className={`dash-triage-icon ${isReview ? "is-warn" : "is-brand"}`} aria-hidden="true">
+                          {isReview ? <AlertTriangle size={15} /> : <Layers size={15} />}
+                        </span>
                         <div className="dash-triage-item-body">
                           <strong>{item.title || "未命名文章"}</strong>
-                          <span>
-                            {meta.label} · {formatArticleDate(item.date)}
-                          </span>
+                          <p>
+                            {isReview
+                              ? "候选稿已就绪，先核对内容再确认草稿箱。"
+                              : "正文与排版已完成，可预览并推入微信草稿。"}
+                          </p>
+                          <Button
+                            variant="plain"
+                            className="dash-triage-link"
+                            onClick={() => (
+                              isReview
+                                ? onEditArticle?.(item.id, item.title)
+                                : onPublishArticle(item.id, item.title, "wechat")
+                            )}
+                          >
+                            {isReview ? "打开编辑器" : "查看回执"}
+                          </Button>
                         </div>
-                        <Button
-                          variant="plain"
-                          className="dash-triage-action"
-                          onClick={() => onEditArticle?.(item.id, item.title)}
-                        >
-                          处理
-                          <ArrowRight size={13} />
-                        </Button>
                       </li>
                     )
                   })}
                 </ul>
               ) : (
                 <div className="dash-triage-clear">
-                  <CheckCircle2 size={18} />
+                  <CheckCircle2 size={17} />
                   <div>
                     <strong>当前没有积压待办</strong>
-                    <p>所有已生成稿件都已处理完毕，可以安心写下一篇。</p>
+                    <p>所有稿件状态清晰，可以安心继续写作或新建主题。</p>
                   </div>
                 </div>
               )}
 
-              <div className="dash-quick-stats">
-                <div>
-                  <strong>{stats.total}</strong>
-                  <span>全部稿件</span>
+              <div className="dash-triage-foot">
+                <div className="dash-triage-summary">
+                  <span>全部 <strong>{stats.total}</strong></span>
+                  <span>已成稿 <strong className="is-brand">{stats.generated}</strong></span>
+                  <span>写作中 <strong>{stats.draft}</strong></span>
                 </div>
-                <div>
-                  <strong className="is-brand">{stats.generated}</strong>
-                  <span>已成稿</span>
-                </div>
-                <div>
-                  <strong>{stats.draft}</strong>
-                  <span>写作中</span>
-                </div>
+                <Collapse className="dash-metrics-collapse" label="创作耗时与返工统计">
+                  <div className="dash-metrics-detail">
+                    <div>
+                      <span>首次成稿中位数</span>
+                      <strong>
+                        {workflowMetrics.medianMinutes === null
+                          ? "暂无样本"
+                          : workflowMetrics.medianMinutes < 60
+                            ? `${workflowMetrics.medianMinutes} 分钟`
+                            : `${(workflowMetrics.medianMinutes / 60).toFixed(1)} 小时`}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>活跃编辑中位数</span>
+                      <strong>{workflowMetrics.medianActiveMinutes !== null ? `${workflowMetrics.medianActiveMinutes} 分钟` : "暂无样本"}</strong>
+                    </div>
+                    <div>
+                      <span>审核后返工次数</span>
+                      <strong>{workflowMetrics.reworkCount} 次</strong>
+                    </div>
+                  </div>
+                </Collapse>
               </div>
-
-              <Collapse className="dash-metrics-collapse" label="查看创作耗时与返工统计">
-                <div className="dash-metrics-detail">
-                  <div>
-                    <span>首次成稿中位数</span>
-                    <strong>
-                      {workflowMetrics.medianMinutes === null
-                        ? "暂无样本"
-                        : workflowMetrics.medianMinutes < 60
-                          ? `${workflowMetrics.medianMinutes} 分钟`
-                          : `${(workflowMetrics.medianMinutes / 60).toFixed(1)} 小时`}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>活跃编辑中位数</span>
-                    <strong>{workflowMetrics.medianActiveMinutes !== null ? `${workflowMetrics.medianActiveMinutes} 分钟` : "暂无样本"}</strong>
-                  </div>
-                  <div>
-                    <span>审核后返工次数</span>
-                    <strong>{workflowMetrics.reworkCount} 次</strong>
-                  </div>
-                </div>
-              </Collapse>
             </aside>
           </section>
         )}
 
-        {/* ── 主稿件列表卡片 ── */}
+        {/* ── 主稿件列表卡片（统一 4 列表格） ── */}
         <section className="dash-list-card" aria-label="稿件列表">
-          <div className="dash-list-top">
-            <div className="dash-list-title-row">
-              <h2>稿件</h2>
-              <div className="dash-list-controls">
-                <div className="dash-view-switch" role="group" aria-label="文章列表视图">
-                  <Button
-                    variant="plain"
-                    aria-pressed={viewMode === "list"}
-                    onClick={() => setViewMode("list")}
-                    title="全部文章列表"
-                  >
-                    <LayoutList size={14} />
-                    列表
-                  </Button>
-                  <Button
-                    variant="plain"
-                    aria-pressed={viewMode === "status"}
-                    onClick={() => setViewMode("status")}
-                    title="按状态分类"
-                  >
-                    <Rows size={14} />
-                    按状态
-                  </Button>
-                </div>
-
-                <label className="dash-search">
-                  <Search size={15} />
-                  <Input
-                    aria-label="搜索文章"
-                    value={query}
-                    onChange={event => setQuery(event.target.value)}
-                    placeholder="搜索文章标题或日期..."
-                  />
-                  {query && (
-                    <Button
-                      variant="plain"
-                      className="dash-search-clear"
-                      title="清除搜索"
-                      aria-label="清除搜索"
-                      onClick={() => setQuery("")}
-                    >
-                      <X size={13} />
-                    </Button>
-                  )}
-                </label>
-
-                <Button
-                  variant="plain"
-                  className="dash-refresh-btn"
-                  onClick={loadArticles}
-                  disabled={loading}
-                  title="刷新"
-                  aria-label="刷新文章列表"
-                >
-                  <RefreshCw size={15} className={loading ? "dash-spin" : ""} />
-                </Button>
-              </div>
-            </div>
-
+          <div className="dash-list-head">
+            <h2>稿件</h2>
             {(viewMode === "list" || query) && (
               <div className="dash-filters" role="group" aria-label="文章进度筛选">
-                {filters.map(item => {
-                  const count = allArticles.filter(article => matchesFilter(article, item.id)).length
+                {ARTICLE_FILTERS.map(item => {
+                  const count = allArticles.filter(article => matchesArticleFilter(article, item.id)).length
                   return (
                     <Button
                       variant="plain"
@@ -952,6 +963,76 @@ export default function Dashboard({
                 })}
               </div>
             )}
+          </div>
+
+          <div className="dash-toolbar">
+            <label className="dash-search">
+              <Search size={14} />
+              <Input
+                aria-label="搜索文章"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder="搜索文章标题…"
+              />
+              {query && (
+                <Button
+                  variant="plain"
+                  className="dash-search-clear"
+                  title="清除搜索"
+                  aria-label="清除搜索"
+                  onClick={() => setQuery("")}
+                >
+                  <X size={13} />
+                </Button>
+              )}
+            </label>
+
+            <div className="dash-toolbar-right">
+              <div className="dash-view-switch" role="group" aria-label="文章列表视图">
+                <Button
+                  variant="plain"
+                  aria-pressed={viewMode === "list"}
+                  onClick={() => setViewMode("list")}
+                  title="全部文章列表"
+                >
+                  <LayoutList size={14} />
+                  列表
+                </Button>
+                <Button
+                  variant="plain"
+                  aria-pressed={viewMode === "status"}
+                  onClick={() => setViewMode("status")}
+                  title="按状态分类"
+                >
+                  <Rows size={14} />
+                  按状态
+                </Button>
+              </div>
+
+              {viewMode === "list" && (
+                <SelectField
+                  className="dash-sort-select"
+                  aria-label="排序方式"
+                  value={sortBy}
+                  onChange={e => setSortBy(e.target.value as SortMode)}
+                >
+                  <option value="recent">最近编辑</option>
+                  <option value="oldest">最早编辑</option>
+                  <option value="title">按标题</option>
+                </SelectField>
+              )}
+
+              <Button
+                variant="plain"
+                className="dash-refresh-btn"
+                onClick={loadArticles}
+                disabled={loading}
+                title="刷新"
+                aria-label="刷新文章列表"
+              >
+                <RefreshCw size={14} className={loading ? "dash-spin" : ""} />
+              </Button>
+            </div>
           </div>
 
           {loadError ? (
@@ -972,7 +1053,7 @@ export default function Dashboard({
             renderStatusView()
           ) : (
             <>
-              {renderArticleRows(pagedArticles, allArticles.length ? "没有匹配的稿件" : "还没有任何稿件")}
+              {renderArticleTable(pagedArticles, allArticles.length ? "没有匹配的稿件" : "还没有任何稿件")}
               {visibleArticles.length > ARTICLE_PAGE_SIZE && (
                 <nav className="dash-pagination" aria-label="文章列表分页">
                   <Button

@@ -1,8 +1,8 @@
-/* Token 用量统计面板 — Warm-Stone + Editorial Emerald Design System */
+/* ================================================================
+ * TokenUsagePage (/token-usage) — Penpot 1:1 Warm-Stone & Emerald
+ * Unified 3-col KPI bar · 2:1 Daily Chart + Scope · 5-col Table
+ * ================================================================ */
 
-/* ════════════════════════════════════════
-   Root
-════════════════════════════════════════ */
 .tu-root {
   display: flex;
   flex-direction: column;
@@ -12,54 +12,51 @@
   color: var(--color-ink);
 }
 
-/* 时段分段切换 */
-.tu-days-switch {
-  display: flex;
-  gap: 2px;
-  background: var(--neutral-150);
-  border-radius: var(--rounded-sm);
-  padding: 3px;
+.tu-page {
+  width: 100%;
+}
+
+/* ── Header Emerald Date-Range Select ── */
+.tu-range-picker {
   flex-shrink: 0;
 }
 
-.tu-day-btn {
-  padding: 6px 14px;
-  border: none;
-  border-radius: var(--rounded-xs);
-  background: transparent;
-  color: var(--color-muted);
+.tu-range-picker .ui-select-trigger {
+  min-width: 120px;
+  min-height: 36px;
+  padding: 0 14px;
+  gap: 8px;
+  background: var(--brand-800);
+  border-color: var(--brand-800);
+  border-radius: var(--rounded-sm);
+  color: var(--color-on-primary);
   font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
-}
-
-.tu-day-btn:hover:not(.tu-day-btn--active) {
-  color: var(--color-ink);
-}
-
-.tu-day-btn--active {
-  background: var(--color-surface);
-  color: var(--brand-800);
   font-weight: 600;
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--shadow-btn-primary);
 }
 
-/* ════════════════════════════════════════
-   Loading / Empty
-════════════════════════════════════════ */
+.tu-range-picker .ui-select-trigger:hover:not(:disabled) {
+  background: var(--brand-700);
+  border-color: var(--brand-700);
+}
+
+.tu-range-picker .ui-select-trigger svg {
+  color: var(--color-on-primary);
+}
+
+/* ── Loading & Empty States ── */
 .tu-loading {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
   justify-content: center;
-  padding: 72px var(--spacing-lg);
+  gap: 10px;
+  padding: 64px 24px;
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   box-shadow: var(--shadow-sm);
   color: var(--color-muted);
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .tu-spin {
@@ -68,7 +65,9 @@
 }
 
 @keyframes tu-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .tu-empty {
@@ -77,7 +76,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 64px var(--spacing-lg);
+  padding: 60px 24px;
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
@@ -98,43 +97,31 @@
 }
 
 .tu-empty-title {
-  font-size: 16px;
-  font-weight: 650;
-  color: var(--color-ink);
   margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-ink);
 }
 
 .tu-empty-sub {
+  margin: 0;
+  max-width: 380px;
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--color-muted);
-  margin: 0;
-  text-align: center;
 }
 
-/* ════════════════════════════════════════
-   Body
-════════════════════════════════════════ */
+/* ── Main Stack ── */
 .tu-body {
-  width: 100%;
-  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-/* ════════════════════════════════════════
-   核心用量指标
-════════════════════════════════════════ */
-.tu-heading {
-  font-size: var(--type-page-title);
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.tu-kpi-grid {
+/* ── Top Row: Unified Single White 3-Column KPI Bar ── */
+.tu-kpi-bar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
@@ -142,434 +129,152 @@
   overflow: hidden;
 }
 
-.tu-kpi {
+.tu-kpi-cell {
   min-width: 0;
-  padding: 18px clamp(14px, 2vw, 24px);
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.tu-kpi + .tu-kpi {
-  border-inline-start: 1px solid var(--neutral-200);
-}
-
-.tu-kpi:first-child {
-  background: var(--color-surface);
-}
-
-@media (max-width: 720px) {
-  .tu-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .tu-kpi:nth-child(3) {
-    border-inline-start: 0;
-  }
-
-  .tu-kpi:nth-child(n + 3) {
-    border-top: 1px solid var(--neutral-200);
-  }
+.tu-kpi-cell + .tu-kpi-cell {
+  border-left: 1px solid var(--neutral-150);
 }
 
 .tu-kpi-label {
-  color: var(--color-muted);
   font-size: 12.5px;
   font-weight: 500;
+  color: var(--color-muted);
   line-height: 1.4;
 }
 
 .tu-kpi-value {
-  font-size: clamp(22px, 3vw, 28px);
+  font-size: 28px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  line-height: 1.1;
   letter-spacing: -0.025em;
   color: var(--color-ink);
-  margin-top: 4px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tu-kpi-value--sm {
-  font-size: 22px;
+.tu-kpi-value--text {
+  font-size: clamp(20px, 2.2vw, 26px);
   letter-spacing: -0.02em;
 }
 
 .tu-kpi-sub {
   font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
   color: var(--color-muted);
-}
-
-/* ════════════════════════════════════════
-   4 派生指标小条
-════════════════════════════════════════ */
-.tu-derived-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--spacing-sm);
-}
-
-@media (max-width: 800px) {
-  .tu-derived-row {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-.tu-derived-cell {
-  background: var(--color-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--rounded-lg);
-  box-shadow: var(--shadow-sm);
-  padding: 14px 18px;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px var(--spacing-xs);
-}
-
-.tu-derived-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-muted);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tu-derived-value {
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink);
-  letter-spacing: -0.02em;
-  flex: 1;
-  text-align: right;
-}
-
-.tu-derived-pct {
-  font-size: 11px;
-  color: var(--color-muted-soft);
-  white-space: nowrap;
-}
-
-/* ════════════════════════════════════════
-   中部双列布局
-════════════════════════════════════════ */
+/* ── Middle Row: 2:1 Split ── */
 .tu-mid-grid {
   display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: var(--spacing-md);
-  align-items: start;
+  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
+  gap: 20px;
+  align-items: stretch;
 }
 
-@media (max-width: 900px) {
-  .tu-mid-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.tu-right-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-}
-
-/* ════════════════════════════════════════
-   通用 elevated 卡片
-════════════════════════════════════════ */
+/* Shared Elevated Card */
 .tu-card {
+  min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   box-shadow: var(--shadow-sm);
-  padding: 20px 24px;
 }
 
-.tu-card--left {
-  min-width: 0;
+.tu-chart-card,
+.tu-scope-card {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 24px;
 }
 
-.tu-card-hd {
+.tu-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: 18px;
 }
 
 .tu-card-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-body-strong);
-}
-
-.tu-card-title svg {
-  color: var(--brand-800);
-}
-
-.tu-card-hint {
-  font-size: 11.5px;
-  color: var(--color-muted);
-}
-
-/* ════════════════════════════════════════
-   趋势图
-════════════════════════════════════════ */
-.tu-trend-chart {
-  margin: 0 -8px;
-}
-
-/* 峰值日小结条 */
-.tu-peak-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin-top: var(--spacing-md);
-  padding-top: var(--spacing-md);
-  border-top: 1px solid var(--color-hairline-soft);
-}
-
-.tu-peak-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-}
-
-.tu-peak-date {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
-.tu-peak-val {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-body);
-}
-
-.tu-peak-calls {
-  font-size: 12px;
-  color: var(--color-muted);
-  margin-left: auto;
-}
-
-/* ════════════════════════════════════════
-   I/O 比例卡 — Editorial Emerald & Amber
-════════════════════════════════════════ */
-.tu-io-bar-wrap {
-  display: flex;
-  height: 8px;
-  border-radius: var(--rounded-pill);
-  background: var(--neutral-150);
-  overflow: hidden;
-  gap: 2px;
-  margin-bottom: var(--spacing-md);
-}
-
-.tu-io-bar-in {
-  background: var(--brand-800);
-  border-radius: var(--rounded-pill) 0 0 var(--rounded-pill);
-  transition: width 0.5s var(--ease-out);
-}
-
-.tu-io-bar-out {
-  background: var(--amber-600);
-  border-radius: 0 var(--rounded-pill) var(--rounded-pill) 0;
-  transition: width 0.5s var(--ease-out);
-  flex: 1;
-}
-
-.tu-io-legend {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.tu-io-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-}
-
-.tu-io-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--rounded-full);
-  flex-shrink: 0;
-}
-
-.tu-io-dot--in {
-  background: var(--brand-800);
-}
-
-.tu-io-dot--out {
-  background: var(--amber-600);
-}
-
-.tu-io-stat {
+  margin: 0;
   font-size: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--color-ink);
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
-.tu-io-meta {
-  font-size: 11.5px;
-  color: var(--color-muted);
-  line-height: 1.4;
-  margin-top: 2px;
-}
-
-/* ════════════════════════════════════════
-   模型分布卡
-════════════════════════════════════════ */
-.tu-model-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.tu-model-row {
+.tu-legend {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: 14px;
 }
 
-.tu-model-left {
-  display: flex;
+.tu-legend-item {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.tu-model-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--rounded-full);
-  flex-shrink: 0;
-}
-
-.tu-model-name {
   font-size: 12px;
   font-weight: 500;
-  color: var(--color-body-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 120px;
-}
-
-.tu-model-right {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  flex: 1;
-  min-width: 0;
-}
-
-.tu-model-bar-wrap {
-  flex: 1;
-  height: 6px;
-  background: var(--neutral-150);
-  border-radius: var(--rounded-pill);
-  overflow: hidden;
-}
-
-.tu-model-bar {
-  height: 100%;
-  border-radius: var(--rounded-pill);
-  transition: width 0.5s var(--ease-out);
-}
-
-.tu-model-val {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink);
-  white-space: nowrap;
-  min-width: 40px;
-  text-align: right;
-}
-
-.tu-model-calls {
-  font-size: 11px;
   color: var(--color-muted);
-  white-space: nowrap;
 }
 
-/* ════════════════════════════════════════
-   操作类型横向 BarChart
-════════════════════════════════════════ */
-.tu-op-chart {
-  margin: 0 -8px;
-}
-
-/* 底部 chip 行 */
-.tu-op-pct-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: var(--spacing-md);
-  padding-top: var(--spacing-md);
-  border-top: 1px solid var(--color-hairline-soft);
-}
-
-.tu-op-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background: var(--neutral-50);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--rounded-pill);
-  font-size: 12px;
-}
-
-.tu-op-chip-dot {
-  width: 8px;
-  height: 8px;
+.tu-legend-dot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.tu-op-chip-name {
-  color: var(--color-body-strong);
-  font-weight: 500;
+.tu-legend-dot--in {
+  background: var(--brand-800);
 }
 
-.tu-op-chip-pct {
+.tu-legend-dot--out {
+  background: var(--brand-200);
+}
+
+.tu-chart-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 236px;
+  height: 248px;
+}
+
+.tu-chart-empty {
+  flex: 1;
+  min-height: 220px;
+  display: grid;
+  place-items: center;
   color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
+  font-size: 13px;
 }
 
-/* ════════════════════════════════════════
-   Tooltip（recharts 自定义）
-════════════════════════════════════════ */
+/* Recharts Tooltip */
 .tu-tooltip {
   background: var(--neutral-900);
   color: var(--color-on-dark);
   border-radius: var(--rounded-md);
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: 10px 14px;
   font-size: 12px;
-  line-height: 1.5;
-  min-width: 136px;
+  min-width: 152px;
   box-shadow: var(--shadow-md);
 }
 
 .tu-tt-date {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--color-on-dark-soft);
   margin-bottom: 6px;
 }
@@ -578,15 +283,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-md);
-  font-size: 12px;
+  gap: 16px;
+  line-height: 1.65;
+}
+
+.tu-tt-row--divider {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .tu-tt-row span {
-  color: var(--color-on-dark-soft);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  color: var(--color-on-dark-soft);
 }
 
 .tu-tt-row strong {
@@ -595,113 +306,170 @@
 }
 
 .tu-tt-dot {
+  display: inline-block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  flex-shrink: 0;
 }
 
-/* ════════════════════════════════════════
-   明细表格
-════════════════════════════════════════ */
+/* ── Right Card: Scope Metadata ── */
+.tu-scope-head {
+  padding-bottom: 14px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--neutral-150);
+}
+
+.tu-scope-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tu-scope-row {
+  padding: 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tu-scope-row + .tu-scope-row {
+  border-top: 1px solid var(--neutral-150);
+}
+
+.tu-scope-row dt {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+  line-height: 1.35;
+}
+
+.tu-scope-row dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+.tu-scope-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tu-scope-row--filter dd {
+  margin-top: 4px;
+}
+
+.tu-scope-row--filter select {
+  width: 100%;
+  min-height: 34px;
+  font-size: 12.5px;
+}
+
+/* ── Bottom Card: Clean 5-Column Purpose Table (flush, zero nested card) ── */
+.tu-table-card {
+  overflow: hidden;
+}
+
+.tu-table-head {
+  padding: 20px 24px 16px;
+}
+
 .tu-table-wrap {
+  width: 100%;
   overflow-x: auto;
-  border-radius: var(--rounded-lg);
-  border: 1px solid var(--border-subtle);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
 }
 
 .tu-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
-  font-family: var(--font-ui);
+  font-size: 13.5px;
 }
 
 .tu-table th {
-  padding: 11px var(--spacing-md);
+  padding: 11px 24px;
   background: var(--neutral-50);
-  border-bottom: 1px solid var(--color-hairline);
+  border-top: 1px solid var(--neutral-150);
+  border-bottom: 1px solid var(--neutral-150);
   text-align: left;
-  color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--color-muted);
   white-space: nowrap;
 }
 
-.tu-th-r {
-  text-align: right;
-}
-
 .tu-table td {
-  padding: 12px var(--spacing-md);
-  border-bottom: 1px solid var(--color-hairline-soft);
-  color: var(--color-body);
+  padding: 15px 24px;
+  border-bottom: 1px solid var(--neutral-150);
+  color: var(--color-body-strong);
   vertical-align: middle;
-  line-height: 1.5;
+  white-space: nowrap;
 }
 
-.tu-table tr:last-child td {
-  border-bottom: none;
+.tu-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .tu-table tbody tr:hover td {
   background: var(--neutral-50);
 }
 
-.tu-td-model {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--color-muted);
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tu-td-r {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.tu-td-bold {
-  font-weight: 600;
+.tu-td-name {
+  width: 36%;
+  font-weight: 650;
   color: var(--color-ink);
 }
 
-.tu-td-muted {
+.tu-td-cat {
+  color: var(--color-body);
+}
+
+.tu-col-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.tu-table-foot {
+  padding: 14px 24px;
+  border-top: 1px solid var(--neutral-150);
+  font-size: 12px;
   color: var(--color-muted);
 }
 
-/* badge-pill */
-.tu-op-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--rounded-pill);
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  line-height: 1.4;
+/* ── Responsive Stacking (<= 960px, zero horizontal overflow at 390x844) ── */
+@media (max-width: 960px) {
+  .tu-kpi-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tu-kpi-cell + .tu-kpi-cell {
+    border-left: 0;
+    border-top: 1px solid var(--neutral-150);
+  }
+
+  .tu-mid-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tu-chart-card,
+  .tu-scope-card {
+    padding: 18px 16px;
+  }
+
+  .tu-table-head,
+  .tu-table-foot {
+    padding-inline: 16px;
+  }
+
+  .tu-table th,
+  .tu-table td {
+    padding: 12px 14px;
+  }
 }
 
-/* ════════════════════════════════════════
-   响应式补丁
-════════════════════════════════════════ */
-@media (max-width: 640px) {
-  .tu-body {
-    padding: 0 0 var(--spacing-xl);
-  }
-
-  .tu-card {
-    padding: var(--spacing-md);
-  }
-
-  .tu-derived-row {
-    grid-template-columns: 1fr 1fr;
+@media (prefers-reduced-motion: reduce) {
+  .tu-spin {
+    animation: none;
   }
 }

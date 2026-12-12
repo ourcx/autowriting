@@ -3,7 +3,7 @@ import Button from "../../components/Button/Button"
 import { ClipboardEvent, FormEvent, useCallback, useEffect, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import {
-  BarChart3, BookOpen, Brain, CheckCircle2, ChevronDown, ClipboardPaste, Database, Eye, EyeOff,
+  BarChart3, BookOpen, Brain, CheckCircle2, ClipboardPaste, Database, Eye, EyeOff,
   ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, ShieldCheck, Sparkles, Zap,
 } from "lucide-react"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
@@ -41,6 +41,7 @@ import {
 import "./AccountPage.css"
 
 type Platform = "wechat" | "toutiao" | "xiaohongshu"
+type ConnectionDrawer = "wechat-draft" | "wechat-analytics" | "toutiao" | "xiaohongshu" | null
 type WritingSection = "persona" | "dna" | "memory" | "sources" | "decisions"
 type WritingProfileTextField =
   | "preferredStructure"
@@ -165,6 +166,7 @@ export default function AccountPage() {
   const [toutiaoAccount, setToutiaoAccount] = useState<ToutiaoAccount | null>(null)
   const [wechatLoading, setWechatLoading] = useState(false)
   const [toutiaoLoading, setToutiaoLoading] = useState(false)
+  const [checkingConnections, setCheckingConnections] = useState(false)
   const [wechatError, setWechatError] = useState("")
   const [toutiaoError, setToutiaoError] = useState("")
   const [wechatBound, setWechatBound] = useState(() => !!loadWechatCredentials())
@@ -182,8 +184,7 @@ export default function AccountPage() {
   const [wechatAnalyticsCookies, setWechatAnalyticsCookies] = useState("")
   const [wechatAnalyticsError, setWechatAnalyticsError] = useState("")
   const [bindingWechatAnalytics, setBindingWechatAnalytics] = useState(false)
-  const [expandedPlatform, setExpandedPlatform] = useState<Platform>("wechat")
-  const [showWechatAdvanced, setShowWechatAdvanced] = useState(false)
+  const [openDrawer, setOpenDrawer] = useState<ConnectionDrawer>(null)
   const [writingSection, setWritingSection] = useState<WritingSection>("persona")
   const [writingProfile, setWritingProfile] = useState<CreatorWritingProfile>(EMPTY_CREATOR_WRITING_PROFILE)
   const [globalMemory, setGlobalMemory] = useState("")
@@ -246,6 +247,29 @@ export default function AccountPage() {
   useEffect(() => {
     setWechatAnalyticsBound(user ? hasWechatAnalyticsCookies(user.id) : false)
   }, [user])
+
+  function toggleDrawer(panel: Exclude<ConnectionDrawer, null>) {
+    setOpenDrawer(prev => (prev === panel ? null : panel))
+  }
+
+  async function handleCheckConnections() {
+    setCheckingConnections(true)
+    try {
+      const jobs: Array<Promise<void>> = []
+      if (wechatBound) jobs.push(refreshWechat())
+      if (toutiaoBound) jobs.push(refreshToutiao(true))
+      if (jobs.length > 0) {
+        await Promise.all(jobs)
+        toast.success("已刷新平台连接状态")
+      } else if (wechatAnalyticsBound || xiaohongshuBound) {
+        toast.info("当前已连接的浏览器会话就绪")
+      } else {
+        toast.info("暂未连接发布平台，可点击下方按钮配置")
+      }
+    } finally {
+      setCheckingConnections(false)
+    }
+  }
 
   function updateProfile<K extends keyof CreatorWritingProfile>(field: K, value: CreatorWritingProfile[K]) {
     setWritingProfile(previous => ({ ...previous, [field]: value }))
@@ -334,6 +358,7 @@ export default function AccountPage() {
       setWechatBound(true)
       setAppId("")
       setAppSecret("")
+      toast.success("微信公众号已连接")
     } catch (error) {
       setWechatError(extractErrorMessage(error, "公众号绑定失败"))
     } finally {
@@ -359,6 +384,7 @@ export default function AccountPage() {
       setToutiaoAccount(account)
       setToutiaoBound(true)
       setCookies("")
+      toast.success("今日头条已连接")
     } catch (error) {
       setToutiaoError(extractErrorMessage(error, "今日头条绑定失败，请检查 Cookie 是否有效"))
     } finally {
@@ -371,6 +397,7 @@ export default function AccountPage() {
     clearWechatCredentials()
     setWechatAccount(null)
     setWechatBound(false)
+    setWechatError("")
   }
 
   function unbindToutiao() {
@@ -378,6 +405,7 @@ export default function AccountPage() {
     clearToutiaoCookies()
     setToutiaoAccount(null)
     setToutiaoBound(false)
+    setToutiaoError("")
   }
 
   function bindXiaohongshu(event: FormEvent<HTMLFormElement>) {
@@ -435,9 +463,6 @@ export default function AccountPage() {
   }
 
   const activeTab = ["profile", "writing"].includes(searchParams.get("tab") || "") ? "writing" : "connections"
-  const connectedPlatformCount = Number(wechatBound || wechatAnalyticsBound)
-    + Number(toutiaoBound)
-    + Number(xiaohongshuBound)
   const changeTab = (tab: "connections" | "writing") => {
     const next = new URLSearchParams(searchParams)
     if (tab === "writing") next.set("tab", "writing")
@@ -445,507 +470,683 @@ export default function AccountPage() {
     setSearchParams(next, { replace: true })
   }
 
+  const wechatHeaderBadge = wechatBound
+    ? (wechatAccount?.nickname || "已绑定公众号")
+    : wechatAnalyticsBound
+      ? "后台会话已连"
+      : "未连接"
+
   return (
     <WorkspaceLayout
       activePath="/account"
-      breadcrumb="账号与资产"
-      headerActions={<div className="ap-header-note"><ShieldCheck size={14} /> 凭据仅保存在当前浏览器</div>}
+      breadcrumb="账号连接"
+      headerActions={<div className="ap-header-note"><ShieldCheck size={14} aria-hidden="true" /> 凭据仅保存在当前浏览器</div>}
     >
       <main className="ap-root">
         <section className="ws-page ap-content">
-        <div className="ap-heading">
-          <div>
-            <h1>{activeTab === "connections" ? "平台连接" : "写作资产"}</h1>
-            <p>{activeTab === "connections"
-              ? "连接发布平台后，即可把文章写入对应平台的草稿箱。"
-              : "文风、背景、反馈与历史表现各司其职，生成时按固定顺序读取。"}</p>
-          </div>
-          {activeTab === "connections" && <div className="ap-summary"><strong>{connectedPlatformCount}/3</strong><span>平台已连接</span></div>}
-        </div>
-
-        <div className="ap-tabs" role="tablist" aria-label="账号设置">
-          <Button variant="plain" role="tab" aria-selected={activeTab === "connections"} onClick={() => changeTab("connections")}>
-            <Link2 size={16} />账号连接
-          </Button>
-          <Button variant="plain" role="tab" aria-selected={activeTab === "writing"} onClick={() => changeTab("writing")}>
-            <Brain size={16} />写作资产
-          </Button>
-        </div>
-
-        {activeTab === "connections" ? (
-          <div className="ap-platform-list">
-            <article className="ap-platform-row ap-platform-row--wechat">
-              <Button variant="plain"
+          <div className="ap-heading">
+            <div>
+              <h1>账号与资产</h1>
+              <p>管理发布连接和写作参考。</p>
+            </div>
+            {activeTab === "connections" && (
+              <Button
+                variant="brand"
                 type="button"
-                className="ap-platform-head"
-                aria-expanded={expandedPlatform === "wechat"}
-                onClick={() => setExpandedPlatform("wechat")}
+                className="ap-check-btn"
+                onClick={() => void handleCheckConnections()}
+                disabled={checkingConnections || wechatLoading || toutiaoLoading}
               >
-                <span className="ap-platform-mark ap-platform-mark--wechat">微</span>
-                <div>
-                  <h2>微信公众号</h2>
-                  <p>先连接草稿写入即可发文，数据同步属于可选能力。</p>
-                </div>
-                <span className={`ap-status ${wechatBound || wechatAnalyticsBound ? "ap-status--ok" : ""}`}>
-                  {Number(wechatBound) + Number(wechatAnalyticsBound)}/2 项可用
-                </span>
-                <ChevronDown size={17} className={`ap-platform-chevron${expandedPlatform === "wechat" ? " is-open" : ""}`} />
+                <RefreshCw size={14} className={checkingConnections || wechatLoading || toutiaoLoading ? "ap-spin" : ""} aria-hidden="true" />
+                检查连接
               </Button>
+            )}
+          </div>
 
-              {expandedPlatform === "wechat" && (
-              <div className="ap-capability-grid ap-capability-grid--focused">
-                <section className="ap-capability ap-capability--primary">
-                  <div className="ap-capability-title">
-                    <BookOpen size={17} />
-                    <div><h3>发到公众号草稿</h3><p>日常发文只需要 AppID 与 AppSecret</p></div>
-                    <span className={wechatBound ? "ready" : ""}>{wechatBound ? "已连接" : "未连接"}</span>
+          <div className="ap-tabs" role="tablist" aria-label="账号设置">
+            <Button variant="plain" type="button" role="tab" aria-selected={activeTab === "connections"} onClick={() => changeTab("connections")}>
+              平台连接
+            </Button>
+            <Button variant="plain" type="button" role="tab" aria-selected={activeTab === "writing"} onClick={() => changeTab("writing")}>
+              写作资产
+            </Button>
+          </div>
+
+          {activeTab === "connections" ? (
+            <div className="ap-conn-stack">
+              {/* Card 1: 微信公众号 */}
+              <section className="ap-conn-card" aria-labelledby="ap-card-wechat">
+                <header className="ap-conn-card-head">
+                  <h2 id="ap-card-wechat">微信公众号</h2>
+                  <span className={`ap-conn-pill ${wechatBound || wechatAnalyticsBound ? "is-connected" : ""}`.trim()}>
+                    {wechatHeaderBadge}
+                  </span>
+                </header>
+
+                <div className="ap-conn-list">
+                  {/* Row 1: 发送到公众号草稿 */}
+                  <div className="ap-conn-item">
+                    <div className="ap-conn-row">
+                      <div className="ap-conn-copy">
+                        <h3>发送到公众号草稿</h3>
+                        <p>
+                          {wechatBound
+                            ? (wechatLoading
+                              ? "正在同步公众号账号信息…"
+                              : `${wechatAccount?.nickname ?? "公众号账号"} · 已绑定公众号发布凭据${wechatAccount?.fans_count != null ? `（${formatNumber(wechatAccount.fans_count)} 位关注者）` : ""}。`)
+                            : "日常发文只需要 AppID 与 AppSecret，用于推送文章到公众号草稿箱。"}
+                        </p>
+                        {wechatError && openDrawer !== "wechat-draft" && (
+                          <p className="ap-conn-inline-error">{wechatError}</p>
+                        )}
+                      </div>
+                      <div className="ap-conn-controls">
+                        {wechatBound && <span className="ap-conn-pill is-connected">已连接</span>}
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          className="ap-conn-trigger"
+                          aria-expanded={openDrawer === "wechat-draft"}
+                          onClick={() => toggleDrawer("wechat-draft")}
+                        >
+                          {openDrawer === "wechat-draft" ? "收起" : wechatBound ? "管理" : "配置连接"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {openDrawer === "wechat-draft" && (
+                      <div className="ap-conn-drawer">
+                        {wechatBound ? (
+                          <div className="ap-drawer-connected">
+                            <div className="ap-account-brief">
+                              <AccountAvatar name={wechatAccount?.nickname ?? "公众号"} imageUrl={wechatAccount?.headimgurl ?? null} platform="wechat" />
+                              <div>
+                                <strong>{wechatLoading ? "正在同步账号…" : wechatAccount?.nickname ?? "公众号账号"}</strong>
+                                <span>{wechatAccount?.principal ?? "已连接公众号"} · {formatNumber(wechatAccount?.fans_count ?? null)} 位关注者</span>
+                              </div>
+                            </div>
+                            {wechatAccount?.fans_limited || wechatAccount?.limited ? (
+                              <p className="ap-limited">当前账号接口权限有限，部分数据暂不可获取。</p>
+                            ) : null}
+                            {wechatError ? <p className="ap-error">{wechatError}</p> : null}
+                            <div className="ap-actions">
+                              <Button variant="secondary" type="button" onClick={() => void refreshWechat()} disabled={wechatLoading}>
+                                <RefreshCw size={14} className={wechatLoading ? "ap-spin" : ""} aria-hidden="true" />
+                                刷新
+                              </Button>
+                              <Button variant="danger" type="button" onClick={unbindWechat}>
+                                <Link2Off size={14} aria-hidden="true" />
+                                解绑公众号
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <form className="ap-bind-form ap-bind-form--compact" onSubmit={bindWechat}>
+                            <div className="ap-bind-grid">
+                              <label>
+                                <span>AppID</span>
+                                <Input
+                                  value={appId}
+                                  onChange={event => { setAppId(event.target.value); setWechatError("") }}
+                                  placeholder="填写公众号开发者 AppID"
+                                  autoComplete="off"
+                                />
+                              </label>
+                              <label>
+                                <span>AppSecret</span>
+                                <div className="ap-password">
+                                  <Input
+                                    type={showSecret ? "text" : "password"}
+                                    value={appSecret}
+                                    onChange={event => { setAppSecret(event.target.value); setWechatError("") }}
+                                    placeholder="填写公众号开发者 AppSecret"
+                                    autoComplete="new-password"
+                                  />
+                                  <Button
+                                    variant="plain"
+                                    type="button"
+                                    onClick={() => setShowSecret(value => !value)}
+                                    title={showSecret ? "隐藏 AppSecret" : "显示 AppSecret"}
+                                    aria-label={showSecret ? "隐藏 AppSecret" : "显示 AppSecret"}
+                                  >
+                                    {showSecret ? <EyeOff size={15} /> : <Eye size={15} />}
+                                  </Button>
+                                </div>
+                              </label>
+                            </div>
+                            {wechatError ? <p className="ap-error">{wechatError}</p> : null}
+                            <div className="ap-actions">
+                              <Button variant="brand" type="submit" disabled={bindingWechat}>
+                                <Link2 size={14} aria-hidden="true" />
+                                {bindingWechat ? "验证中…" : "连接草稿写入"}
+                              </Button>
+                              <a href="https://developers.weixin.qq.com/console/product/mp" target="_blank" rel="noreferrer">
+                                获取凭据<ExternalLink size={13} aria-hidden="true" />
+                              </a>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  {wechatBound ? (
-                    <>
-                      <div className="ap-account-brief">
-                        <AccountAvatar name={wechatAccount?.nickname ?? "公众号"} imageUrl={wechatAccount?.headimgurl ?? null} platform="wechat" />
-                        <div>
-                          <strong>{wechatLoading ? "正在同步账号…" : wechatAccount?.nickname ?? "公众号账号"}</strong>
-                          <span>{wechatAccount?.principal ?? "已连接公众号"} · {formatNumber(wechatAccount?.fans_count ?? null)} 位关注者</span>
-                        </div>
-                      </div>
-                      {wechatAccount?.fans_limited || wechatAccount?.limited ? <p className="ap-limited">当前账号接口权限有限，部分数据暂不可获取。</p> : null}
-                      {wechatError ? <p className="ap-error">{wechatError}</p> : null}
-                      <div className="ap-actions">
-                        <Button variant="plain" className="ap-btn ap-btn--secondary" onClick={() => void refreshWechat()} disabled={wechatLoading}><RefreshCw size={15} className={wechatLoading ? "ap-spin" : ""} />刷新</Button>
-                        <Button variant="plain" className="ap-icon-btn" onClick={unbindWechat} title="解绑公众号"><Link2Off size={16} /></Button>
-                      </div>
-                    </>
-                  ) : (
-                    <form className="ap-bind-form" onSubmit={bindWechat}>
-                      <Input value={appId} onChange={event => { setAppId(event.target.value); setWechatError("") }} placeholder="AppID" autoComplete="off" />
-                      <div className="ap-password"><Input type={showSecret ? "text" : "password"} value={appSecret} onChange={event => { setAppSecret(event.target.value); setWechatError("") }} placeholder="AppSecret" autoComplete="new-password" /><Button variant="plain" type="button" onClick={() => setShowSecret(value => !value)} title={showSecret ? "隐藏 AppSecret" : "显示 AppSecret"}>{showSecret ? <EyeOff size={16} /> : <Eye size={16} />}</Button></div>
-                      {wechatError ? <p className="ap-error">{wechatError}</p> : null}
-                      <div className="ap-actions">
-                        <Button variant="plain" type="submit" className="ap-btn ap-btn--dark" disabled={bindingWechat}>{bindingWechat ? "验证中…" : <><Link2 size={15} />连接草稿写入</>}</Button>
-                        <a href="https://developers.weixin.qq.com/console/product/mp" target="_blank" rel="noreferrer">获取凭据<ExternalLink size={13} /></a>
-                      </div>
-                    </form>
-                  )}
-                </section>
 
-                <section className={`ap-capability ap-capability--optional${showWechatAdvanced ? " is-open" : ""}`}>
+                  {/* Row 2: 数据同步与后台操作 */}
+                  <div className="ap-conn-item">
+                    <div className="ap-conn-row">
+                      <div className="ap-conn-copy">
+                        <h3>数据同步与后台操作</h3>
+                        <p>
+                          {wechatAnalyticsBound
+                            ? "微信后台会话已就绪，可用于数据看板同步与后台操作。"
+                            : "可单独连接，用于微信数据读取与后台操作。"}
+                        </p>
+                        {wechatAnalyticsError && openDrawer !== "wechat-analytics" && (
+                          <p className="ap-conn-inline-error">{wechatAnalyticsError}</p>
+                        )}
+                      </div>
+                      <div className="ap-conn-controls">
+                        {wechatAnalyticsBound && <span className="ap-conn-pill is-connected">已连接</span>}
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          className="ap-conn-trigger"
+                          aria-expanded={openDrawer === "wechat-analytics"}
+                          onClick={() => toggleDrawer("wechat-analytics")}
+                        >
+                          {openDrawer === "wechat-analytics" ? "收起" : "管理连接"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {openDrawer === "wechat-analytics" && (
+                      <div className="ap-conn-drawer">
+                        {wechatAnalyticsBound ? (
+                          <div className="ap-drawer-connected">
+                            <div className="ap-account-brief ap-account-brief--plain">
+                              <ShieldCheck size={18} aria-hidden="true" />
+                              <div>
+                                <strong>微信后台会话已就绪</strong>
+                                <span>同步看板或发表草稿时临时使用，后端不会持久化 Cookie</span>
+                              </div>
+                            </div>
+                            <div className="ap-actions">
+                              <Button variant="brand" type="button" onClick={() => navigate("/insights")}>
+                                <BarChart3 size={14} aria-hidden="true" />
+                                打开数据看板
+                              </Button>
+                              <Button variant="danger" type="button" onClick={unbindWechatAnalytics}>
+                                <Link2Off size={14} aria-hidden="true" />
+                                解绑数据 Cookie
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <form className="ap-bind-form" onSubmit={bindWechatAnalytics}>
+                            <CookieImportField
+                              id="wechat-analytics-login"
+                              platform="wechat"
+                              value={wechatAnalyticsCookies}
+                              onChange={setWechatAnalyticsCookies}
+                              onInput={() => setWechatAnalyticsError("")}
+                            />
+                            {wechatAnalyticsError ? <p className="ap-error">{wechatAnalyticsError}</p> : null}
+                            <div className="ap-actions">
+                              <Button variant="brand" type="submit" disabled={bindingWechatAnalytics}>
+                                <Link2 size={14} aria-hidden="true" />
+                                {bindingWechatAnalytics ? "验证并同步中…" : "连接微信后台"}
+                              </Button>
+                              <a href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">
+                                打开微信后台<ExternalLink size={13} aria-hidden="true" />
+                              </a>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 2: 其他发布平台 */}
+              <section className="ap-conn-card" aria-labelledby="ap-card-other-platforms">
+                <header className="ap-conn-card-head">
+                  <h2 id="ap-card-other-platforms">其他发布平台</h2>
+                </header>
+
+                <div className="ap-conn-list">
+                  {/* Row 1: 今日头条 */}
+                  <div className="ap-conn-item">
+                    <div className="ap-conn-row">
+                      <div className="ap-conn-copy">
+                        <h3>今日头条</h3>
+                        <p>
+                          {toutiaoBound
+                            ? (toutiaoLoading
+                              ? "正在同步头条账号信息…"
+                              : `${toutiaoAccount?.nickname ?? "今日头条账号"} · ${formatNumber(toutiaoAccount?.followers_count ?? null)} 粉丝 · ${formatNumber(toutiaoAccount?.total_reads ?? null)} 总阅读（播放）`)
+                            : "用于读取账号数据与发文。"}
+                        </p>
+                        {toutiaoError && openDrawer !== "toutiao" && (
+                          <p className="ap-conn-inline-error">{toutiaoError}</p>
+                        )}
+                      </div>
+                      <div className="ap-conn-controls">
+                        {toutiaoBound && <span className="ap-conn-pill is-connected">已连接</span>}
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          className="ap-conn-trigger"
+                          aria-expanded={openDrawer === "toutiao"}
+                          onClick={() => toggleDrawer("toutiao")}
+                        >
+                          {openDrawer === "toutiao" ? "收起" : toutiaoBound ? "管理连接" : "连接今日头条"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {openDrawer === "toutiao" && (
+                      <div className="ap-conn-drawer">
+                        {toutiaoBound ? (
+                          <div className="ap-drawer-connected">
+                            <div className="ap-account-brief">
+                              <AccountAvatar name={toutiaoAccount?.nickname ?? "头条号"} imageUrl={toutiaoAccount?.avatar_url ?? null} platform="toutiao" />
+                              <div>
+                                <strong>{toutiaoLoading ? "正在同步账号…" : toutiaoAccount?.nickname ?? "今日头条账号"}</strong>
+                                <span>{formatNumber(toutiaoAccount?.followers_count ?? null)} 粉丝 · {formatNumber(toutiaoAccount?.total_reads ?? null)} 总阅读（播放）</span>
+                              </div>
+                            </div>
+                            {toutiaoAccount?.data_note ? <p className="ap-limited">{toutiaoAccount.data_note}</p> : null}
+                            {toutiaoAccount?.cached ? <p className="ap-limited">当前展示缓存数据，可手动刷新。</p> : null}
+                            {toutiaoError ? <p className="ap-error">{toutiaoError}</p> : null}
+                            <div className="ap-actions">
+                              <Button variant="secondary" type="button" onClick={() => void refreshToutiao(true)} disabled={toutiaoLoading}>
+                                <RefreshCw size={14} className={toutiaoLoading ? "ap-spin" : ""} aria-hidden="true" />
+                                刷新
+                              </Button>
+                              <a className="ap-icon-btn" href="https://mp.toutiao.com/profile_v4/index" target="_blank" rel="noreferrer" title="打开头条创作中心">
+                                <ExternalLink size={15} aria-hidden="true" />
+                              </a>
+                              <Button variant="danger" type="button" onClick={unbindToutiao}>
+                                <Link2Off size={14} aria-hidden="true" />
+                                解绑今日头条
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <form className="ap-bind-form ap-bind-form--horizontal" onSubmit={bindToutiao}>
+                            <CookieImportField
+                              id="toutiao-login"
+                              platform="toutiao"
+                              value={cookies}
+                              onChange={setCookies}
+                              onInput={() => setToutiaoError("")}
+                            />
+                            <div className="ap-bind-side">
+                              <p>无需安装 Cookie 插件。登录头条后复制一个网络请求，即可提取登录信息。</p>
+                              {toutiaoError ? <p className="ap-error">{toutiaoError}</p> : null}
+                              <Button variant="brand" type="submit" disabled={bindingToutiao}>
+                                <Newspaper size={14} aria-hidden="true" />
+                                {bindingToutiao ? "验证中…" : "连接今日头条"}
+                              </Button>
+                              <a href="https://mp.toutiao.com/profile_v4/index" target="_blank" rel="noreferrer">
+                                打开创作中心<ExternalLink size={13} aria-hidden="true" />
+                              </a>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Row 2: 小红书 */}
+                  <div className="ap-conn-item">
+                    <div className="ap-conn-row">
+                      <div className="ap-conn-copy">
+                        <h3>小红书</h3>
+                        <p>
+                          {xiaohongshuBound
+                            ? "发布会话已就绪，遇到验证码或登录失效时可重新导入 Cookie。"
+                            : "用于图文或长文创作。"}
+                        </p>
+                        {xiaohongshuError && openDrawer !== "xiaohongshu" && (
+                          <p className="ap-conn-inline-error">{xiaohongshuError}</p>
+                        )}
+                      </div>
+                      <div className="ap-conn-controls">
+                        {xiaohongshuBound && <span className="ap-conn-pill is-connected">已连接</span>}
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          className="ap-conn-trigger"
+                          aria-expanded={openDrawer === "xiaohongshu"}
+                          onClick={() => toggleDrawer("xiaohongshu")}
+                        >
+                          {openDrawer === "xiaohongshu" ? "收起" : xiaohongshuBound ? "管理连接" : "连接小红书"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {openDrawer === "xiaohongshu" && (
+                      <div className="ap-conn-drawer">
+                        {xiaohongshuBound ? (
+                          <div className="ap-drawer-connected">
+                            <div className="ap-account-brief ap-account-brief--plain">
+                              <ShieldCheck size={18} aria-hidden="true" />
+                              <div>
+                                <strong>发布会话已就绪</strong>
+                                <span>遇到验证码或登录失效时，需要重新导出 Cookie</span>
+                              </div>
+                            </div>
+                            <div className="ap-actions">
+                              <Button variant="brand" type="button" onClick={() => navigate("/")}>
+                                选择文章发布
+                              </Button>
+                              <a className="ap-icon-btn" href="https://creator.xiaohongshu.com" target="_blank" rel="noreferrer" title="打开小红书创作服务平台">
+                                <ExternalLink size={15} aria-hidden="true" />
+                              </a>
+                              <Button variant="danger" type="button" onClick={unbindXiaohongshu}>
+                                <Link2Off size={14} aria-hidden="true" />
+                                解绑小红书
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <form className="ap-bind-form ap-bind-form--horizontal" onSubmit={bindXiaohongshu}>
+                            <CookieImportField
+                              id="xiaohongshu-login"
+                              platform="xiaohongshu"
+                              value={xiaohongshuCookies}
+                              onChange={setXiaohongshuCookies}
+                              onInput={() => setXiaohongshuError("")}
+                            />
+                            <div className="ap-bind-side">
+                              <p>无需安装 Cookie 插件。登录创作服务平台后复制一个网络请求即可。</p>
+                              {xiaohongshuError ? <p className="ap-error">{xiaohongshuError}</p> : null}
+                              <Button variant="brand" type="submit">
+                                <BookOpen size={14} aria-hidden="true" />
+                                连接小红书
+                              </Button>
+                              <a href="https://creator.xiaohongshu.com" target="_blank" rel="noreferrer">
+                                打开创作服务平台<ExternalLink size={13} aria-hidden="true" />
+                              </a>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <section className="ap-writing-profile" aria-label="写作资产">
+              <div className="ap-writing-profile-head">
+                <div>
+                  <h2>先完成前三项</h2>
+                  <p>账号定位、写作风格和长期背景需要你确认；资产来源与写作取舍由系统自动积累。</p>
+                </div>
+                <Button variant="plain" className="ap-btn ap-btn--dark" onClick={() => void saveWritingAssets()} disabled={profileLoading || profileSaving}>
+                  {profileSaving ? "保存中…" : "保存写作资产"}
+                </Button>
+              </div>
+
+              <div className="ap-writing-nav" role="tablist" aria-label="写作资产配置">
+                {([
+                  ["persona", "1", "账号定位", "告诉 AI 你是谁", <Brain size={17} />],
+                  ["dna", "2", "写作风格", "告诉 AI 文章怎么写", <Sparkles size={17} />],
+                  ["memory", "3", "长期背景", "保存稳定事实", <FileText size={17} />],
+                  ["sources", "自动", "资产来源", "提示词、素材与候选", <Database size={17} />],
+                  ["decisions", "自动", "确认取舍", "沉淀人工修改", <CheckCircle2 size={17} />],
+                ] as Array<[WritingSection, string, string, string, ReactNode]>).map(([id, step, label, description, icon]) => (
                   <Button variant="plain"
                     type="button"
-                    className="ap-capability-title ap-capability-toggle"
-                    aria-expanded={showWechatAdvanced}
-                    onClick={() => setShowWechatAdvanced(value => !value)}
+                    role="tab"
+                    key={id}
+                    aria-selected={writingSection === id}
+                    onClick={() => setWritingSection(id)}
                   >
-                    <BarChart3 size={17} />
-                    <div><h3>数据同步与后台自动化</h3><p>可选，需要看板或后台操作时再连接</p></div>
-                    <span className={wechatAnalyticsBound ? "ready" : ""}>{wechatAnalyticsBound ? "已连接" : "未连接"}</span>
-                    <ChevronDown size={15} className={showWechatAdvanced ? "is-open" : ""} />
-                  </Button>
-                  {showWechatAdvanced && (
-                  <>
-                  {wechatAnalyticsBound ? (
-                    <>
-                      <div className="ap-account-brief ap-account-brief--plain">
-                        <ShieldCheck size={20} />
-                        <div><strong>微信后台会话已就绪</strong><span>同步看板或发表草稿时临时使用，后端不会持久化 Cookie</span></div>
-                      </div>
-                      <div className="ap-actions">
-                        <Button variant="plain" className="ap-btn ap-btn--dark" onClick={() => navigate("/insights")}>打开数据看板</Button>
-                        <Button variant="plain" className="ap-icon-btn" onClick={unbindWechatAnalytics} title="解绑微信数据 Cookie"><Link2Off size={16} /></Button>
-                      </div>
-                    </>
-                  ) : (
-                    <form className="ap-bind-form" onSubmit={bindWechatAnalytics}>
-                      <CookieImportField
-                        id="wechat-analytics-login"
-                        platform="wechat"
-                        value={wechatAnalyticsCookies}
-                        onChange={setWechatAnalyticsCookies}
-                        onInput={() => setWechatAnalyticsError("")}
-                      />
-                      {wechatAnalyticsError ? <p className="ap-error">{wechatAnalyticsError}</p> : null}
-                      <div className="ap-actions">
-                        <Button variant="plain" type="submit" className="ap-btn ap-btn--dark" disabled={bindingWechatAnalytics}>{bindingWechatAnalytics ? "验证并同步中…" : <><Link2 size={15} />连接微信后台</>}</Button>
-                        <a href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">打开微信后台<ExternalLink size={13} /></a>
-                      </div>
-                    </form>
-                  )}
-                  </>
-                  )}
-                </section>
-              </div>
-              )}
-            </article>
-
-            <article className="ap-platform-row">
-              <Button variant="plain"
-                type="button"
-                className="ap-platform-head"
-                aria-expanded={expandedPlatform === "toutiao"}
-                onClick={() => setExpandedPlatform("toutiao")}
-              >
-                <span className="ap-platform-mark ap-platform-mark--toutiao">头</span>
-                <div><h2>今日头条</h2><p>一份 Cookie 同时用于读取账号数据与发布文章。</p></div>
-                <span className={`ap-status ${toutiaoBound ? "ap-status--ok" : ""}`}>{toutiaoBound ? "已连接" : "未连接"}</span>
-                <ChevronDown size={17} className={`ap-platform-chevron${expandedPlatform === "toutiao" ? " is-open" : ""}`} />
-              </Button>
-              {expandedPlatform === "toutiao" && (
-              <section className="ap-capability ap-capability--single">
-                {toutiaoBound ? (
-                  <>
-                    <div className="ap-account-brief">
-                      <AccountAvatar name={toutiaoAccount?.nickname ?? "头条号"} imageUrl={toutiaoAccount?.avatar_url ?? null} platform="toutiao" />
-                      <div>
-                        <strong>{toutiaoLoading ? "正在同步账号…" : toutiaoAccount?.nickname ?? "今日头条账号"}</strong>
-                        <span>{formatNumber(toutiaoAccount?.followers_count ?? null)} 粉丝 · {formatNumber(toutiaoAccount?.total_reads ?? null)} 总阅读（播放）</span>
-                      </div>
-                    </div>
-                    {toutiaoAccount?.data_note ? <p className="ap-limited">{toutiaoAccount.data_note}</p> : null}
-                    {toutiaoAccount?.cached ? <p className="ap-limited">当前展示缓存数据，可手动刷新。</p> : null}
-                    {toutiaoError ? <p className="ap-error">{toutiaoError}</p> : null}
-                    <div className="ap-actions">
-                      <Button variant="plain" className="ap-btn ap-btn--secondary" onClick={() => void refreshToutiao(true)} disabled={toutiaoLoading}><RefreshCw size={15} className={toutiaoLoading ? "ap-spin" : ""} />刷新</Button>
-                      <a className="ap-icon-btn" href="https://mp.toutiao.com/profile_v4/index" target="_blank" rel="noreferrer" title="打开头条创作中心"><ExternalLink size={16} /></a>
-                      <Button variant="plain" className="ap-icon-btn" onClick={unbindToutiao} title="解绑今日头条"><Link2Off size={16} /></Button>
-                    </div>
-                  </>
-                ) : (
-                  <form className="ap-bind-form ap-bind-form--horizontal" onSubmit={bindToutiao}>
-                    <CookieImportField
-                      id="toutiao-login"
-                      platform="toutiao"
-                      value={cookies}
-                      onChange={setCookies}
-                      onInput={() => setToutiaoError("")}
-                    />
-                    <div className="ap-bind-side">
-                      <p>无需安装 Cookie 插件。登录头条后复制一个网络请求，即可提取登录信息。</p>
-                      {toutiaoError ? <p className="ap-error">{toutiaoError}</p> : null}
-                      <Button variant="plain" type="submit" className="ap-btn ap-btn--dark" disabled={bindingToutiao}>{bindingToutiao ? "验证中…" : <><Newspaper size={15} />连接今日头条</>}</Button>
-                      <a href="https://mp.toutiao.com/profile_v4/index" target="_blank" rel="noreferrer">打开创作中心<ExternalLink size={13} /></a>
-                    </div>
-                  </form>
-                )}
-              </section>
-              )}
-            </article>
-
-            <article className="ap-platform-row">
-              <Button variant="plain"
-                type="button"
-                className="ap-platform-head"
-                aria-expanded={expandedPlatform === "xiaohongshu"}
-                onClick={() => setExpandedPlatform("xiaohongshu")}
-              >
-                <span className="ap-platform-mark ap-platform-mark--xiaohongshu">红</span>
-                <div><h2>小红书</h2><p>连接创作服务平台，用于图文笔记发布。</p></div>
-                <span className={`ap-status ${xiaohongshuBound ? "ap-status--ok" : ""}`}>{xiaohongshuBound ? "已连接" : "未连接"}</span>
-                <ChevronDown size={17} className={`ap-platform-chevron${expandedPlatform === "xiaohongshu" ? " is-open" : ""}`} />
-              </Button>
-              {expandedPlatform === "xiaohongshu" && (
-              <section className="ap-capability ap-capability--single">
-                {xiaohongshuBound ? (
-                  <>
-                    <div className="ap-account-brief ap-account-brief--plain">
-                      <ShieldCheck size={20} />
-                      <div><strong>发布会话已就绪</strong><span>遇到验证码或登录失效时，需要重新导出 Cookie</span></div>
-                    </div>
-                    <div className="ap-actions">
-                      <Button variant="plain" className="ap-btn ap-btn--dark" onClick={() => navigate("/")}>选择文章发布</Button>
-                      <a className="ap-icon-btn" href="https://creator.xiaohongshu.com" target="_blank" rel="noreferrer" title="打开小红书创作服务平台"><ExternalLink size={16} /></a>
-                      <Button variant="plain" className="ap-icon-btn" onClick={unbindXiaohongshu} title="解绑小红书"><Link2Off size={16} /></Button>
-                    </div>
-                  </>
-                ) : (
-                  <form className="ap-bind-form ap-bind-form--horizontal" onSubmit={bindXiaohongshu}>
-                    <CookieImportField
-                      id="xiaohongshu-login"
-                      platform="xiaohongshu"
-                      value={xiaohongshuCookies}
-                      onChange={setXiaohongshuCookies}
-                      onInput={() => setXiaohongshuError("")}
-                    />
-                    <div className="ap-bind-side">
-                      <p>无需安装 Cookie 插件。登录创作服务平台后复制一个网络请求即可。</p>
-                      {xiaohongshuError ? <p className="ap-error">{xiaohongshuError}</p> : null}
-                      <Button variant="plain" type="submit" className="ap-btn ap-btn--dark"><BookOpen size={15} />连接小红书</Button>
-                      <a href="https://creator.xiaohongshu.com" target="_blank" rel="noreferrer">打开创作服务平台<ExternalLink size={13} /></a>
-                    </div>
-                  </form>
-                )}
-              </section>
-              )}
-            </article>
-          </div>
-        ) : (
-          <section className="ap-writing-profile" aria-label="写作资产">
-            <div className="ap-writing-profile-head">
-              <div>
-                <h2>先完成前三项</h2>
-                <p>账号定位、写作风格和长期背景需要你确认；资产来源与写作取舍由系统自动积累。</p>
-              </div>
-              <Button variant="plain" className="ap-btn ap-btn--dark" onClick={() => void saveWritingAssets()} disabled={profileLoading || profileSaving}>
-                {profileSaving ? "保存中…" : "保存写作资产"}
-              </Button>
-            </div>
-
-            <div className="ap-writing-nav" role="tablist" aria-label="写作资产配置">
-              {([
-                ["persona", "1", "账号定位", "告诉 AI 你是谁", <Brain size={17} />],
-                ["dna", "2", "写作风格", "告诉 AI 文章怎么写", <Sparkles size={17} />],
-                ["memory", "3", "长期背景", "保存稳定事实", <FileText size={17} />],
-                ["sources", "自动", "资产来源", "提示词、素材与候选", <Database size={17} />],
-                ["decisions", "自动", "确认取舍", "沉淀人工修改", <CheckCircle2 size={17} />],
-              ] as Array<[WritingSection, string, string, string, ReactNode]>).map(([id, step, label, description, icon]) => (
-                <Button variant="plain"
-                  type="button"
-                  role="tab"
-                  key={id}
-                  aria-selected={writingSection === id}
-                  onClick={() => setWritingSection(id)}
-                >
-                  <span className="ap-writing-nav-icon">{icon}</span>
-                  <span className="ap-writing-nav-copy">
-                    <span className="ap-writing-nav-top">
-                      <b>{label}</b>
-                      <em className="ap-writing-nav-step">{step}</em>
+                    <span className="ap-writing-nav-icon">{icon}</span>
+                    <span className="ap-writing-nav-copy">
+                      <span className="ap-writing-nav-top">
+                        <b>{label}</b>
+                        <em className="ap-writing-nav-step">{step}</em>
+                      </span>
+                      <small>{description}</small>
                     </span>
-                    <small>{description}</small>
-                  </span>
-                </Button>
-              ))}
-            </div>
-
-            {writingSection === "persona" && (
-            <section className="ap-asset-section" aria-labelledby="ap-persona-title">
-              <div className="ap-asset-section-head ap-persona-head">
-                <div><span>作者身份</span><h3 id="ap-persona-title">账号人设</h3></div>
-                <Button variant="plain"
-                  type="button"
-                  className="ap-btn ap-btn--dark"
-                  onClick={() => void analyzePersona()}
-                  disabled={profileLoading || personaAnalyzing}
-                >
-                  {personaAnalyzing ? <RefreshCw className="ap-spin" size={15} /> : <Brain size={15} />}
-                  {personaAnalyzing ? "分析中…" : "分析历史文章"}
-                </Button>
-              </div>
-              <div className="ap-persona-status">
-                <label>
-                  <Input
-                    type="checkbox"
-                    checked={writingProfile.persona.enabled}
-                    onChange={event => updatePersona("enabled", event.target.checked)}
-                  />
-                  <span>生成文章时自动使用这份人设</span>
-                </label>
-                <small>
-                  {personaAnalysisSources
-                    || (writingProfile.persona.analyzedAt
-                      ? `最近分析：${new Date(writingProfile.persona.analyzedAt).toLocaleString("zh-CN")}`
-                      : "尚未分析，可先手动填写")}
-                </small>
-              </div>
-              <div className="ap-persona-grid">
-                <label>
-                  <span>账号名称</span>
-                  <Input
-                    value={writingProfile.persona.accountName}
-                    onChange={event => updatePersona("accountName", event.target.value)}
-                    placeholder="作者或账号对外使用的名称"
-                  />
-                </label>
-                <label>
-                  <span>账号信息与定位</span>
-                  <Textarea
-                    value={writingProfile.persona.accountInfo}
-                    onChange={event => updatePersona("accountInfo", event.target.value)}
-                    rows={3}
-                    placeholder="账号介绍、长期方向、公开身份"
-                  />
-                </label>
-                <Collapse className="ap-persona-advanced" label={<>更多人设信息（可选）</>}>
-                  <div className="ap-persona-grid ap-persona-grid--nested">
-                <label>
-                  <span>人物经历</span>
-                  <Textarea
-                    value={writingProfile.persona.personalExperiences}
-                    onChange={event => updatePersona("personalExperiences", event.target.value)}
-                    rows={4}
-                    placeholder="只写可以公开引用、已经确认的真实经历"
-                  />
-                </label>
-                <label>
-                  <span>历史发布文章</span>
-                  <Textarea
-                    value={writingProfile.persona.historicalArticles}
-                    onChange={event => updatePersona("historicalArticles", event.target.value)}
-                    rows={4}
-                    placeholder="长期主题、常见内容类型和代表性文章"
-                  />
-                </label>
-                <label>
-                  <span>说话风格</span>
-                  <Textarea
-                    value={writingProfile.persona.speakingStyle}
-                    onChange={event => updatePersona("speakingStyle", event.target.value)}
-                    rows={3}
-                    placeholder="作者平时如何表达、如何与读者交流"
-                  />
-                </label>
-                <label>
-                  <span>熟悉领域</span>
-                  <Textarea
-                    value={writingProfile.persona.expertise}
-                    onChange={event => updatePersona("expertise", event.target.value)}
-                    rows={3}
-                    placeholder="专业领域、实践经验和能力边界"
-                  />
-                </label>
-                <label>
-                  <span>稳定观点与价值取向</span>
-                  <Textarea
-                    value={writingProfile.persona.values}
-                    onChange={event => updatePersona("values", event.target.value)}
-                    rows={3}
-                    placeholder="长期坚持的判断原则，不写本篇临时观点"
-                  />
-                </label>
-                <label>
-                  <span>与读者的关系</span>
-                  <Textarea
-                    value={writingProfile.persona.audienceRelationship}
-                    onChange={event => updatePersona("audienceRelationship", event.target.value)}
-                    rows={3}
-                    placeholder="例如同行、实践者、观察者或经验分享者"
-                  />
-                </label>
-                <label className="ap-persona-wide">
-                  <span>其他人设信息</span>
-                  <Textarea
-                    value={writingProfile.persona.otherNotes}
-                    onChange={event => updatePersona("otherNotes", event.target.value)}
-                    rows={3}
-                    placeholder="称呼习惯、公开边界、需要长期保持一致的信息"
-                  />
-                </label>
-                  </div>
-                </Collapse>
-              </div>
-              {writingProfile.persona.sourceArticleTitles.length > 0 ? (
-                <Collapse className="ap-persona-sources" label={<>查看本次分析参考的 {writingProfile.persona.sourceArticleCount} 篇文章</>}>
-                  <ul>
-                    {writingProfile.persona.sourceArticleTitles.map(title => <li key={title}>{title}</li>)}
-                  </ul>
-                </Collapse>
-              ) : null}
-              <p className="ap-asset-note">人设说明“作者是谁”，六层 DNA 说明“文章怎么写”。AI 分析只生成候选，保存后才进入文章提示词。</p>
-            </section>
-            )}
-
-            {writingSection === "dna" && (
-            <section className="ap-asset-section" aria-labelledby="ap-dna-title">
-              <div className="ap-asset-section-head">
-                <div><span>长期表达规则</span><h3 id="ap-dna-title">六层写作 DNA</h3></div>
-                <p>情境决定规则是否适用，字段留空不会阻塞生成。</p>
-              </div>
-              <div className="ap-writing-context">
-                <label><span>主要读者</span><Input value={writingProfile.audience} onChange={event => updateProfile("audience", event.target.value)} placeholder="稳定的核心读者，不写本篇临时受众" /></label>
-                <fieldset className="ap-platform-defaults">
-                  <legend>默认平台</legend>
-                  <div>
-                    {([["wechat", "公众号"], ["toutiao", "今日头条"], ["xiaohongshu", "小红书"]] as Array<[PublishingPlatform, string]>).map(([platform, label]) => (
-                      <Button variant="plain" type="button" key={platform} aria-pressed={writingProfile.defaultPlatforms[0] === platform} onClick={() => selectDefaultPlatform(platform)}>{label}</Button>
-                    ))}
-                  </div>
-                </fieldset>
-              </div>
-              <div className="ap-dna-list">
-                <div className="ap-dna-row">
-                  <div className="ap-dna-label"><b>L1</b><div><h4>词句与节奏</h4><p>用词、句长、断句与明确禁用项</p></div></div>
-                  <div className="ap-dna-fields">
-                    <label><span>常用语气</span><Input value={writingProfile.tone} onChange={event => updateProfile("tone", event.target.value)} placeholder="如：直接、克制，像熟悉业务的同事" /></label>
-                    <label><span>句式与节奏</span><Textarea value={writingProfile.languageStyle} onChange={event => updateProfile("languageStyle", event.target.value)} rows={3} placeholder="如：短句占多数；结论后补解释；不用破折号和分号" /></label>
-                    <label><span>禁用表达</span><Input value={writingProfile.bannedPhrases.join("、")} onChange={event => updateProfile("bannedPhrases", event.target.value.split(/[，,、]/).map(item => item.trim()).filter(Boolean))} placeholder="用顿号分隔" /></label>
-                  </div>
-                </div>
-                {([
-                  ["L2", "篇章结构", "文章怎样建立全貌、展开难点并收束", "preferredStructure", "如：问题切入 → 全貌 → 难点 → 判断 → 具体收束"],
-                  ["L3", "切入视角", "面对同一题目时优先追问什么", "anglePreference", "如：从一个反常识问题或亲历困扰切入"],
-                  ["L4", "素材选择", "倾向用什么材料证明、解释或唤起感受", "materialPreference", "如：优先一手经历、具体数据和可核对原文"],
-                  ["L5", "观点与判断", "长期相信什么，以及判断的边界", "stance", "如：区分事实、推测和价值判断，不替读者下结论"],
-                  ["L6", "图文与视觉", "图片、截图与排版分别承担什么职责", "visualStyle", "如：阅读型排版；图只用于解释结构或提供证据"],
-                ] as Array<[string, string, string, WritingProfileTextField, string]>).map(([code, title, description, field, placeholder]) => (
-                  <div className="ap-dna-row" key={code}>
-                    <div className="ap-dna-label"><b>{code}</b><div><h4>{title}</h4><p>{description}</p></div></div>
-                    <label className="ap-dna-single"><span>{title}规则</span><Textarea value={writingProfile[field]} onChange={event => updateProfile(field, event.target.value)} rows={3} placeholder={placeholder} /></label>
-                  </div>
+                  </Button>
                 ))}
               </div>
-            </section>
-            )}
 
-            {writingSection === "memory" && (
-            <section className="ap-asset-section" aria-labelledby="ap-memory-title">
-              <div className="ap-asset-section-head">
-                <div><span>稳定事实</span><h3 id="ap-memory-title">长期背景记忆</h3></div>
-                <p className="ap-asset-count">{globalMemory.length} 字，生成时最多读取前 12000 字</p>
-              </div>
-              <Textarea
-                className="ap-memory-editor"
-                aria-label="长期背景记忆"
-                value={globalMemory}
-                onChange={event => setGlobalMemory(event.target.value)}
-                maxLength={100000}
-                rows={9}
-                placeholder={"## 账号定位\n- 长期关注的领域\n- 可公开引用的个人经历\n\n## 固定背景\n- 稳定业务事实与术语\n- 需要长期保持一致的信息"}
-              />
-              <p className="ap-asset-note">这里只保存身份、领域和稳定事实。文风规则放在六层 DNA，本篇资料放在文章素材。</p>
-            </section>
-            )}
+              {writingSection === "persona" && (
+                <section className="ap-asset-section" aria-labelledby="ap-persona-title">
+                  <div className="ap-asset-section-head ap-persona-head">
+                    <div><span>作者身份</span><h3 id="ap-persona-title">账号人设</h3></div>
+                    <Button variant="plain"
+                      type="button"
+                      className="ap-btn ap-btn--dark"
+                      onClick={() => void analyzePersona()}
+                      disabled={profileLoading || personaAnalyzing}
+                    >
+                      {personaAnalyzing ? <RefreshCw className="ap-spin" size={15} /> : <Brain size={15} />}
+                      {personaAnalyzing ? "分析中…" : "分析历史文章"}
+                    </Button>
+                  </div>
+                  <div className="ap-persona-status">
+                    <label>
+                      <Input
+                        type="checkbox"
+                        checked={writingProfile.persona.enabled}
+                        onChange={event => updatePersona("enabled", event.target.checked)}
+                      />
+                      <span>生成文章时自动使用这份人设</span>
+                    </label>
+                    <small>
+                      {personaAnalysisSources
+                        || (writingProfile.persona.analyzedAt
+                          ? `最近分析：${new Date(writingProfile.persona.analyzedAt).toLocaleString("zh-CN")}`
+                          : "尚未分析，可先手动填写")}
+                    </small>
+                  </div>
+                  <div className="ap-persona-grid">
+                    <label>
+                      <span>账号名称</span>
+                      <Input
+                        value={writingProfile.persona.accountName}
+                        onChange={event => updatePersona("accountName", event.target.value)}
+                        placeholder="作者或账号对外使用的名称"
+                      />
+                    </label>
+                    <label>
+                      <span>账号信息与定位</span>
+                      <Textarea
+                        value={writingProfile.persona.accountInfo}
+                        onChange={event => updatePersona("accountInfo", event.target.value)}
+                        rows={3}
+                        placeholder="账号介绍、长期方向、公开身份"
+                      />
+                    </label>
+                    <Collapse className="ap-persona-advanced" label={<>更多人设信息（可选）</>}>
+                      <div className="ap-persona-grid ap-persona-grid--nested">
+                        <label>
+                          <span>人物经历</span>
+                          <Textarea
+                            value={writingProfile.persona.personalExperiences}
+                            onChange={event => updatePersona("personalExperiences", event.target.value)}
+                            rows={4}
+                            placeholder="只写可以公开引用、已经确认的真实经历"
+                          />
+                        </label>
+                        <label>
+                          <span>历史发布文章</span>
+                          <Textarea
+                            value={writingProfile.persona.historicalArticles}
+                            onChange={event => updatePersona("historicalArticles", event.target.value)}
+                            rows={4}
+                            placeholder="长期主题、常见内容类型和代表性文章"
+                          />
+                        </label>
+                        <label>
+                          <span>说话风格</span>
+                          <Textarea
+                            value={writingProfile.persona.speakingStyle}
+                            onChange={event => updatePersona("speakingStyle", event.target.value)}
+                            rows={3}
+                            placeholder="作者平时如何表达、如何与读者交流"
+                          />
+                        </label>
+                        <label>
+                          <span>熟悉领域</span>
+                          <Textarea
+                            value={writingProfile.persona.expertise}
+                            onChange={event => updatePersona("expertise", event.target.value)}
+                            rows={3}
+                            placeholder="专业领域、实践经验和能力边界"
+                          />
+                        </label>
+                        <label>
+                          <span>稳定观点与价值取向</span>
+                          <Textarea
+                            value={writingProfile.persona.values}
+                            onChange={event => updatePersona("values", event.target.value)}
+                            rows={3}
+                            placeholder="长期坚持的判断原则，不写本篇临时观点"
+                          />
+                        </label>
+                        <label>
+                          <span>与读者的关系</span>
+                          <Textarea
+                            value={writingProfile.persona.audienceRelationship}
+                            onChange={event => updatePersona("audienceRelationship", event.target.value)}
+                            rows={3}
+                            placeholder="例如同行、实践者、观察者或经验分享者"
+                          />
+                        </label>
+                        <label className="ap-persona-wide">
+                          <span>其他人设信息</span>
+                          <Textarea
+                            value={writingProfile.persona.otherNotes}
+                            onChange={event => updatePersona("otherNotes", event.target.value)}
+                            rows={3}
+                            placeholder="称呼习惯、公开边界、需要长期保持一致的信息"
+                          />
+                        </label>
+                      </div>
+                    </Collapse>
+                  </div>
+                  {writingProfile.persona.sourceArticleTitles.length > 0 ? (
+                    <Collapse className="ap-persona-sources" label={<>查看本次分析参考的 {writingProfile.persona.sourceArticleCount} 篇文章</>}>
+                      <ul>
+                        {writingProfile.persona.sourceArticleTitles.map(title => <li key={title}>{title}</li>)}
+                      </ul>
+                    </Collapse>
+                  ) : null}
+                  <p className="ap-asset-note">人设说明“作者是谁”，六层 DNA 说明“文章怎么写”。AI 分析只生成候选，保存后才进入文章提示词。</p>
+                </section>
+              )}
 
-            {writingSection === "sources" && (
-            <section className="ap-asset-section" aria-labelledby="ap-sources-title">
-              <div className="ap-asset-section-head">
-                <div><span>生产资料</span><h3 id="ap-sources-title">素材、候选与表现证据</h3></div>
-                <p>历史表现用于提出假设，不直接改写文风规则。</p>
-              </div>
-              <div className="ap-asset-metrics ap-asset-metrics--compact" aria-label="写作资产统计">
-                <div><Zap size={17} /><strong>{assetOverview?.summary.promptCount ?? 0}</strong><span>提示词</span></div>
-                <div><Database size={17} /><strong>{assetOverview?.summary.materialArticleCount ?? 0}</strong><span>素材文章</span></div>
-                <div><GitBranch size={17} /><strong>{assetOverview?.summary.completedCandidateCount ?? 0}/{assetOverview?.summary.candidateCount ?? 0}</strong><span>完成候选</span></div>
-                <div><BarChart3 size={17} /><strong>{assetOverview?.summary.highPerformanceCount ?? 0}/{assetOverview?.summary.lowPerformanceCount ?? 0}</strong><span>高 / 低表现</span></div>
-              </div>
-              <div className="ap-asset-links">
-                <Button variant="plain" onClick={() => navigate("/prompts")}><span className="ap-asset-link-icon"><Zap size={17} /></span><span className="ap-asset-link-copy"><strong>提示词</strong><small>{assetOverview?.summary.promptCount ?? 0} 条，管理生成与审核指令</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
-                <Button variant="plain" onClick={() => navigate("/rag")}><span className="ap-asset-link-icon"><Database size={17} /></span><span className="ap-asset-link-copy"><strong>素材与往期文章</strong><small>{assetOverview?.summary.materialArticleCount ?? 0} 篇含素材，可按主题检索</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
-                <Button variant="plain" onClick={() => navigate("/")}><span className="ap-asset-link-icon"><GitBranch size={17} /></span><span className="ap-asset-link-copy"><strong>候选池</strong><small>{assetOverview?.summary.candidateCount ?? 0} 篇候选，在对应文章中选用</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
-                <Button variant="plain" onClick={() => navigate("/insights")}><span className="ap-asset-link-icon"><BarChart3 size={17} /></span><span className="ap-asset-link-copy"><strong>高低表现文章</strong><small>{assetOverview?.summary.highPerformanceCount ?? 0} 篇高表现，{assetOverview?.summary.lowPerformanceCount ?? 0} 篇低表现</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
-              </div>
-            </section>
-            )}
+              {writingSection === "dna" && (
+                <section className="ap-asset-section" aria-labelledby="ap-dna-title">
+                  <div className="ap-asset-section-head">
+                    <div><span>长期表达规则</span><h3 id="ap-dna-title">六层写作 DNA</h3></div>
+                    <p>情境决定规则是否适用，字段留空不会阻塞生成。</p>
+                  </div>
+                  <div className="ap-writing-context">
+                    <label><span>主要读者</span><Input value={writingProfile.audience} onChange={event => updateProfile("audience", event.target.value)} placeholder="稳定的核心读者，不写本篇临时受众" /></label>
+                    <fieldset className="ap-platform-defaults">
+                      <legend>默认平台</legend>
+                      <div>
+                        {([["wechat", "公众号"], ["toutiao", "今日头条"], ["xiaohongshu", "小红书"]] as Array<[PublishingPlatform, string]>).map(([platform, label]) => (
+                          <Button variant="plain" type="button" key={platform} aria-pressed={writingProfile.defaultPlatforms[0] === platform} onClick={() => selectDefaultPlatform(platform)}>{label}</Button>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
+                  <div className="ap-dna-list">
+                    <div className="ap-dna-row">
+                      <div className="ap-dna-label"><b>L1</b><div><h4>词句与节奏</h4><p>用词、句长、断句与明确禁用项</p></div></div>
+                      <div className="ap-dna-fields">
+                        <label><span>常用语气</span><Input value={writingProfile.tone} onChange={event => updateProfile("tone", event.target.value)} placeholder="如：直接、克制，像熟悉业务的同事" /></label>
+                        <label><span>句式与节奏</span><Textarea value={writingProfile.languageStyle} onChange={event => updateProfile("languageStyle", event.target.value)} rows={3} placeholder="如：短句占多数；结论后补解释；不用破折号和分号" /></label>
+                        <label><span>禁用表达</span><Input value={writingProfile.bannedPhrases.join("、")} onChange={event => updateProfile("bannedPhrases", event.target.value.split(/[，,、]/).map(item => item.trim()).filter(Boolean))} placeholder="用顿号分隔" /></label>
+                      </div>
+                    </div>
+                    {([
+                      ["L2", "篇章结构", "文章怎样建立全貌、展开难点并收束", "preferredStructure", "如：问题切入 → 全貌 → 难点 → 判断 → 具体收束"],
+                      ["L3", "切入视角", "面对同一题目时优先追问什么", "anglePreference", "如：从一个反常识问题或亲历困扰切入"],
+                      ["L4", "素材选择", "倾向用什么材料证明、解释或唤起感受", "materialPreference", "如：优先一手经历、具体数据和可核对原文"],
+                      ["L5", "观点与判断", "长期相信什么，以及判断的边界", "stance", "如：区分事实、推测和价值判断，不替读者下结论"],
+                      ["L6", "图文与视觉", "图片、截图与排版分别承担什么职责", "visualStyle", "如：阅读型排版；图只用于解释结构或提供证据"],
+                    ] as Array<[string, string, string, WritingProfileTextField, string]>).map(([code, title, description, field, placeholder]) => (
+                      <div className="ap-dna-row" key={code}>
+                        <div className="ap-dna-label"><b>{code}</b><div><h4>{title}</h4><p>{description}</p></div></div>
+                        <label className="ap-dna-single"><span>{title}规则</span><Textarea value={writingProfile[field]} onChange={event => updateProfile(field, event.target.value)} rows={3} placeholder={placeholder} /></label>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-            {writingSection === "decisions" && (
-            <section className="ap-asset-section" aria-labelledby="ap-decisions-title">
-              <div className="ap-asset-section-head">
-                <div><span>人工确认</span><h3 id="ap-decisions-title">作者已确认的取舍</h3></div>
-                <p className="ap-asset-count">{assetOverview?.summary.confirmedChoiceCount ?? 0} 条</p>
-              </div>
-              <div className="ap-decision-list">
-                {assetOverview?.recentConfirmedChoices.length ? assetOverview.recentConfirmedChoices.map(item => (
-                  <a key={`${item.articleId}-${item.updatedAt}`} href={`${articleEditorUrl(item.articleId)}?tab=analysis`}>
-                    <span>{feedbackLayerLabel(item.layer)}</span>
-                    <strong>{item.note || item.retainedExpressions[0] || "已确认保留表达"}</strong>
-                    <small>{new Date(item.updatedAt).toLocaleDateString("zh-CN")} · 修改或新增 {item.changedParagraphs} 段</small>
-                  </a>
-                )) : <div className="ap-decision-empty">还没有确认过写作取舍。文章手改后，可在审核页记录可复用选择。</div>}
-              </div>
+              {writingSection === "memory" && (
+                <section className="ap-asset-section" aria-labelledby="ap-memory-title">
+                  <div className="ap-asset-section-head">
+                    <div><span>稳定事实</span><h3 id="ap-memory-title">长期背景记忆</h3></div>
+                    <p className="ap-asset-count">{globalMemory.length} 字，生成时最多读取前 12000 字</p>
+                  </div>
+                  <Textarea
+                    className="ap-memory-editor"
+                    aria-label="长期背景记忆"
+                    value={globalMemory}
+                    onChange={event => setGlobalMemory(event.target.value)}
+                    maxLength={100000}
+                    rows={9}
+                    placeholder={"## 账号定位\n- 长期关注的领域\n- 可公开引用的个人经历\n\n## 固定背景\n- 稳定业务事实与术语\n- 需要长期保持一致的信息"}
+                  />
+                  <p className="ap-asset-note">这里只保存身份、领域和稳定事实。文风规则放在六层 DNA，本篇资料放在文章素材。</p>
+                </section>
+              )}
+
+              {writingSection === "sources" && (
+                <section className="ap-asset-section" aria-labelledby="ap-sources-title">
+                  <div className="ap-asset-section-head">
+                    <div><span>生产资料</span><h3 id="ap-sources-title">素材、候选与表现证据</h3></div>
+                    <p>历史表现用于提出假设，不直接改写文风规则。</p>
+                  </div>
+                  <div className="ap-asset-metrics ap-asset-metrics--compact" aria-label="写作资产统计">
+                    <div><Zap size={17} /><strong>{assetOverview?.summary.promptCount ?? 0}</strong><span>提示词</span></div>
+                    <div><Database size={17} /><strong>{assetOverview?.summary.materialArticleCount ?? 0}</strong><span>素材文章</span></div>
+                    <div><GitBranch size={17} /><strong>{assetOverview?.summary.completedCandidateCount ?? 0}/{assetOverview?.summary.candidateCount ?? 0}</strong><span>完成候选</span></div>
+                    <div><BarChart3 size={17} /><strong>{assetOverview?.summary.highPerformanceCount ?? 0}/{assetOverview?.summary.lowPerformanceCount ?? 0}</strong><span>高 / 低表现</span></div>
+                  </div>
+                  <div className="ap-asset-links">
+                    <Button variant="plain" onClick={() => navigate("/prompts")}><span className="ap-asset-link-icon"><Zap size={17} /></span><span className="ap-asset-link-copy"><strong>提示词</strong><small>{assetOverview?.summary.promptCount ?? 0} 条，管理生成与审核指令</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                    <Button variant="plain" onClick={() => navigate("/rag")}><span className="ap-asset-link-icon"><Database size={17} /></span><span className="ap-asset-link-copy"><strong>素材与往期文章</strong><small>{assetOverview?.summary.materialArticleCount ?? 0} 篇含素材，可按主题检索</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                    <Button variant="plain" onClick={() => navigate("/")}><span className="ap-asset-link-icon"><GitBranch size={17} /></span><span className="ap-asset-link-copy"><strong>候选池</strong><small>{assetOverview?.summary.candidateCount ?? 0} 篇候选，在对应文章中选用</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                    <Button variant="plain" onClick={() => navigate("/insights")}><span className="ap-asset-link-icon"><BarChart3 size={17} /></span><span className="ap-asset-link-copy"><strong>高低表现文章</strong><small>{assetOverview?.summary.highPerformanceCount ?? 0} 篇高表现，{assetOverview?.summary.lowPerformanceCount ?? 0} 篇低表现</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
+                  </div>
+                </section>
+              )}
+
+              {writingSection === "decisions" && (
+                <section className="ap-asset-section" aria-labelledby="ap-decisions-title">
+                  <div className="ap-asset-section-head">
+                    <div><span>人工确认</span><h3 id="ap-decisions-title">作者已确认的取舍</h3></div>
+                    <p className="ap-asset-count">{assetOverview?.summary.confirmedChoiceCount ?? 0} 条</p>
+                  </div>
+                  <div className="ap-decision-list">
+                    {assetOverview?.recentConfirmedChoices.length ? assetOverview.recentConfirmedChoices.map(item => (
+                      <a key={`${item.articleId}-${item.updatedAt}`} href={`${articleEditorUrl(item.articleId)}?tab=analysis`}>
+                        <span>{feedbackLayerLabel(item.layer)}</span>
+                        <strong>{item.note || item.retainedExpressions[0] || "已确认保留表达"}</strong>
+                        <small>{new Date(item.updatedAt).toLocaleDateString("zh-CN")} · 修改或新增 {item.changedParagraphs} 段</small>
+                      </a>
+                    )) : <div className="ap-decision-empty">还没有确认过写作取舍。文章手改后，可在审核页记录可复用选择。</div>}
+                  </div>
+                </section>
+              )}
             </section>
-            )}
-          </section>
-        )}
-      </section>
-    </main>
+          )}
+        </section>
+      </main>
     </WorkspaceLayout>
   )
 }

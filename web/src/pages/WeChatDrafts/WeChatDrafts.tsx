@@ -1,11 +1,11 @@
-import { Input } from "../../components/FormControls/FormControls"
+import { Input, SelectField } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  RefreshCw, FileText, Clock, Layers,
-  ExternalLink, Link2, Download, Loader2, Trash2,
-  Send, Image, BookOpen, BarChart2, ChevronRight, X, ShieldCheck, Search,
+  RefreshCw, FileText, Layers,
+  ExternalLink, Link2, Loader2, Trash2,
+  Send, Image, BookOpen, BarChart2, X, ShieldCheck, Search,
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
@@ -106,20 +106,23 @@ interface ArticleStat {
 }
 
 type TabId = 'drafts' | 'published' | 'materials'
+type SortMode = 'recent' | 'oldest' | 'title'
 
 const PAGE_SIZE = 10
 
 function formatTime(ts: number): string {
   if (!ts) return '—'
-  const d    = new Date(ts * 1000)
-  const diff = Date.now() - d.getTime()
-  if (diff < 60_000)     return '刚刚'
-  if (diff < 3_600_000)  return `${Math.floor(diff / 60_000)} 分钟前`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
-  if (diff < 604_800_000)return `${Math.floor(diff / 86_400_000)} 天前`
-  return d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit', year: 'numeric' })
+  const d = new Date(ts * 1000)
+  const month = d.getMonth() + 1
+  const day = d.getDate()
+  const hours = String(d.getHours()).padStart(2, '0')
+  const minutes = String(d.getMinutes()).padStart(2, '0')
+  const nowYear = new Date().getFullYear()
+  if (d.getFullYear() !== nowYear) {
+    return `${d.getFullYear()}年${month}月${day}日`
+  }
+  return `${month}月${day}日 ${hours}:${minutes}`
 }
-
 
 /* ══════════════════════════════════════════════
    主组件
@@ -127,7 +130,7 @@ function formatTime(ts: number): string {
 export default function WeChatDrafts() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [tab, setTab]   = useState<TabId>('drafts')
+  const [tab, setTab] = useState<TabId>('drafts')
   const [bound, setBound] = useState<boolean | null>(null)
   const [publishTarget, setPublishTarget] = useState<{ item: DraftItem; index: number } | null>(null)
   const [publishOptions, setPublishOptions] = useState<WechatBrowserPublishOptions | null>(null)
@@ -148,21 +151,26 @@ export default function WeChatDrafts() {
   const [pubOffset,     setPubOffset]     = useState(0)
   const [pubLoading,    setPubLoading]    = useState(false)
   const [pubError,      setPubError]      = useState<string | null>(null)
-  const [pubNoAuth,     setPubNoAuth]     = useState(false)   // 48001 权限不足
+  const [pubNoAuth,     setPubNoAuth]     = useState(false)
   const [pubLoaded,     setPubLoaded]     = useState(false)
   const [statsMap,      setStatsMap]      = useState<Record<string, ArticleStat>>({})
   const [statsLoading,  setStatsLoading]  = useState(false)
 
   /* ── 素材库 state ── */
-  const [matItems,   setMatItems]   = useState<MaterialItem[]>([])
-  const [matTotal,   setMatTotal]   = useState(0)
-  const [matOffset,  setMatOffset]  = useState(0)
-  const [matLoading, setMatLoading] = useState(false)
-  const [matError,   setMatError]   = useState<string | null>(null)
-  const [matLoaded,  setMatLoaded]  = useState(false)
-  const [matDeleting,setMatDeleting]= useState<string | null>(null)
-  const [matType,    setMatType]    = useState<'image'|'voice'|'video'>('image')
+  const [matItems,    setMatItems]    = useState<MaterialItem[]>([])
+  const [matTotal,    setMatTotal]    = useState(0)
+  const [matOffset,   setMatOffset]   = useState(0)
+  const [matLoading,  setMatLoading]  = useState(false)
+  const [matError,    setMatError]    = useState<string | null>(null)
+  const [matLoaded,   setMatLoaded]   = useState(false)
+  const [matDeleting, setMatDeleting] = useState<string | null>(null)
+  const [matType,     setMatType]     = useState<'image' | 'voice' | 'video'>('image')
   const prevMatType = useRef(matType)
+
+  /* ── 搜索、排序与缩略图兜底 ── */
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState<SortMode>('recent')
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({})
 
   /* ── 绑定状态检查（从 localStorage 读取，不走服务器）── */
   useEffect(() => {
@@ -204,7 +212,7 @@ export default function WeChatDrafts() {
       const mdContent = d.content ? htmlToMarkdown(d.content) : ''
       const dateStr   = new Date().toISOString().slice(0, 10).replace(/-/g, '')
       const slug      = item.title.replace(/[^\w\u4e00-\u9fff]/g, '').substring(0, 20)
-      const articleId = `${dateStr}-${slug || Date.now()}` // eslint-disable-line react-hooks/purity
+      const articleId = `${dateStr}-${slug || Date.now()}`
       await saveArticle(articleId, {
         title: item.title,
         task: `# 从微信草稿箱导入\n\n原草稿标题：${item.title}`,
@@ -228,7 +236,7 @@ export default function WeChatDrafts() {
         headers: getWxHeaders(),
       })
       setDrafts(prev => prev.filter(x => x.media_id !== item.media_id))
-      setDraftTotal(t => t - 1)
+      setDraftTotal(t => Math.max(0, t - 1))
       toast.success(`草稿「${item.title}」已删除`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '删除失败')
@@ -376,16 +384,53 @@ export default function WeChatDrafts() {
         headers: getWxHeaders(),
       })
       setMatItems(prev => prev.filter(x => x.media_id !== item.media_id))
-      setMatTotal(t => t - 1)
+      setMatTotal(t => Math.max(0, t - 1))
       toast.success(`素材「${item.name}」已删除`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '删除失败')
     } finally { setMatDeleting(null) }
   }
 
-  /* ── 搜索过滤 & 失效缩略图兜底 ── */
-  const [searchQuery, setSearchQuery] = useState('')
-  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({})
+  const handleRefreshCurrentTab = () => {
+    if (tab === 'drafts') { setDraftOffset(0); fetchDrafts(0) }
+    if (tab === 'published') { setPubLoaded(false); setPubOffset(0) }
+    if (tab === 'materials') { setMatLoaded(false); setMatOffset(0) }
+  }
+
+  const keyword = searchQuery.trim().toLowerCase()
+
+  const visibleDrafts = useMemo(() => {
+    const list = keyword
+      ? drafts.filter(item => `${item.title} ${item.digest}`.toLowerCase().includes(keyword))
+      : drafts
+    const sorted = [...list]
+    if (sortBy === 'recent') sorted.sort((a, b) => (b.update_time || 0) - (a.update_time || 0))
+    else if (sortBy === 'oldest') sorted.sort((a, b) => (a.update_time || 0) - (b.update_time || 0))
+    else sorted.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'))
+    return sorted
+  }, [drafts, keyword, sortBy])
+
+  const visiblePubItems = useMemo(() => {
+    const list = keyword
+      ? pubItems.filter(item => `${item.title} ${item.digest}`.toLowerCase().includes(keyword))
+      : pubItems
+    const sorted = [...list]
+    if (sortBy === 'recent') sorted.sort((a, b) => (b.update_time || 0) - (a.update_time || 0))
+    else if (sortBy === 'oldest') sorted.sort((a, b) => (a.update_time || 0) - (b.update_time || 0))
+    else sorted.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'))
+    return sorted
+  }, [pubItems, keyword, sortBy])
+
+  const visibleMatItems = useMemo(() => {
+    const list = keyword
+      ? matItems.filter(item => `${item.name} ${item.media_id}`.toLowerCase().includes(keyword))
+      : matItems
+    const sorted = [...list]
+    if (sortBy === 'recent') sorted.sort((a, b) => (b.update_time || 0) - (a.update_time || 0))
+    else if (sortBy === 'oldest') sorted.sort((a, b) => (a.update_time || 0) - (b.update_time || 0))
+    else sorted.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-CN'))
+    return sorted
+  }, [matItems, keyword, sortBy])
 
   /* ── 未绑定 ── */
   if (bound === false) {
@@ -395,37 +440,28 @@ export default function WeChatDrafts() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">微信草稿</h1>
-              <p className="ws-page-sub">确认同步结果后再决定是否发表；已发布文章与永久素材也在这里管理。</p>
+              <p className="ws-page-sub">确认同步结果后，再决定是否发表。</p>
             </div>
           </header>
           <div className="wd-empty ws-surface-card">
             <img className="wd-empty-art" src="/assets/ui/publish-still-life.webp" alt="" aria-hidden="true" />
             <h2 className="wd-empty-title">先连接微信公众号</h2>
             <p className="wd-empty-desc">绑定公众号 AppID 与 AppSecret 后，即可同步和核对微信草稿箱、已发布文章及永久素材。</p>
-            <Button variant="plain" className="wd-goto-btn" onClick={() => navigate('/account')}>前往连接公众号</Button>
+            <Button variant="brand" onClick={() => navigate('/account')}>前往连接公众号</Button>
           </div>
         </main>
       </WorkspaceLayout>
     )
   }
 
-  /* ── Tab 内容 ── */
   const tabs = [
-    { id: 'drafts'    as TabId, label: '草稿箱',   icon: FileText, count: draftTotal },
-    { id: 'published' as TabId, label: '已发布',   icon: BookOpen, count: pubTotal },
-    { id: 'materials' as TabId, label: '公众号素材', icon: Image,  count: matTotal },
+    { id: 'drafts'    as TabId, label: '草稿箱',     count: draftTotal },
+    { id: 'published' as TabId, label: '已发布',     count: pubTotal },
+    { id: 'materials' as TabId, label: '公众号素材', count: matTotal },
   ]
 
-  const keyword = searchQuery.trim().toLowerCase()
-  const visibleDrafts = keyword
-    ? drafts.filter(item => `${item.title} ${item.digest}`.toLowerCase().includes(keyword))
-    : drafts
-  const visiblePubItems = keyword
-    ? pubItems.filter(item => `${item.title} ${item.digest}`.toLowerCase().includes(keyword))
-    : pubItems
-  const visibleMatItems = keyword
-    ? matItems.filter(item => `${item.name} ${item.media_id}`.toLowerCase().includes(keyword))
-    : matItems
+  const isAnyLoading = draftLoading || pubLoading || matLoading
+  const activeTotal = tab === 'drafts' ? draftTotal : tab === 'published' ? pubTotal : matTotal
 
   return (
     <WorkspaceLayout activePath="/drafts" breadcrumb="微信草稿">
@@ -434,538 +470,622 @@ export default function WeChatDrafts() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">微信草稿</h1>
-              <p className="ws-page-sub">确认同步结果后，再决定是否发表；已发布文章与永久素材也在这里管理。</p>
+              <p className="ws-page-sub">确认同步结果后，再决定是否发表。</p>
             </div>
             <div className="ws-page-actions">
-              <Button variant="plain"
-                className="wd-refresh-btn"
-                title="刷新"
-                aria-label="刷新"
-                disabled={draftLoading || pubLoading || matLoading}
-                onClick={() => {
-                  if (tab === 'drafts')    { setDraftOffset(0); fetchDrafts(0) }
-                  if (tab === 'published') { setPubLoaded(false); setPubOffset(0) }
-                  if (tab === 'materials') { setMatLoaded(false); setMatOffset(0) }
-                }}
+              <Button
+                variant="secondary"
+                disabled={isAnyLoading}
+                onClick={handleRefreshCurrentTab}
               >
-                <RefreshCw size={14} className={(draftLoading || pubLoading || matLoading) ? 'wd-spin' : ''} />
+                <RefreshCw size={14} className={isAnyLoading ? 'wd-spin' : ''} />
+                刷新草稿
               </Button>
-              <Button variant="plain" className="wd-refresh-btn wd-materials-btn" onClick={() => navigate('/wechat/materials')}>
-                <Image size={14} /> 素材管理
-              </Button>
-              <Button variant="plain" className="wd-primary-action" onClick={() => navigate('/account')}>
-                <Link2 size={14} /> 账号连接
+              <Button variant="brand" onClick={() => navigate('/account')}>
+                <Link2 size={14} />
+                账号连接
               </Button>
             </div>
           </header>
 
-          <section className="wd-board ws-surface-card">
+          <section className="wd-board ws-surface-card" aria-label="微信草稿箱">
             <div className="wd-board-head">
               <div className="wd-board-head-top">
                 <h2 className="wd-board-title">微信草稿箱</h2>
                 <span className="wd-board-pill">公众号已连接</span>
               </div>
-              <div className="wd-tabs-bar">
-                <div className="wd-tabs">
-                  {tabs.map(t => (
-                    <Button variant="plain"
-                      key={t.id}
-                      className={`wd-tab${tab === t.id ? ' wd-tab--active' : ''}`}
-                      aria-pressed={tab === t.id}
-                      onClick={() => setTab(t.id)}
-                    >
-                      <t.icon size={14} />
-                      {t.label}
-                      {t.count > 0 && (
-                        <span className="wd-tab-count">{t.count}</span>
-                      )}
-                    </Button>
-                  ))}
-                </div>
-                <label className="wd-search">
-                  <Search size={14} />
-                  <Input
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="搜索草稿或文章标题..."
-                    aria-label="搜索草稿或文章标题"
-                  />
-                </label>
+              <div className="wd-tabs" role="tablist" aria-label="微信内容分类">
+                {tabs.map(t => (
+                  <Button
+                    variant="plain"
+                    key={t.id}
+                    role="tab"
+                    aria-selected={tab === t.id}
+                    className={`wd-tab${tab === t.id ? ' wd-tab--active' : ''}`}
+                    onClick={() => setTab(t.id)}
+                  >
+                    <span>{t.label}</span>
+                    {t.count > 0 && (
+                      <span className="wd-tab-count">{t.count}</span>
+                    )}
+                  </Button>
+                ))}
               </div>
             </div>
 
-      {/* ════════════════════════════════════════
-          草稿箱 Tab
-      ════════════════════════════════════════ */}
-      {tab === 'drafts' && (
-        <>
-          {draftError && (
-            <div className="wd-error-bar">
-              {draftError}
-              <Button variant="plain" onClick={() => fetchDrafts(0)}>重试</Button>
-            </div>
-          )}
-          {draftLoading && drafts.length === 0 && (
-            <div className="wd-loading"><div className="wd-spinner" /><p>拉取草稿箱...</p></div>
-          )}
-          {!draftLoading && !draftError && drafts.length === 0 && (
-            <div className="wd-empty">
-              <div className="wd-empty-icon"><FileText size={36} /></div>
-              <p className="wd-empty-title">草稿箱是空的</p>
-              <p className="wd-empty-desc">在文章排版页点击「保存到微信草稿」，再刷新这里查看</p>
-            </div>
-          )}
-          {visibleDrafts.length > 0 && (
-            <main className="wd-main">
-              <div className="wd-list">
-                {visibleDrafts.map((item, index) => (
-                  <div key={item.media_id} className="wd-card">
-                    <div className="wd-card-thumb">
-                      {item.thumb_url && !brokenThumbs[item.media_id]
-                        ? <img src={wxImg(item.thumb_url)!} alt={`《${item.title || '未命名文章'}》草稿封面`} onError={() => setBrokenThumbs(prev => ({ ...prev, [item.media_id]: true }))} />
-                        : <div className="wd-card-thumb-placeholder"><FileText size={18} /></div>
-                      }
-                    </div>
-                    <div className="wd-card-body">
-                      <div className="wd-card-title">{item.title}</div>
-                      {item.digest && <div className="wd-card-digest">{item.digest}</div>}
-                      <div className="wd-card-meta">
-                        <span className="wd-status-pill">已写入微信</span>
-                        <span className="wd-card-time"><Clock size={11} />{formatTime(item.update_time)}</span>
-                        {item.count > 1 && (
-                          <span className="wd-card-multi"><Layers size={11} />{item.count} 篇图文</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="wd-card-actions">
-                      {/* 导入编辑 */}
-                      <Button variant="plain"
-                        className="wd-btn wd-btn--import"
-                        disabled={!!importing || !!deleting || !!publishing}
-                        onClick={() => handleImport(item)}
-                        title="导入到编辑器"
-                      >
-                        {importing === item.media_id
-                          ? <Loader2 size={12} className="wd-spin" />
-                          : <Download size={12} />
-                        }
-                        导入编辑
-                      </Button>
-                      {/* 发布 */}
-                      <Button variant="plain"
-                        className="wd-btn wd-btn--publish"
-                        disabled={!!importing || !!deleting || !!publishing}
-                        onClick={() => openPublishDialog(item, index)}
-                        title="配置并发布到公众号"
-                      >
-                        {publishing === item.media_id
-                          ? <Loader2 size={12} className="wd-spin" />
-                          : <Send size={12} />
-                        }
-                        发布
-                      </Button>
-                      {/* 预览 */}
-                      {item.url && (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="wd-btn wd-btn--preview"
-                          title="在微信中预览"
-                        >
-                          <ExternalLink size={12} />
-                          预览
-                        </a>
-                      )}
-                      {/* 删除 */}
-                      <Button variant="plain"
-                        className="wd-btn wd-btn--delete"
-                        disabled={!!importing || !!deleting || !!publishing}
-                        onClick={() => handleDeleteDraft(item)}
-                        title="删除草稿"
-                      >
-                        {deleting === item.media_id
-                          ? <Loader2 size={12} className="wd-spin" />
-                          : <Trash2 size={12} />
-                        }
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+            <div className="wd-toolbar">
+              <label className="wd-search">
+                <Search size={14} />
+                <Input
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="搜索草稿或文章标题…"
+                  aria-label="搜索草稿或文章标题"
+                />
+                {searchQuery ? (
+                  <Button
+                    variant="plain"
+                    className="wd-search-clear"
+                    title="清除搜索"
+                    aria-label="清除搜索"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={13} />
+                  </Button>
+                ) : null}
+              </label>
+
+              <div className="wd-toolbar-right">
+                <Button
+                  variant="plain"
+                  className="wd-icon-refresh-btn"
+                  title="刷新"
+                  aria-label="刷新"
+                  disabled={isAnyLoading}
+                  onClick={handleRefreshCurrentTab}
+                >
+                  <RefreshCw size={14} className={isAnyLoading ? 'wd-spin' : ''} />
+                </Button>
+                <SelectField
+                  className="wd-sort-select"
+                  aria-label="排序方式"
+                  value={sortBy}
+                  onChange={e => setSortBy(e.target.value as SortMode)}
+                >
+                  <option value="recent">更新时间</option>
+                  <option value="oldest">最早更新</option>
+                  <option value="title">按标题</option>
+                </SelectField>
               </div>
-              {drafts.length < draftTotal && (
-                <div className="wd-load-more">
-                  <Button variant="plain"
-                    className="wd-load-more-btn"
+            </div>
+
+            {/* ════════════════════════════════════════
+                草稿箱 Tab
+            ════════════════════════════════════════ */}
+            {tab === 'drafts' && (
+              <>
+                {draftError && (
+                  <div className="wd-error-bar">
+                    <span>{draftError}</span>
+                    <Button variant="plain" onClick={() => fetchDrafts(0)}>重试</Button>
+                  </div>
+                )}
+                {draftLoading && drafts.length === 0 && (
+                  <div className="wd-loading"><div className="wd-spinner" /><p>拉取草稿箱...</p></div>
+                )}
+                {!draftLoading && !draftError && drafts.length === 0 && (
+                  <div className="wd-empty">
+                    <div className="wd-empty-icon"><FileText size={28} /></div>
+                    <p className="wd-empty-title">草稿箱是空的</p>
+                    <p className="wd-empty-desc">在文章排版页点击「保存到微信草稿」，再刷新这里查看。</p>
+                  </div>
+                )}
+                {!draftLoading && !draftError && drafts.length > 0 && visibleDrafts.length === 0 && (
+                  <div className="wd-empty">
+                    <div className="wd-empty-icon"><Search size={24} /></div>
+                    <p className="wd-empty-title">没有匹配的草稿</p>
+                    <p className="wd-empty-desc">尝试换个关键词或清空搜索条件。</p>
+                  </div>
+                )}
+                {visibleDrafts.length > 0 && (
+                  <main className="wd-main">
+                    <div className="wd-table-head" role="row">
+                      <span role="columnheader">文章</span>
+                      <span role="columnheader">状态</span>
+                      <span role="columnheader">更新时间</span>
+                      <span role="columnheader" className="wd-col-actions">操作</span>
+                    </div>
+                    <div className="wd-list">
+                      {visibleDrafts.map((item, index) => {
+                        const thumbSrc = wxImg(item.thumb_url)
+                        return (
+                        <div key={item.media_id} className="wd-row">
+                          <div className="wd-row-article">
+                            <div className="wd-thumb">
+                              {thumbSrc && !brokenThumbs[item.media_id]
+                                ? (
+                                  <img
+                                    src={thumbSrc}
+                                    alt={`《${item.title || '未命名文章'}》草稿封面`}
+                                    onError={() => setBrokenThumbs(prev => ({ ...prev, [item.media_id]: true }))}
+                                  />
+                                )
+                                : <div className="wd-thumb-placeholder"><FileText size={16} /></div>
+                              }
+                            </div>
+                            <div className="wd-article-copy">
+                              <div className="wd-article-title" title={item.title}>{item.title}</div>
+                              <div className="wd-article-sub">
+                                {item.digest ? (
+                                  <span className="wd-article-digest">{item.digest}</span>
+                                ) : (
+                                  <span>微信公众号草稿</span>
+                                )}
+                                {item.count > 1 && (
+                                  <span className="wd-article-multi"><Layers size={11} />{item.count} 篇图文</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="wd-row-status">
+                            <span className="wd-status-pill wd-status-pill--synced">已写入微信</span>
+                          </div>
+
+                          <div className="wd-row-time">{formatTime(item.update_time)}</div>
+
+                          <div className="wd-row-actions">
+                            <Button
+                              variant="plain"
+                              className="wd-action-btn wd-action-btn--publish"
+                              disabled={!!importing || !!deleting || !!publishing}
+                              onClick={() => openPublishDialog(item, index)}
+                              title="配置并发布到公众号"
+                            >
+                              {publishing === item.media_id ? (
+                                <Loader2 size={12} className="wd-spin" aria-hidden="true" />
+                              ) : null}
+                              发布
+                            </Button>
+                            <Button
+                              variant="plain"
+                              className="wd-action-link"
+                              disabled={!!importing || !!deleting || !!publishing}
+                              onClick={() => handleImport(item)}
+                              title="导入到编辑器"
+                            >
+                              {importing === item.media_id ? '导入中...' : '导入编辑'}
+                            </Button>
+                            {item.url && (
+                              <a
+                                href={item.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="wd-action-icon"
+                                title="在微信中预览"
+                                aria-label={`在微信中预览：${item.title}`}
+                              >
+                                <ExternalLink size={14} />
+                              </a>
+                            )}
+                            <Button
+                              variant="plain"
+                              className="wd-action-delete"
+                              disabled={!!importing || !!deleting || !!publishing}
+                              onClick={() => handleDeleteDraft(item)}
+                              title="删除草稿"
+                              aria-label={`删除草稿：${item.title}`}
+                            >
+                              {deleting === item.media_id
+                                ? <Loader2 size={14} className="wd-spin" />
+                                : <Trash2 size={14} />
+                              }
+                            </Button>
+                          </div>
+                        </div>
+                        )
+                      })}
+                    </div>
+                  </main>
+                )}
+              </>
+            )}
+
+            {/* ════════════════════════════════════════
+                已发布 Tab
+            ════════════════════════════════════════ */}
+            {tab === 'published' && (
+              <>
+                {pubNoAuth && (
+                  <div className="wd-empty">
+                    <div className="wd-empty-icon"><BookOpen size={28} /></div>
+                    <p className="wd-empty-title">当前账号没有「已发布」查询权限</p>
+                    <p className="wd-empty-desc">
+                      微信 <code>freepublish/batchget</code> 接口仅对<strong>已认证服务号</strong>开放，
+                      订阅号或未认证服务号无法使用此功能。草稿箱及素材库不受影响。
+                    </p>
+                  </div>
+                )}
+                {pubError && !pubNoAuth && (
+                  <div className="wd-error-bar">
+                    <span>{pubError}</span>
+                    <Button variant="plain" onClick={() => { setPubLoaded(false); fetchPublished(0) }}>重试</Button>
+                  </div>
+                )}
+                {pubLoading && pubItems.length === 0 && (
+                  <div className="wd-loading"><div className="wd-spinner" /><p>拉取已发布文章...</p></div>
+                )}
+                {!pubLoading && !pubError && !pubNoAuth && pubItems.length === 0 && pubLoaded && (
+                  <div className="wd-empty">
+                    <div className="wd-empty-icon"><BookOpen size={28} /></div>
+                    <p className="wd-empty-title">还没有已发布的文章</p>
+                    <p className="wd-empty-desc">从草稿箱点击「发布」，文章将出现在这里。</p>
+                  </div>
+                )}
+                {visiblePubItems.length > 0 && (
+                  <main className="wd-main">
+                    {!statsLoading && Object.keys(statsMap).length > 0 && (
+                      <div className="wd-stats-banner">
+                        <BarChart2 size={14} />
+                        <span>近 7 天数据：</span>
+                        {Object.values(statsMap).slice(0, 3).map(s => (
+                          <span key={s.title} className="wd-stats-item">
+                            「{s.title.substring(0, 10)}…」
+                            <strong>{s.read_num.toLocaleString()}</strong> 阅读
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="wd-table-head" role="row">
+                      <span role="columnheader">文章</span>
+                      <span role="columnheader">状态</span>
+                      <span role="columnheader">更新时间</span>
+                      <span role="columnheader" className="wd-col-actions">操作</span>
+                    </div>
+                    <div className="wd-list">
+                      {visiblePubItems.map(item => {
+                        const stat = statsMap[item.title]
+                        const thumbSrc = wxImg(item.thumb_url)
+                        return (
+                          <div key={item.article_id} className="wd-row">
+                            <div className="wd-row-article">
+                              <div className="wd-thumb">
+                                {thumbSrc && !brokenThumbs[item.article_id]
+                                  ? (
+                                    <img
+                                      src={thumbSrc}
+                                      alt={`《${item.title || '未命名文章'}》已发布封面`}
+                                      onError={() => setBrokenThumbs(prev => ({ ...prev, [item.article_id]: true }))}
+                                    />
+                                  )
+                                  : <div className="wd-thumb-placeholder"><BookOpen size={16} /></div>
+                                }
+                              </div>
+                              <div className="wd-article-copy">
+                                <div className="wd-article-title" title={item.title}>{item.title}</div>
+                                <div className="wd-article-sub">
+                                  {stat ? (
+                                    <span className="wd-card-reads">
+                                      <BarChart2 size={11} />
+                                      {stat.read_num.toLocaleString()} 阅读 · {stat.share_num} 分享
+                                    </span>
+                                  ) : (
+                                    <span className="wd-article-digest">{item.digest || '已发表到公众号主页'}</span>
+                                  )}
+                                  {item.count > 1 && (
+                                    <span className="wd-article-multi"><Layers size={11} />{item.count} 篇图文</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="wd-row-status">
+                              <span className="wd-status-pill wd-status-pill--synced">已发布</span>
+                            </div>
+
+                            <div className="wd-row-time">{formatTime(item.update_time)}</div>
+
+                            <div className="wd-row-actions">
+                              {item.url ? (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="wd-action-link"
+                                >
+                                  查看原文
+                                </a>
+                              ) : (
+                                <span className="wd-row-time">—</span>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </main>
+                )}
+              </>
+            )}
+
+            {/* ════════════════════════════════════════
+                素材库 Tab
+            ════════════════════════════════════════ */}
+            {tab === 'materials' && (
+              <>
+                <div className="wd-mat-toolbar">
+                  <div className="wd-mat-pills" role="group" aria-label="素材子类型">
+                    {(['image', 'voice', 'video'] as const).map(t => (
+                      <Button
+                        variant="plain"
+                        key={t}
+                        className={`wd-mat-type-btn${matType === t ? ' wd-mat-type-btn--active' : ''}`}
+                        onClick={() => setMatType(t)}
+                      >
+                        {{ image: '图片', voice: '音频', video: '视频' }[t]}
+                      </Button>
+                    ))}
+                  </div>
+                  <Button variant="plain" className="wd-action-link" onClick={() => navigate('/wechat/materials')}>
+                    上传与管理素材 →
+                  </Button>
+                </div>
+
+                {matError && (
+                  <div className="wd-error-bar">
+                    <span>{matError}</span>
+                    <Button variant="plain" onClick={() => { setMatLoaded(false) }}>重试</Button>
+                  </div>
+                )}
+                {matLoading && matItems.length === 0 && (
+                  <div className="wd-loading"><div className="wd-spinner" /><p>拉取素材库...</p></div>
+                )}
+                {!matLoading && !matError && matItems.length === 0 && matLoaded && (
+                  <div className="wd-empty">
+                    <div className="wd-empty-icon"><Image size={28} /></div>
+                    <p className="wd-empty-title">没有{({ image: '图片', voice: '音频', video: '视频' })[matType]}素材</p>
+                    <p className="wd-empty-desc">可以在「公众号素材」页面上传后回到这里查看。</p>
+                  </div>
+                )}
+
+                {visibleMatItems.length > 0 && (
+                  <main className="wd-main">
+                    {matType === 'image' ? (
+                      <div className="wd-mat-grid">
+                        {visibleMatItems.map(item => {
+                          const imgSrc = wxImg(item.url)
+                          return (
+                          <article key={item.media_id} className="wd-mat-img-card">
+                            <div className="wd-mat-img-wrap">
+                              {imgSrc && !brokenThumbs[item.media_id] ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={`${item.name || '未命名'}图片素材预览`}
+                                  loading="lazy"
+                                  onError={() => setBrokenThumbs(prev => ({ ...prev, [item.media_id]: true }))}
+                                />
+                              ) : (
+                                <div className="wd-thumb-placeholder"><Image size={22} /></div>
+                              )}
+                            </div>
+                            <div className="wd-mat-img-body">
+                              <div className="wd-mat-img-name" title={item.name}>{item.name || '未命名图片'}</div>
+                              <div className="wd-mat-img-foot">
+                                <span className="wd-mat-img-time">{formatTime(item.update_time)}</span>
+                                <div className="wd-mat-img-actions">
+                                  <a
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="wd-action-icon"
+                                    title="查看原图"
+                                    aria-label={`查看原图：${item.name}`}
+                                  >
+                                    <ExternalLink size={13} />
+                                  </a>
+                                  <Button
+                                    variant="plain"
+                                    className="wd-action-delete"
+                                    onClick={() => handleDeleteMaterial(item)}
+                                    disabled={matDeleting === item.media_id}
+                                    title="删除素材"
+                                    aria-label={`删除素材：${item.name}`}
+                                  >
+                                    {matDeleting === item.media_id
+                                      ? <Loader2 size={13} className="wd-spin" />
+                                      : <Trash2 size={13} />
+                                    }
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+                          </article>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="wd-list">
+                        {visibleMatItems.map(item => (
+                          <div key={item.media_id} className="wd-row wd-row--simple">
+                            <div className="wd-row-article">
+                              <div className="wd-thumb">
+                                <div className="wd-thumb-placeholder">
+                                  {matType === 'voice' ? '音频' : '视频'}
+                                </div>
+                              </div>
+                              <div className="wd-article-copy">
+                                <div className="wd-article-title">{item.name}</div>
+                                <div className="wd-article-sub">{formatTime(item.update_time)}</div>
+                              </div>
+                            </div>
+                            <div className="wd-row-actions">
+                              <Button
+                                variant="plain"
+                                className="wd-action-delete"
+                                onClick={() => handleDeleteMaterial(item)}
+                                disabled={matDeleting === item.media_id}
+                                title="删除"
+                                aria-label={`删除：${item.name}`}
+                              >
+                                {matDeleting === item.media_id
+                                  ? <Loader2 size={14} className="wd-spin" />
+                                  : <Trash2 size={14} />
+                                }
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </main>
+                )}
+              </>
+            )}
+
+            <footer className="wd-board-footer">
+              <span>共 {activeTotal} {tab === 'materials' ? '个' : '篇'}</span>
+              <div className="wd-footer-right">
+                {tab === 'drafts' && drafts.length < draftTotal && (
+                  <Button
+                    variant="secondary"
                     onClick={() => fetchDrafts(draftOffset)}
                     disabled={draftLoading}
                   >
-                    {draftLoading
-                      ? <><div className="wd-spinner wd-spinner--sm" />加载中...</>
-                      : `加载更多（还有 ${draftTotal - drafts.length} 篇）`
-                    }
+                    {draftLoading ? '加载中...' : `加载更多（还有 ${draftTotal - drafts.length} 篇）`}
                   </Button>
-                </div>
-              )}
-            </main>
-          )}
-        </>
-      )}
-
-      {/* ════════════════════════════════════════
-          已发布 Tab
-      ════════════════════════════════════════ */}
-      {tab === 'published' && (
-        <>
-          {/* 48001 权限不足 — 优雅降级提示 */}
-          {pubNoAuth && (
-            <div className="wd-empty">
-              <div className="wd-empty-icon"><BookOpen size={36} /></div>
-              <p className="wd-empty-title">当前账号没有「已发布」查询权限</p>
-              <p className="wd-empty-desc">
-                微信 <code>freepublish/batchget</code> 接口仅对<strong>已认证服务号</strong>开放，
-                订阅号或未认证服务号无法使用此功能。
-                草稿箱及素材库不受影响，可正常使用。
-              </p>
-            </div>
-          )}
-          {pubError && !pubNoAuth && (
-            <div className="wd-error-bar">
-              {pubError}
-              <Button variant="plain" onClick={() => { setPubLoaded(false); fetchPublished(0) }}>重试</Button>
-            </div>
-          )}
-          {pubLoading && pubItems.length === 0 && (
-            <div className="wd-loading"><div className="wd-spinner" /><p>拉取已发布文章...</p></div>
-          )}
-          {!pubLoading && !pubError && !pubNoAuth && pubItems.length === 0 && pubLoaded && (
-            <div className="wd-empty">
-              <div className="wd-empty-icon"><BookOpen size={36} /></div>
-              <p className="wd-empty-title">还没有已发布的文章</p>
-              <p className="wd-empty-desc">从草稿箱点击「发布」，文章将出现在这里</p>
-            </div>
-          )}
-          {visiblePubItems.length > 0 && (
-            <main className="wd-main">
-              {/* 阅读统计摘要 */}
-              {!statsLoading && Object.keys(statsMap).length > 0 && (
-                <div className="wd-stats-banner">
-                  <BarChart2 size={14} />
-                  <span>近 7 天数据：</span>
-                  {Object.values(statsMap).slice(0, 3).map(s => (
-                    <span key={s.title} className="wd-stats-item">
-                      「{s.title.substring(0, 10)}...」
-                      <strong>{s.read_num.toLocaleString()}</strong> 阅读
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="wd-list">
-                {visiblePubItems.map(item => {
-                  const stat = statsMap[item.title]
-                  return (
-                    <div key={item.article_id} className="wd-card">
-                      <div className="wd-card-thumb">
-                        {item.thumb_url && !brokenThumbs[item.article_id]
-                          ? <img src={wxImg(item.thumb_url)!} alt={`《${item.title || '未命名文章'}》已发布封面`} onError={() => setBrokenThumbs(prev => ({ ...prev, [item.article_id]: true }))} />
-                          : <div className="wd-card-thumb-placeholder"><BookOpen size={18} /></div>
-                        }
-                      </div>
-                      <div className="wd-card-body">
-                        <div className="wd-card-title">{item.title}</div>
-                        {item.digest && <div className="wd-card-digest">{item.digest}</div>}
-                        <div className="wd-card-meta">
-                          <span className="wd-card-time"><Clock size={11} />{formatTime(item.update_time)}</span>
-                          {item.count > 1 && (
-                            <span className="wd-card-multi"><Layers size={11} />{item.count} 篇图文</span>
-                          )}
-                          {/* 阅读数徽章 */}
-                          {stat && (
-                            <span className="wd-card-reads">
-                              <BarChart2 size={11} />
-                              {stat.read_num.toLocaleString()} 阅读 · {stat.share_num} 分享
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="wd-card-actions">
-                        {item.url && (
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="wd-btn wd-btn--preview"
-                          >
-                            <ExternalLink size={12} />
-                            查看原文
-                          </a>
-                        )}
-                        <a
-                          href={item.url ?? '#'}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="wd-btn wd-btn--import"
-                          onClick={e => { if (!item.url) e.preventDefault() }}
-                        >
-                          <ChevronRight size={12} />
-                          详情
-                        </a>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-              {pubItems.length < pubTotal && (
-                <div className="wd-load-more">
-                  <Button variant="plain"
-                    className="wd-load-more-btn"
+                )}
+                {tab === 'published' && pubItems.length < pubTotal && (
+                  <Button
+                    variant="secondary"
                     onClick={() => fetchPublished(pubOffset)}
                     disabled={pubLoading}
                   >
-                    {pubLoading
-                      ? <><div className="wd-spinner wd-spinner--sm" />加载中...</>
-                      : `加载更多（还有 ${pubTotal - pubItems.length} 篇）`
-                    }
+                    {pubLoading ? '加载中...' : `加载更多（还有 ${pubTotal - pubItems.length} 篇）`}
                   </Button>
-                </div>
-              )}
-            </main>
-          )}
-        </>
-      )}
-
-      {/* ════════════════════════════════════════
-          素材库 Tab
-      ════════════════════════════════════════ */}
-      {tab === 'materials' && (
-        <>
-          {/* 素材类型切换 */}
-          <div className="wd-mat-toolbar">
-            {(['image','voice','video'] as const).map(t => (
-              <Button variant="plain"
-                key={t}
-                className={`wd-mat-type-btn${matType === t ? ' wd-mat-type-btn--active' : ''}`}
-                onClick={() => setMatType(t)}
-              >
-                {{ image: '图片', voice: '音频', video: '视频' }[t]}
-              </Button>
-            ))}
-            {matTotal > 0 && (
-              <span className="wd-mat-total">共 {matTotal} 个素材</span>
-            )}
-          </div>
-
-          {matError && (
-            <div className="wd-error-bar">
-              {matError}
-              <Button variant="plain" onClick={() => { setMatLoaded(false) }}>重试</Button>
-            </div>
-          )}
-          {matLoading && matItems.length === 0 && (
-            <div className="wd-loading"><div className="wd-spinner" /><p>拉取素材库...</p></div>
-          )}
-          {!matLoading && !matError && matItems.length === 0 && matLoaded && (
-            <div className="wd-empty">
-              <div className="wd-empty-icon"><Image size={36} /></div>
-              <p className="wd-empty-title">没有{({ image:'图片', voice:'音频', video:'视频' })[matType]}素材</p>
-              <p className="wd-empty-desc">在公众号后台上传后会出现在这里</p>
-            </div>
-          )}
-
-          {visibleMatItems.length > 0 && (
-            <main className="wd-main">
-              <div className={matType === 'image' ? 'wd-mat-grid' : 'wd-list'}>
-                {visibleMatItems.map(item => (
-                  matType === 'image' ? (
-                    /* 图片网格 */
-                    <div key={item.media_id} className="wd-mat-img-card">
-                      <div className="wd-mat-img-wrap">
-                        {!brokenThumbs[item.media_id] ? (
-                          <img
-                            src={wxImg(item.url)!}
-                            alt={`${item.name || '未命名'}图片素材预览`}
-                            loading="lazy"
-                            onError={() => setBrokenThumbs(prev => ({ ...prev, [item.media_id]: true }))}
-                          />
-                        ) : (
-                          <div className="wd-card-thumb-placeholder"><Image size={22} /></div>
-                        )}
-                        <div className="wd-mat-img-overlay">
-                          <Button variant="plain"
-                            className="wd-mat-del-btn"
-                            onClick={() => handleDeleteMaterial(item)}
-                            disabled={matDeleting === item.media_id}
-                            title="删除素材"
-                          >
-                            {matDeleting === item.media_id
-                              ? <Loader2 size={13} className="wd-spin" />
-                              : <Trash2 size={13} />
-                            }
-                          </Button>
-                          <a href={item.url} target="_blank" rel="noreferrer" className="wd-mat-open-btn">
-                            <ExternalLink size={13} />
-                          </a>
-                        </div>
-                      </div>
-                      <div className="wd-mat-img-name" title={item.name}>{item.name}</div>
-                      <div className="wd-mat-img-time">{formatTime(item.update_time)}</div>
-                    </div>
-                  ) : (
-                    /* 音频/视频列表 */
-                    <div key={item.media_id} className="wd-card">
-                      <div className="wd-card-thumb">
-                        <div className="wd-card-thumb-placeholder">
-                          {matType === 'voice' ? '🎵' : '🎬'}
-                        </div>
-                      </div>
-                      <div className="wd-card-body">
-                        <div className="wd-card-title">{item.name}</div>
-                        <div className="wd-card-meta">
-                          <span className="wd-card-time"><Clock size={11} />{formatTime(item.update_time)}</span>
-                        </div>
-                      </div>
-                      <div className="wd-card-actions">
-                        <Button variant="plain"
-                          className="wd-btn wd-btn--delete"
-                          onClick={() => handleDeleteMaterial(item)}
-                          disabled={matDeleting === item.media_id}
-                          title="删除"
-                        >
-                          {matDeleting === item.media_id
-                            ? <Loader2 size={12} className="wd-spin" />
-                            : <Trash2 size={12} />
-                          }
-                        </Button>
-                      </div>
-                    </div>
-                  )
-                ))}
-              </div>
-
-              {matItems.length < matTotal && (
-                <div className="wd-load-more">
-                  <Button variant="plain"
-                    className="wd-load-more-btn"
+                )}
+                {tab === 'materials' && matItems.length < matTotal && (
+                  <Button
+                    variant="secondary"
                     onClick={() => fetchMaterials(matOffset, matType)}
                     disabled={matLoading}
                   >
-                    {matLoading
-                      ? <><div className="wd-spinner wd-spinner--sm" />加载中...</>
-                      : `加载更多（还有 ${matTotal - matItems.length} 个）`
-                    }
+                    {matLoading ? '加载中...' : `加载更多（还有 ${matTotal - matItems.length} 个）`}
                   </Button>
-                </div>
-              )}
-            </main>
-          )}
-        </>
-      )}
-          </section>
-        </div>
-
-      {publishTarget && publishOptions && (
-        <div
-          className="wd-publish-backdrop"
-          onMouseDown={event => {
-            if (event.currentTarget === event.target && !publishing) setPublishTarget(null)
-          }}
-        >
-          <section className="wd-publish-dialog" role="dialog" aria-modal="true" aria-labelledby="wd-publish-title">
-            <header className="wd-publish-head">
-              <div>
-                <p>微信后台发布</p>
-                <h2 id="wd-publish-title">{publishTarget.item.title}</h2>
+                )}
+                <Button variant="plain" className="wd-action-link" onClick={() => navigate('/wechat/materials')}>
+                  素材管理
+                </Button>
               </div>
-              <Button variant="plain"
-                className="wd-publish-close"
-                onClick={() => setPublishTarget(null)}
-                disabled={Boolean(publishing)}
-                title="关闭"
-                aria-label="关闭发布设置"
-              >
-                <X size={18} />
-              </Button>
-            </header>
-
-            <div className="wd-publish-summary">
-              <ShieldCheck size={17} />
-              <span>系统会核对草稿标题，保存发布前后截图，并在微信返回明确状态后报告成功。</span>
-            </div>
-
-            <div className="wd-publish-settings">
-              <label className="wd-publish-setting">
-                <span>
-                  <strong>声明原创</strong>
-                  <small>仅在确认文章文字为原创时开启</small>
-                </span>
-                <Input
-                  type="checkbox"
-                  checked={publishOptions.declareOriginal}
-                  onChange={event => updatePublishOption('declareOriginal', event.target.checked)}
-                />
-              </label>
-
-              <div className="wd-publish-setting wd-publish-setting--stacked">
-                <span>
-                  <strong>留言范围</strong>
-                  <small>保持草稿设置，或在发表前覆盖</small>
-                </span>
-                <div className="wd-segmented" role="group" aria-label="留言范围">
-                  {([
-                    ['keep', '保持现状'],
-                    ['all', '所有人'],
-                    ['fans', '仅关注者'],
-                    ['off', '关闭'],
-                  ] as Array<[WechatCommentMode, string]>).map(([value, label]) => (
-                    <Button variant="plain"
-                      key={value}
-                      type="button"
-                      aria-pressed={publishOptions.commentMode === value}
-                      onClick={() => selectCommentMode(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="wd-publish-setting wd-publish-setting--ads">
-                <span>
-                  <strong>流量主广告</strong>
-                  <small>进入广告设置并选择“打开全部广告”</small>
-                </span>
-                <Input
-                  type="checkbox"
-                  checked={publishOptions.enableAllAds}
-                  onChange={event => updatePublishOption('enableAllAds', event.target.checked)}
-                />
-              </label>
-
-              <div className="wd-publish-setting wd-publish-setting--locked">
-                <span>
-                  <strong>群发通知</strong>
-                  <small>固定关闭，只发表到公众号主页，不占用群发次数</small>
-                </span>
-                <span>关闭</span>
-              </div>
-            </div>
-
-            <footer className="wd-publish-actions">
-              <Button variant="plain" type="button" onClick={() => setPublishTarget(null)} disabled={Boolean(publishing)}>取消</Button>
-              <Button variant="plain"
-                type="button"
-                className="wd-publish-confirm"
-                onClick={() => void handlePublishDraft()}
-                disabled={Boolean(publishing)}
-              >
-                {publishing ? <Loader2 size={15} className="wd-spin" /> : <Send size={15} />}
-                {publishing ? '正在核对并发表' : '确认发表'}
-              </Button>
             </footer>
           </section>
         </div>
-      )}
-    </div>
+
+        {publishTarget && publishOptions && (
+          <div
+            className="wd-publish-backdrop"
+            onMouseDown={event => {
+              if (event.currentTarget === event.target && !publishing) setPublishTarget(null)
+            }}
+          >
+            <section className="wd-publish-dialog" role="dialog" aria-modal="true" aria-labelledby="wd-publish-title">
+              <header className="wd-publish-head">
+                <div>
+                  <p>微信后台发布</p>
+                  <h2 id="wd-publish-title">{publishTarget.item.title}</h2>
+                </div>
+                <Button
+                  variant="plain"
+                  className="wd-publish-close"
+                  onClick={() => setPublishTarget(null)}
+                  disabled={Boolean(publishing)}
+                  title="关闭"
+                  aria-label="关闭发布设置"
+                >
+                  <X size={18} />
+                </Button>
+              </header>
+
+              <div className="wd-publish-summary">
+                <ShieldCheck size={17} />
+                <span>系统会核对草稿标题，保存发布前后截图，并在微信返回明确状态后报告成功。</span>
+              </div>
+
+              <div className="wd-publish-settings">
+                <label className="wd-publish-setting">
+                  <span>
+                    <strong>声明原创</strong>
+                    <small>仅在确认文章文字为原创时开启</small>
+                  </span>
+                  <Input
+                    type="checkbox"
+                    checked={publishOptions.declareOriginal}
+                    onChange={event => updatePublishOption('declareOriginal', event.target.checked)}
+                  />
+                </label>
+
+                <div className="wd-publish-setting wd-publish-setting--stacked">
+                  <span>
+                    <strong>留言范围</strong>
+                    <small>保持草稿设置，或在发表前覆盖</small>
+                  </span>
+                  <div className="wd-segmented" role="group" aria-label="留言范围">
+                    {([
+                      ['keep', '保持现状'],
+                      ['all', '所有人'],
+                      ['fans', '仅关注者'],
+                      ['off', '关闭'],
+                    ] as Array<[WechatCommentMode, string]>).map(([value, label]) => (
+                      <Button
+                        variant="plain"
+                        key={value}
+                        type="button"
+                        aria-pressed={publishOptions.commentMode === value}
+                        onClick={() => selectCommentMode(value)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="wd-publish-setting wd-publish-setting--ads">
+                  <span>
+                    <strong>流量主广告</strong>
+                    <small>进入广告设置并选择“打开全部广告”</small>
+                  </span>
+                  <Input
+                    type="checkbox"
+                    checked={publishOptions.enableAllAds}
+                    onChange={event => updatePublishOption('enableAllAds', event.target.checked)}
+                  />
+                </label>
+
+                <div className="wd-publish-setting wd-publish-setting--locked">
+                  <span>
+                    <strong>群发通知</strong>
+                    <small>固定关闭，只发表到公众号主页，不占用群发次数</small>
+                  </span>
+                  <span>关闭</span>
+                </div>
+              </div>
+
+              <footer className="wd-publish-actions">
+                <Button variant="secondary" type="button" onClick={() => setPublishTarget(null)} disabled={Boolean(publishing)}>取消</Button>
+                <Button
+                  variant="brand"
+                  type="button"
+                  className="wd-publish-confirm"
+                  onClick={() => void handlePublishDraft()}
+                  disabled={Boolean(publishing)}
+                >
+                  {publishing ? <Loader2 size={15} className="wd-spin" /> : <Send size={15} />}
+                  {publishing ? '正在核对并发表' : '确认发表'}
+                </Button>
+              </footer>
+            </section>
+          </div>
+        )}
+      </div>
     </WorkspaceLayout>
   )
 }
