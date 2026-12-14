@@ -29,6 +29,7 @@ import {
 } from "../db.ts"
 import { logger } from "../logger.ts"
 import { authMiddleware } from "../authMiddleware.ts"
+import { markArticleCalendarPublished } from "../editorialCalendarStore.ts"
 import { hasArticleApiKey } from "../utils/providerKeys.ts"
 
 const router = Router()
@@ -493,6 +494,9 @@ router.post("/publish", async (req, res) => {
     logger.info("XIAOHONGSHU", "开始发布内容", { recordId: record.id, contentType, imageCount: imagePaths.length })
     const noteUrl = await publishNote({ cookies, contentType, title, content, imagePaths, articleOptions })
     completeXiaohongshuPublishRecord(record.id, noteUrl)
+    try {
+      markArticleCalendarPublished({ userId: req.user!.id, articleId: req.body?.articleId, title, platform: "xiaohongshu", note: "已发布至小红书" })
+    } catch { /* 日历同步失败不影响发布结果 */ }
     logger.info("XIAOHONGSHU", "内容发布成功", { recordId: record.id, contentType })
     res.json({ success: true, recordId: record.id, noteUrl })
   } catch (error) {

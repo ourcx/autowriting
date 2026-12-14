@@ -14,6 +14,7 @@ import { createHash } from 'crypto'
 import { marked } from 'marked'
 import { logger } from '../logger.js'
 import { authMiddleware } from '../authMiddleware.js'
+import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { prepareToutiaoCoverFile } from '../utils/toutiaoCover.ts'
 import { chooseToutiaoNoCover, submitToutiaoArticle } from '../utils/toutiaoPublish.ts'
 
@@ -474,6 +475,15 @@ router.post('/publish', async (req, res) => {
     submissionStarted = true
     await submitToutiaoArticle(page)
     logger.info('TOUTIAO', '头条已确认接收发布请求')
+    try {
+      markArticleCalendarPublished({
+        userId: req.user.id,
+        articleId: typeof req.body?.articleId === 'string' ? req.body.articleId : undefined,
+        title,
+        platform: 'toutiao',
+        note: '已推送至今日头条',
+      })
+    } catch { /* 日历同步失败不影响发布结果 */ }
     if (res.destroyed) return
 
     res.json({

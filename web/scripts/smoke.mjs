@@ -1532,6 +1532,92 @@ cases.push({
     })
     if (!delCal.ok) throw new Error(`移除排期失败 status=${delCal.status}`)
 
+    // 3b. 已推送状态同步接口（含未登录鉴权校验）
+    const unauthSync = await fetch(`${BASE}/api/calendar/sync-published`, { method: 'POST' })
+    if (unauthSync.status !== 401) throw new Error(`未登录 sync-published 期望 401，实际 ${unauthSync.status}`)
+
+    const syncResp = await fetch(`${BASE}/api/calendar/sync-published`, {
+      method: 'POST',
+      headers: authHeaders,
+    })
+    if (!syncResp.ok) throw new Error(`sync-published 失败 status=${syncResp.status}`)
+    const syncData = await syncResp.json()
+    if (typeof syncData.syncedCount !== 'number' || !Array.isArray(syncData.articles) || !Array.isArray(syncData.warnings)) {
+      throw new Error(`sync-published 响应结构异常: ${JSON.stringify(syncData)}`)
+    }
+
+    // 3c. 知识库 RAG 配置与平台 AI 配置双向同步、权限隔离且强制关闭本地模型
+    const unauthRagCfg = await fetch(`${BASE}/api/rag/config`)
+    if (unauthRagCfg.status !== 401) throw new Error(`未登录 /api/rag/config 期望 401，实际 ${unauthRagCfg.status}`)
+
+    const userRagCfgResp = await fetch(`${BASE}/api/rag/config`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!userRagCfgResp.ok) throw new Error(`普通用户 /api/rag/config 失败 status=${userRagCfgResp.status}`)
+    const userRagCfgData = await userRagCfgResp.json()
+    if (userRagCfgData.rag?.allowLocalFallback !== false) {
+      throw new Error(`本地模型应已下线，allowLocalFallback 必须为 false，实际 ${userRagCfgData.rag?.allowLocalFallback}`)
+    }
+    if (userRagCfgData.canEdit !== false) {
+      throw new Error(`普通用户访问 /api/rag/config 应返回 canEdit=false`)
+    }
+    const userPutRag = await fetch(`${BASE}/api/rag/config`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({ rag: { model: 'hijack' } }),
+    })
+    if (userPutRag.status !== 403) throw new Error(`普通用户写 /api/rag/config 期望 403，实际 ${userPutRag.status}`)
+
+    const adminAuthHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
+    const ragCfgResp = await fetch(`${BASE}/api/rag/config`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    if (!ragCfgResp.ok) throw new Error(`管理员 /api/rag/config 失败 status=${ragCfgResp.status}`)
+    const ragCfgData = await ragCfgResp.json()
+    if (ragCfgData.canEdit !== true) {
+      throw new Error(`管理员访问 /api/rag/config 应返回 canEdit=true`)
+    }
+
+    const origRag = ragCfgData.rag
+    const putRagResp = await fetch(`${BASE}/api/rag/config`, {
+      method: 'PUT',
+      headers: adminAuthHeaders,
+      body: JSON.stringify({
+        rag: {
+          embeddingBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+          embeddingModel: 'embedding-3',
+          embeddingDimensions: '1024',
+          allowLocalFallback: true,
+        },
+      }),
+    })
+    if (!putRagResp.ok) throw new Error(`PUT /api/rag/config 失败 status=${putRagResp.status}`)
+    const putRagData = await putRagResp.json()
+    if (putRagData.rag?.allowLocalFallback !== false || putRagData.rag?.embeddingModel !== 'embedding-3' || putRagData.rag?.embeddingDimensions !== '1024') {
+      throw new Error(`PUT /api/rag/config 返回异常: ${JSON.stringify(putRagData)}`)
+    }
+    const adminAiCheck = await fetch(`${BASE}/api/admin/ai-config`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    if (!adminAiCheck.ok) throw new Error(`校验平台 AI 配置失败 status=${adminAiCheck.status}`)
+    const adminAiData = await adminAiCheck.json()
+    if (adminAiData.config?.rag?.embeddingModel !== 'embedding-3' || adminAiData.config?.rag?.allowLocalFallback !== false) {
+      throw new Error(`知识库 RAG 配置未同步到平台 AI 配置: ${JSON.stringify(adminAiData.config?.rag)}`)
+    }
+    // 恢复原配置，避免污染测试环境
+    await fetch(`${BASE}/api/rag/config`, {
+      method: 'PUT',
+      headers: adminAuthHeaders,
+      body: JSON.stringify({
+        rag: {
+          embeddingBaseUrl: origRag.embeddingBaseUrl,
+          embeddingModel: origRag.embeddingModel,
+          embeddingDimensions: origRag.embeddingDimensions,
+          allowLocalFallback: false,
+        },
+      }),
+    })
+
     // 4. 双人播客脚本接口（确定性回退或 AI 生成均应返回含 stella & tide 的双声线对话）
     const podResp = await fetch(`${BASE}/api/articles/20261214-pod-smoke/podcast-script`, {
       method: 'POST',

@@ -20,6 +20,7 @@ import zlib from 'zlib'
 import { logger } from '../logger.js'
 import { authMiddleware } from '../authMiddleware.ts'
 import { readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArticleWorkflow, recordArticleWorkflowEvent } from '../articleStorage.ts'
+import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { draftFingerprint } from '../productionJournal.ts'
 import {
   publishWechatDraftInBrowser,
@@ -144,6 +145,10 @@ async function fetchFreshToken(appId, appSecret) {
   _tokenCache.set(appId, { token, exp })
   logger.info(WECHAT, '获取新 access_token 成功', { appId, expiresIn })
   return token
+}
+
+export async function getWechatAccessToken(appId, appSecret, { forceRefresh = false } = {}) {
+  return getAccessToken(appId, appSecret, { forceRefresh })
 }
 
 /**
@@ -692,6 +697,9 @@ router.post('/draft', async (req, res) => {
       }
       if (previous?.status === 'succeeded' && previous.fingerprint === receipt.fingerprint) {
         recordArticleWorkflowEvent({ articlePath, content: saved, event: 'wechat_draft_pushed', at: previous.at, metadata: { templateId: req.body.templateId } })
+        try {
+          markArticleCalendarPublished({ userId: req.user.id, articleId: req.body.articleId, title: normalizedTitle, date: previous.at, platform: 'wechat', note: '已推送至微信草稿箱' })
+        } catch { /* 日历同步失败不影响推送结果 */ }
         return res.json({ success: true, media_id: previous.mediaId, reused: true })
       }
       workflow.draftReceipt = receipt
@@ -714,6 +722,9 @@ router.post('/draft', async (req, res) => {
         next.currentStage = next.lastReviewedAt ? 'ready' : 'review'
         saveArticleWorkflow(articlePath, next)
       }
+      try {
+        markArticleCalendarPublished({ userId: req.user.id, articleId: req.body.articleId, title: normalizedTitle, platform: 'wechat', note: '已推送至微信草稿箱' })
+      } catch { /* 日历同步失败不影响推送结果 */ }
     }
   }
   const submitDraft = async (token) => {
@@ -809,6 +820,16 @@ router.post('/draft', async (req, res) => {
 
     if (typeof resp.data.media_id !== 'string' || !resp.data.media_id) throw new Error('微信未返回草稿回执，请核对草稿箱')
     persistReceipt('succeeded', resp.data.media_id)
+    if (!articlePath) {
+      try {
+        markArticleCalendarPublished({
+          userId: req.user.id,
+          title: normalizedTitle,
+          platform: 'wechat',
+          note: '已推送至微信草稿箱',
+        })
+      } catch { /* 日历同步失败不影响推送结果 */ }
+    }
     logger.info(WECHAT, '草稿新增成功', { mediaId: resp.data.media_id })
     res.json({
       success: true,
@@ -855,6 +876,16 @@ router.post('/draft/confirm', async (req, res) => {
       confirmed.currentStage = confirmed.lastReviewedAt ? 'ready' : 'review'
       saveArticleWorkflow(articlePath, confirmed)
     }
+    try {
+      markArticleCalendarPublished({
+        userId: req.user.id,
+        articleId: typeof req.body?.articleId === 'string' ? req.body.articleId : undefined,
+        title: receipt.title,
+        date: receipt.at,
+        platform: 'wechat',
+        note: '已推送至微信草稿箱',
+      })
+    } catch { /* 日历同步失败不影响核对结果 */ }
     res.json(confirmed)
   } catch {
     res.status(400).json({ error: '草稿核对失败，保留待确认状态，请稍后重试' })
@@ -1001,6 +1032,9 @@ router.post('/draft/:mediaId/publish', async (req, res) => {
         status: result.status,
         evidenceCount: result.evidence.length,
       })
+      try {
+        markArticleCalendarPublished({ userId: req.user.id, title: result.title || first.title, platform: 'wechat', note: '已通过公众号发布' })
+      } catch { /* 日历同步失败不影响发布结果 */ }
       return res.json({
         success: true,
         status: result.status,
@@ -1042,6 +1076,9 @@ router.post('/draft/:mediaId/publish', async (req, res) => {
     }
 
     logger.info(WECHAT, '草稿发布成功', { mediaId, publishId: resp.data.publish_id })
+    try {
+      markArticleCalendarPublished({ userId: req.user.id, articleId: req.body?.articleId, title: req.body?.title, platform: 'wechat', note: '已通过公众号发布' })
+    } catch { /* 日历同步失败不影响发布结果 */ }
     res.json({ success: true, publish_id: resp.data.publish_id })
   } catch (err) {
     logger.error(WECHAT, '发布草稿失败', { mediaId: req.params.mediaId, error: err.message })

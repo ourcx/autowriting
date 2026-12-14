@@ -30,7 +30,7 @@ export const SCHEDULE_STATUS_META: Record<
   idea: { label: "选题筹备", shortLabel: "选题", tone: "neutral" },
   drafting: { label: "写作打磨", shortLabel: "撰写中", tone: "amber" },
   ready: { label: "待推送发布", shortLabel: "待推送", tone: "emerald" },
-  published: { label: "已发布归档", shortLabel: "已发布", tone: "ink" },
+  published: { label: "已推送", shortLabel: "已推送", tone: "ink" },
 }
 
 export const SCHEDULE_PLATFORM_LABELS: Record<EditorialSchedulePlatform, string> = {

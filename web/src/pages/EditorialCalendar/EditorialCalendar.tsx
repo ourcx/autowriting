@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   AlertTriangle,
@@ -6,14 +6,18 @@ import {
   Calendar,
   CalendarDays,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   FileText,
+  GripVertical,
   PenLine,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   X,
 } from "lucide-react"
@@ -34,11 +38,13 @@ import Button from "../../components/Button/Button"
 import { Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
+import { getWechatHeaders, loadWechatCredentials } from "../../utils/accountBindings"
 import {
   deleteEditorialSchedule,
   extractErrorMessage,
   fetchEditorialCalendar,
   saveArticle,
+  syncEditorialPublished,
   upsertEditorialSchedule,
 } from "../../utils/apiHelpers"
 import { articleEditorUrl } from "../../utils/articleNavigation"
@@ -46,11 +52,15 @@ import "./EditorialCalendar.css"
 
 type CalendarViewMode = "month" | "week"
 type PlatformFilter = "all" | EditorialSchedulePlatform
+type StatusFilter = "all" | EditorialScheduleStatus
+type BacklogFilter = "all" | "with-body" | "outline-only"
 
 type ScheduleModalState =
   | { kind: "edit"; articleId: string }
   | { kind: "create"; initialDate: string; tab: "new" | "existing" }
   | null
+
+const AUTO_SYNC_TTL_MS = 10 * 60 * 1000
 
 const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] as const
 
@@ -128,6 +138,27 @@ function formatShortCnDate(iso: string): string {
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日`
 }
 
+function formatCompactMonthDay(iso: string): string {
+  const date = parseIsoDate(iso)
+  return `${date.getMonth() + 1}/${date.getDate()}`
+}
+
+function nextMondayIso(fromIso: string): string {
+  const base = parseIsoDate(fromIso)
+  const day = base.getDay() // 0=Sun..6=Sat
+  const delta = day === 0 ? 1 : 8 - day
+  return formatIsoDate(new Date(base.getFullYear(), base.getMonth(), base.getDate() + delta))
+}
+
+function resolveArticleDateIso(raw: string, fallbackIso: string): string {
+  if (!raw) return fallbackIso
+  const matched = raw.trim().match(/^(\d{4}-\d{2}-\d{2})/)
+  if (matched) return matched[1]
+  const parsed = new Date(raw)
+  if (!Number.isNaN(parsed.getTime())) return formatIsoDate(parsed)
+  return fallbackIso
+}
+
 function formatDateWithWeekday(iso: string): string {
   const date = parseIsoDate(iso)
   const weekdayIdx = (date.getDay() + 6) % 7
@@ -181,6 +212,7 @@ export default function EditorialCalendar() {
   const [articles, setArticles] = useState<EditorialCalendarArticle[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [syncingPublished, setSyncingPublished] = useState(false)
   const [loadError, setLoadError] = useState("")
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month")
@@ -189,9 +221,13 @@ export default function EditorialCalendar() {
   const [anchorDate, setAnchorDate] = useState(todayIso)
   const [selectedDate, setSelectedDate] = useState(todayIso)
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [backlogFilter, setBacklogFilter] = useState<BacklogFilter>("all")
   const [backlogQuery, setBacklogQuery] = useState("")
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({})
   const [quickSchedulingId, setQuickSchedulingId] = useState<string | null>(null)
+  const [draggingArticleId, setDraggingArticleId] = useState<string | null>(null)
+  const [dragOverDate, setDragOverDate] = useState<string | null>(null)
 
   // Modal & Form State
   const [modal, setModal] = useState<ScheduleModalState>(null)
@@ -230,6 +266,83 @@ export default function EditorialCalendar() {
   useEffect(() => {
     void loadCalendar()
   }, [loadCalendar])
+
+  // 若已绑定公众号，首次进入本会话时静默同步草稿箱 / 已发布列表，避免漏标「已推送」
+  useEffect(() => {
+    const creds = loadWechatCredentials()
+    if (!creds) return
+    const cacheKey = `ecal_auto_sync_ts:${creds.appId}`
+    try {
+      const lastTs = Number(sessionStorage.getItem(cacheKey) || 0)
+      if (Number.isFinite(lastTs) && Date.now() - lastTs < AUTO_SYNC_TTL_MS) return
+      sessionStorage.setItem(cacheKey, String(Date.now()))
+    } catch {
+      // sessionStorage 不可用时跳过自动节流缓存
+    }
+
+    let cancelled = false
+    void (async () => {
+      try {
+        const result = await syncEditorialPublished(getWechatHeaders())
+        if (cancelled) return
+        if (Array.isArray(result.articles)) {
+          setArticles(result.articles)
+        }
+        if (result.syncedCount > 0) {
+          toast.success(`已自动同步 ${result.syncedCount} 篇已推送文章到日历`)
+        }
+      } catch {
+        // 后台静默同步失败不打断浏览，可随时手动点击「同步已推送」
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleSyncPublished = useCallback(async () => {
+    if (syncingPublished) return
+    setSyncingPublished(true)
+    const creds = loadWechatCredentials()
+    try {
+      const result = await syncEditorialPublished(creds ? getWechatHeaders() : undefined)
+      if (Array.isArray(result.articles)) {
+        setArticles(result.articles)
+      }
+      if (creds) {
+        try {
+          sessionStorage.setItem(`ecal_auto_sync_ts:${creds.appId}`, String(Date.now()))
+        } catch {
+          // ignore
+        }
+      }
+
+      if (result.syncedCount > 0) {
+        const parts: string[] = []
+        if (result.wechatDraftMatched > 0) parts.push(`微信草稿箱 ${result.wechatDraftMatched} 篇`)
+        if (result.wechatPublishedMatched > 0) parts.push(`公众号已发布 ${result.wechatPublishedMatched} 篇`)
+        const localCount = result.workflowMatched + result.analyticsMatched
+        if (localCount > 0) parts.push(`本地记录 ${localCount} 篇`)
+        const suffix = parts.length > 0 ? `（命中 ${parts.join("、")}）` : ""
+        toast.success(`已同步 ${result.syncedCount} 篇为「已推送」${suffix}`)
+      } else {
+        toast.success(
+          creds
+            ? "已完成推送状态核对，当前日历已是最新"
+            : "已同步本地推送记录（在账号页绑定公众号后，可额外同步草稿箱与已发布列表）",
+        )
+      }
+
+      if (result.warnings.length > 0) {
+        toast.info(result.warnings[0])
+      }
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "同步已推送状态失败，请稍后重试"))
+    } finally {
+      setSyncingPublished(false)
+    }
+  }, [syncingPublished])
 
   // Escape key closes modal cleanly
   useEffect(() => {
@@ -290,13 +403,29 @@ export default function EditorialCalendar() {
     [articles],
   )
 
+  const backlogCounts = useMemo(() => {
+    let withBody = 0
+    let outlineOnly = 0
+    for (const article of unscheduledArticles) {
+      if (article.wordCount > 0) withBody += 1
+      else outlineOnly += 1
+    }
+    return {
+      all: unscheduledArticles.length,
+      withBody,
+      outlineOnly,
+    }
+  }, [unscheduledArticles])
+
   const filteredBacklog = useMemo(() => {
     const keyword = backlogQuery.trim().toLowerCase()
-    if (!keyword) return unscheduledArticles
-    return unscheduledArticles.filter(article =>
-      `${article.title} ${article.id}`.toLowerCase().includes(keyword),
-    )
-  }, [backlogQuery, unscheduledArticles])
+    return unscheduledArticles.filter(article => {
+      if (backlogFilter === "with-body" && article.wordCount <= 0) return false
+      if (backlogFilter === "outline-only" && article.wordCount > 0) return false
+      if (!keyword) return true
+      return `${article.title} ${article.id}`.toLowerCase().includes(keyword)
+    })
+  }, [backlogFilter, backlogQuery, unscheduledArticles])
 
   const filteredScheduledByDate = useMemo(() => {
     const grouped = new Map<string, EditorialCalendarArticle[]>()
@@ -304,6 +433,9 @@ export default function EditorialCalendar() {
       const schedule = article.schedule
       if (!schedule) continue
       if (platformFilter !== "all" && !schedule.platforms.includes(platformFilter)) {
+        continue
+      }
+      if (statusFilter !== "all" && schedule.status !== statusFilter) {
         continue
       }
       const list = grouped.get(schedule.scheduledDate)
@@ -317,7 +449,7 @@ export default function EditorialCalendar() {
       grouped.set(date, sortScheduledArticles(list))
     }
     return grouped
-  }, [platformFilter, scheduledArticles])
+  }, [platformFilter, scheduledArticles, statusFilter])
 
   // KPI metrics (real editorial totals across all platforms)
   const kpiMetrics = useMemo(() => {
@@ -328,10 +460,17 @@ export default function EditorialCalendar() {
     let thisMonthCount = 0
     let readyCount = 0
     let publishedCount = 0
+    const statusCounts: Record<EditorialScheduleStatus, number> = {
+      idea: 0,
+      drafting: 0,
+      ready: 0,
+      published: 0,
+    }
 
     for (const article of scheduledArticles) {
       const schedule = article.schedule
       if (!schedule) continue
+      statusCounts[schedule.status] += 1
       if (currentWeekSet.has(schedule.scheduledDate)) thisWeekCount += 1
       if (schedule.scheduledDate.startsWith(activeMonthPrefix)) thisMonthCount += 1
       if (schedule.status === "ready") readyCount += 1
@@ -343,6 +482,7 @@ export default function EditorialCalendar() {
       thisMonthCount,
       readyCount,
       publishedCount,
+      statusCounts,
       unscheduledCount: unscheduledArticles.length,
       totalScheduledCount: scheduledArticles.length,
     }
@@ -459,33 +599,126 @@ export default function EditorialCalendar() {
     )
   }, [])
 
-  const handleQuickScheduleToday = async (article: EditorialCalendarArticle) => {
+  const handleQuickScheduleToSelectedDate = async (article: EditorialCalendarArticle) => {
     if (quickSchedulingId) return
+    const targetDate = selectedDate || todayIso
     setQuickSchedulingId(article.id)
     try {
       const saved = await upsertEditorialSchedule(article.id, {
-        scheduledDate: todayIso,
+        scheduledDate: targetDate,
         status: inferDefaultStatus(article),
         platforms: ["wechat"],
         note: "",
       })
       applyScheduleToState(article.id, saved)
-      setSelectedDate(todayIso)
       const activeCells = viewMode === "month" ? monthCells : weekCells
-      const todayVisible = activeCells.some(cell => cell.date === todayIso)
+      const targetVisible = activeCells.some(cell => cell.date === targetDate)
+      const label = targetDate === todayIso ? "今日" : formatShortCnDate(targetDate)
       toast.success(
-        `已排入今日：${article.title || "未命名草稿"}`,
-        todayVisible
+        `已排入 ${label}：${article.title || "未命名草稿"}`,
+        targetVisible
           ? undefined
           : {
               action: {
-                label: "跳回今天",
-                onClick: () => syncViewportToDate(todayIso),
+                label: "跳至该日",
+                onClick: () => syncViewportToDate(targetDate),
               },
             },
       )
     } catch (error) {
-      toast.error(extractErrorMessage(error, "排入今日失败，请重试"))
+      toast.error(extractErrorMessage(error, "排入日历失败，请重试"))
+    } finally {
+      setQuickSchedulingId(null)
+    }
+  }
+
+  const handleQuickMarkPublished = async (article: EditorialCalendarArticle) => {
+    if (quickSchedulingId) return
+    const targetDate =
+      article.schedule?.scheduledDate ||
+      resolveArticleDateIso(article.updatedAt, selectedDate || todayIso)
+    const platforms: EditorialSchedulePlatform[] =
+      article.schedule && article.schedule.platforms.length > 0
+        ? article.schedule.platforms
+        : ["wechat"]
+    setQuickSchedulingId(article.id)
+    try {
+      const saved = await upsertEditorialSchedule(article.id, {
+        scheduledDate: targetDate,
+        status: "published",
+        platforms,
+        note: article.schedule?.note || "已手动标为已推送",
+      })
+      applyScheduleToState(article.id, saved)
+      toast.success(`已标为「已推送」（${formatShortCnDate(targetDate)}）`, {
+        action: {
+          label: "调整日期",
+          onClick: () => openEditModal({ ...article, schedule: saved }),
+        },
+      })
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "标记已推送失败，请重试"))
+    } finally {
+      setQuickSchedulingId(null)
+    }
+  }
+
+  const handleDragStartArticle = (event: DragEvent, articleId: string) => {
+    event.dataTransfer.setData("text/plain", articleId)
+    event.dataTransfer.effectAllowed = "move"
+    setDraggingArticleId(articleId)
+  }
+
+  const handleDragEndArticle = () => {
+    setDraggingArticleId(null)
+    setDragOverDate(null)
+  }
+
+  const handleDragOverCell = (event: DragEvent, dateIso: string) => {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = "move"
+    if (dragOverDate !== dateIso) {
+      setDragOverDate(dateIso)
+    }
+  }
+
+  const handleDragLeaveCell = (event: DragEvent, dateIso: string) => {
+    const related = event.relatedTarget as Node | null
+    if (related && event.currentTarget.contains(related)) return
+    if (dragOverDate === dateIso) {
+      setDragOverDate(null)
+    }
+  }
+
+  const handleDropOnDate = async (event: DragEvent, targetDate: string) => {
+    event.preventDefault()
+    const droppedId = event.dataTransfer.getData("text/plain") || draggingArticleId
+    setDraggingArticleId(null)
+    setDragOverDate(null)
+    if (!droppedId) return
+    const article = articleById.get(droppedId)
+    if (!article) return
+    if (article.schedule?.scheduledDate === targetDate) return
+
+    const wasScheduled = Boolean(article.schedule)
+    setQuickSchedulingId(article.id)
+    try {
+      const saved = await upsertEditorialSchedule(article.id, {
+        scheduledDate: targetDate,
+        status: article.schedule?.status || inferDefaultStatus(article),
+        platforms:
+          article.schedule && article.schedule.platforms.length > 0
+            ? article.schedule.platforms
+            : ["wechat"],
+        note: article.schedule?.note || "",
+      })
+      applyScheduleToState(article.id, saved)
+      setSelectedDate(targetDate)
+      toast.success(
+        `${wasScheduled ? "已改期至" : "已拖入"} ${formatShortCnDate(targetDate)}：${article.title || "未命名草稿"}`,
+      )
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "拖拽排期失败，请重试"))
     } finally {
       setQuickSchedulingId(null)
     }
@@ -504,7 +737,17 @@ export default function EditorialCalendar() {
     })
   }
 
-  const handleSaveEditSchedule = async () => {
+  const dateShortcuts = useMemo(
+    () => [
+      { label: "今天", value: todayIso },
+      { label: "明天", value: shiftIsoDate(todayIso, 1) },
+      { label: "+3 天", value: shiftIsoDate(todayIso, 3) },
+      { label: "下周一", value: nextMondayIso(todayIso) },
+    ],
+    [todayIso],
+  )
+
+  const handleSaveEditSchedule = async (overrideStatus?: EditorialScheduleStatus) => {
     if (modal?.kind !== "edit" || savingModal) return
     if (!/^\d{4}-\d{2}-\d{2}$/.test(formDate)) {
       toast.warn("请选择有效的排期日期")
@@ -515,18 +758,23 @@ export default function EditorialCalendar() {
       return
     }
 
+    const finalStatus = overrideStatus || formStatus
     setSavingModal(true)
     try {
       const saved = await upsertEditorialSchedule(modal.articleId, {
         scheduledDate: formDate,
-        status: formStatus,
+        status: finalStatus,
         platforms: formPlatforms,
         note: formNote.trim(),
       })
       applyScheduleToState(modal.articleId, saved)
       setSelectedDate(formDate)
       setModal(null)
-      toast.success(`已保存排期至 ${formatShortCnDate(formDate)}`)
+      toast.success(
+        finalStatus === "published"
+          ? `已标为「已推送」（${formatShortCnDate(formDate)}）`
+          : `已保存排期至 ${formatShortCnDate(formDate)}`,
+      )
     } catch (error) {
       toast.error(extractErrorMessage(error, "保存排期失败，请稍后重试"))
     } finally {
@@ -671,6 +919,19 @@ export default function EditorialCalendar() {
             <div className="ws-page-actions">
               <Button
                 variant="secondary"
+                disabled={syncingPublished || loading}
+                onClick={() => void handleSyncPublished()}
+                title="自动同步本地推送记录、微信草稿箱与已授权公众号发布列表为「已推送」"
+              >
+                {syncingPublished ? (
+                  <RefreshCw size={14} className="ecal-spin" aria-hidden="true" />
+                ) : (
+                  <Download size={14} aria-hidden="true" />
+                )}
+                {syncingPublished ? "同步中…" : "同步已推送"}
+              </Button>
+              <Button
+                variant="secondary"
                 disabled={refreshing || loading}
                 onClick={() => void loadCalendar({ silent: true })}
                 aria-label="刷新排期数据"
@@ -715,14 +976,14 @@ export default function EditorialCalendar() {
             </div>
 
             <div className="ecal-kpi-cell">
-              <span className="ecal-kpi-label">待推送就绪</span>
+              <span className="ecal-kpi-label">已推送</span>
               <strong className="ecal-kpi-value ecal-kpi-value--brand">
-                {kpiMetrics.readyCount}
+                {kpiMetrics.publishedCount}
               </strong>
               <span className="ecal-kpi-sub">
-                {kpiMetrics.publishedCount > 0
-                  ? `另有 ${kpiMetrics.publishedCount} 篇已发布归档`
-                  : "已定稿等待按期发出"}
+                {kpiMetrics.readyCount > 0
+                  ? `另有 ${kpiMetrics.readyCount} 篇待推送就绪`
+                  : "推送草稿或发布后自动记入"}
               </span>
             </div>
 
@@ -731,7 +992,7 @@ export default function EditorialCalendar() {
               <strong className="ecal-kpi-value">{kpiMetrics.unscheduledCount}</strong>
               <span className="ecal-kpi-sub">
                 {kpiMetrics.unscheduledCount > 0
-                  ? "可在右侧草稿池一键排入"
+                  ? "点选左侧日期后一键排入或拖入"
                   : "全部稿件均已进入排期"}
               </span>
             </div>
@@ -766,14 +1027,17 @@ export default function EditorialCalendar() {
                 </Button>
               </div>
               <h2 className="ecal-period-title">{toolbarTitle}</h2>
-              {platformFilter !== "all" && (
+              {(platformFilter !== "all" || statusFilter !== "all") && (
                 <span className="ecal-filter-pill">
                   当前显示 {visibleGridCount} 篇
                   <Button
                     variant="plain"
                     className="ecal-filter-reset"
-                    aria-label="清除平台筛选"
-                    onClick={() => setPlatformFilter("all")}
+                    aria-label="清除全部筛选"
+                    onClick={() => {
+                      setPlatformFilter("all")
+                      setStatusFilter("all")
+                    }}
                   >
                     <X size={12} aria-hidden="true" />
                   </Button>
@@ -822,22 +1086,32 @@ export default function EditorialCalendar() {
             {/* Left: Calendar Grid */}
             <section className="ecal-board" aria-label="排期网格">
               <div className="ecal-board-meta">
-                <div className="ecal-legend" aria-label="状态图例">
+                <div className="ecal-legend" role="group" aria-label="按状态筛选">
                   {ALL_STATUSES.map(status => {
                     const meta = SCHEDULE_STATUS_META[status]
+                    const active = statusFilter === status
+                    const count = kpiMetrics.statusCounts[status]
                     return (
-                      <span key={status} className="ecal-legend-item">
+                      <Button
+                        key={status}
+                        variant="plain"
+                        aria-pressed={active}
+                        className={`ecal-legend-btn${active ? " is-active" : ""}`}
+                        onClick={() => setStatusFilter(prev => (prev === status ? "all" : status))}
+                        title={`点击仅查看「${meta.label}」`}
+                      >
                         <span
                           className={`ecal-status-dot ecal-status-dot--${meta.tone}`}
                           aria-hidden="true"
                         />
-                        {meta.label}
-                      </span>
+                        <span>{meta.label}</span>
+                        {count > 0 && <span className="ecal-legend-count">{count}</span>}
+                      </Button>
                     )
                   })}
                 </div>
                 <span className="ecal-selected-hint">
-                  已选日期：{formatShortCnDate(selectedDate)}
+                  目标日期：{selectedDate === todayIso ? `今天（${formatShortCnDate(selectedDate)}）` : formatShortCnDate(selectedDate)}
                 </span>
               </div>
 
@@ -885,10 +1159,14 @@ export default function EditorialCalendar() {
                             !cell.inCurrentMonth ? "is-outside" : "",
                             cell.isToday ? "is-today" : "",
                             isSelected ? "is-selected" : "",
+                            dragOverDate === cell.date ? "is-drop-target" : "",
                           ]
                             .filter(Boolean)
                             .join(" ")}
                           onClick={() => setSelectedDate(cell.date)}
+                          onDragOver={event => handleDragOverCell(event, cell.date)}
+                          onDragLeave={event => handleDragLeaveCell(event, cell.date)}
+                          onDrop={event => void handleDropOnDate(event, cell.date)}
                         >
                           <div className="ecal-day-head">
                             <span className="ecal-day-num-wrap">
@@ -920,37 +1198,44 @@ export default function EditorialCalendar() {
                               if (!schedule) return null
                               const statusMeta = SCHEDULE_STATUS_META[schedule.status]
                               return (
-                                <Button
+                                <div
                                   key={article.id}
-                                  variant="plain"
-                                  className={`ecal-chip ecal-chip--${statusMeta.tone}`}
-                                  title={`${article.title || "未命名稿件"} · ${statusMeta.label}`}
-                                  onClick={event => {
-                                    event.stopPropagation()
-                                    setSelectedDate(cell.date)
-                                    openEditModal(article)
-                                  }}
+                                  draggable
+                                  onDragStart={event => handleDragStartArticle(event, article.id)}
+                                  onDragEnd={handleDragEndArticle}
+                                  className={`ecal-chip-drag${draggingArticleId === article.id ? " is-dragging" : ""}`}
                                 >
-                                  <span className="ecal-chip-top">
-                                    <span
-                                      className={`ecal-status-dot ecal-status-dot--${statusMeta.tone}`}
-                                      aria-hidden="true"
-                                    />
-                                    <span className="ecal-chip-title">
-                                      {article.title || "未命名稿件"}
-                                    </span>
-                                  </span>
-                                  <span className="ecal-chip-platforms">
-                                    {schedule.platforms.map(platform => (
+                                  <Button
+                                    variant="plain"
+                                    className={`ecal-chip ecal-chip--${statusMeta.tone}`}
+                                    title={`${article.title || "未命名稿件"} · ${statusMeta.label}（可拖拽改期）`}
+                                    onClick={event => {
+                                      event.stopPropagation()
+                                      setSelectedDate(cell.date)
+                                      openEditModal(article)
+                                    }}
+                                  >
+                                    <span className="ecal-chip-top">
                                       <span
-                                        key={platform}
-                                        className={`ecal-plat-mini ecal-plat-mini--${platform}`}
-                                      >
-                                        {PLATFORM_SHORT_LABELS[platform]}
+                                        className={`ecal-status-dot ecal-status-dot--${statusMeta.tone}`}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="ecal-chip-title">
+                                        {article.title || "未命名稿件"}
                                       </span>
-                                    ))}
-                                  </span>
-                                </Button>
+                                    </span>
+                                    <span className="ecal-chip-platforms">
+                                      {schedule.platforms.map(platform => (
+                                        <span
+                                          key={platform}
+                                          className={`ecal-plat-mini ecal-plat-mini--${platform}`}
+                                        >
+                                          {PLATFORM_SHORT_LABELS[platform]}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  </Button>
+                                </div>
                               )
                             })}
 
@@ -1003,10 +1288,14 @@ export default function EditorialCalendar() {
                             cell.isToday ? "is-today" : "",
                             isSelected ? "is-selected" : "",
                             idx >= 5 ? "is-weekend" : "",
+                            dragOverDate === cell.date ? "is-drop-target" : "",
                           ]
                             .filter(Boolean)
                             .join(" ")}
                           onClick={() => setSelectedDate(cell.date)}
+                          onDragOver={event => handleDragOverCell(event, cell.date)}
+                          onDragLeave={event => handleDragLeaveCell(event, cell.date)}
+                          onDrop={event => void handleDropOnDate(event, cell.date)}
                         >
                           <div className="ecal-week-col-head">
                             <div className="ecal-week-day-info">
@@ -1049,7 +1338,10 @@ export default function EditorialCalendar() {
                                 return (
                                   <article
                                     key={article.id}
-                                    className={`ecal-agenda-card ecal-agenda-card--${statusMeta.tone}`}
+                                    draggable
+                                    onDragStart={event => handleDragStartArticle(event, article.id)}
+                                    onDragEnd={handleDragEndArticle}
+                                    className={`ecal-agenda-card ecal-agenda-card--${statusMeta.tone}${draggingArticleId === article.id ? " is-dragging" : ""}`}
                                   >
                                     <Button
                                       variant="plain"
@@ -1099,6 +1391,20 @@ export default function EditorialCalendar() {
                                     </Button>
 
                                     <div className="ecal-agenda-foot">
+                                      {schedule.status !== "published" && (
+                                        <Button
+                                          variant="plain"
+                                          className="ecal-agenda-push-link"
+                                          disabled={Boolean(quickSchedulingId)}
+                                          onClick={event => {
+                                            event.stopPropagation()
+                                            void handleQuickMarkPublished(article)
+                                          }}
+                                        >
+                                          <CheckCircle2 size={12} aria-hidden="true" />
+                                          标已推送
+                                        </Button>
+                                      )}
                                       <Button
                                         variant="plain"
                                         className="ecal-agenda-edit-link"
@@ -1135,9 +1441,21 @@ export default function EditorialCalendar() {
                   <h2>未排期草稿池</h2>
                   <span className="ecal-backlog-count">{unscheduledArticles.length}</span>
                 </div>
-                <p className="ecal-backlog-sub">
-                  尚未安排发布日期的稿件，可一键排入今日或指定日期。
-                </p>
+                <div className="ecal-backlog-target-row">
+                  <span className="ecal-backlog-target">
+                    目标日：<strong>{selectedDate === todayIso ? "今日" : formatShortCnDate(selectedDate)}</strong>
+                    <span className="ecal-backlog-drag-hint">· 可拖拽排期</span>
+                  </span>
+                  {selectedDate !== todayIso && (
+                    <Button
+                      variant="plain"
+                      className="ecal-backlog-reset-day"
+                      onClick={() => syncViewportToDate(todayIso)}
+                    >
+                      回今日
+                    </Button>
+                  )}
+                </div>
 
                 <div className="ecal-backlog-search">
                   <Search size={14} aria-hidden="true" />
@@ -1158,6 +1476,27 @@ export default function EditorialCalendar() {
                     </Button>
                   )}
                 </div>
+
+                <div className="ecal-backlog-filters" role="group" aria-label="草稿内容筛选">
+                  {(
+                    [
+                      { id: "all", label: "全部", count: backlogCounts.all },
+                      { id: "with-body", label: "有正文", count: backlogCounts.withBody },
+                      { id: "outline-only", label: "仅选题", count: backlogCounts.outlineOnly },
+                    ] as const
+                  ).map(tab => (
+                    <Button
+                      key={tab.id}
+                      variant="plain"
+                      aria-pressed={backlogFilter === tab.id}
+                      className={`ecal-backlog-filter-btn${backlogFilter === tab.id ? " is-active" : ""}`}
+                      onClick={() => setBacklogFilter(tab.id)}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="ecal-backlog-filter-num">{tab.count}</span>
+                    </Button>
+                  ))}
+                </div>
               </div>
 
               <div className="ecal-backlog-body">
@@ -1171,18 +1510,24 @@ export default function EditorialCalendar() {
                   <div className="ecal-backlog-empty">
                     <CalendarDays size={22} aria-hidden="true" />
                     <strong>
-                      {backlogQuery
+                      {backlogQuery || backlogFilter !== "all"
                         ? "没有匹配的未排期草稿"
                         : "草稿池已清空"}
                     </strong>
                     <p>
-                      {backlogQuery
-                        ? "试试换一个关键词，或清空搜索查看全部未排期稿件。"
+                      {backlogQuery || backlogFilter !== "all"
+                        ? "试试换一个关键词，或重置筛选查看全部未排期稿件。"
                         : "当前所有稿件都已排入编辑部日历，随时可以直接新建排期稿件。"}
                     </p>
-                    {backlogQuery ? (
-                      <Button variant="secondary" onClick={() => setBacklogQuery("")}>
-                        清空搜索
+                    {backlogQuery || backlogFilter !== "all" ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setBacklogQuery("")
+                          setBacklogFilter("all")
+                        }}
+                      >
+                        重置筛选
                       </Button>
                     ) : (
                       <Button
@@ -1198,9 +1543,22 @@ export default function EditorialCalendar() {
                   <ul className="ecal-backlog-list">
                     {filteredBacklog.map(article => {
                       const isScheduling = quickSchedulingId === article.id
+                      const quickLabel =
+                        selectedDate === todayIso
+                          ? "排入今日"
+                          : `排入 ${formatCompactMonthDay(selectedDate)}`
                       return (
-                        <li key={article.id} className="ecal-backlog-item">
+                        <li
+                          key={article.id}
+                          draggable={!quickSchedulingId}
+                          onDragStart={event => handleDragStartArticle(event, article.id)}
+                          onDragEnd={handleDragEndArticle}
+                          className={`ecal-backlog-item${draggingArticleId === article.id ? " is-dragging" : ""}`}
+                        >
                           <div className="ecal-backlog-item-top">
+                            <span className="ecal-drag-handle" aria-hidden="true" title="拖拽至左侧日期格">
+                              <GripVertical size={13} />
+                            </span>
                             <Button
                               variant="plain"
                               className="ecal-backlog-item-title"
@@ -1243,9 +1601,9 @@ export default function EditorialCalendar() {
                               variant="secondary"
                               className="ecal-backlog-btn ecal-backlog-btn--today"
                               disabled={Boolean(quickSchedulingId)}
-                              onClick={() => void handleQuickScheduleToday(article)}
+                              onClick={() => void handleQuickScheduleToSelectedDate(article)}
                             >
-                              {isScheduling ? "排入中…" : "排入今日"}
+                              {isScheduling ? "处理中…" : quickLabel}
                             </Button>
                             <Button
                               variant="ghost"
@@ -1255,6 +1613,16 @@ export default function EditorialCalendar() {
                             >
                               <Calendar size={12} aria-hidden="true" />
                               选日期
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              className="ecal-backlog-btn ecal-backlog-btn--push"
+                              disabled={Boolean(quickSchedulingId)}
+                              title="直接标为已推送（自动按稿件更新时间记入日历）"
+                              onClick={() => void handleQuickMarkPublished(article)}
+                            >
+                              <CheckCircle2 size={12} aria-hidden="true" />
+                              已推送
                             </Button>
                           </div>
                         </li>
@@ -1321,21 +1689,39 @@ export default function EditorialCalendar() {
                       {" · "}更新于 {formatUpdatedDate(activeEditArticle.updatedAt)}
                     </span>
                   </div>
-                  <Button
-                    variant="secondary"
-                    className="ecal-inspector-open"
-                    onClick={() => {
-                      setModal(null)
-                      navigate(
-                        articleEditorUrl(activeEditArticle.id, {
-                          title: activeEditArticle.title,
-                        }),
-                      )
-                    }}
-                  >
-                    <PenLine size={13} aria-hidden="true" />
-                    打开编辑页
-                  </Button>
+                  <div className="ecal-inspector-actions">
+                    <Button
+                      variant="secondary"
+                      className="ecal-inspector-open"
+                      onClick={() => {
+                        setModal(null)
+                        navigate(
+                          articleEditorUrl(activeEditArticle.id, {
+                            title: activeEditArticle.title,
+                          }),
+                        )
+                      }}
+                    >
+                      <PenLine size={13} aria-hidden="true" />
+                      编辑
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="ecal-inspector-open ecal-inspector-push"
+                      onClick={() => {
+                        setModal(null)
+                        navigate(
+                          articleEditorUrl(activeEditArticle.id, {
+                            title: activeEditArticle.title,
+                            platform: formPlatforms[0] || "wechat",
+                          }),
+                        )
+                      }}
+                    >
+                      <Send size={13} aria-hidden="true" />
+                      去推送
+                    </Button>
+                  </div>
                 </div>
               ) : null}
 
@@ -1434,31 +1820,52 @@ export default function EditorialCalendar() {
                 </>
               )}
 
-              <div className="ecal-field-row">
-                <label className="ecal-field">
-                  <span className="ecal-field-label">排期日期</span>
+              <div className="ecal-field">
+                <span className="ecal-field-label">排期日期</span>
+                <div className="ecal-date-picker-row">
                   <Input
                     type="date"
                     value={formDate}
                     onChange={event => setFormDate(event.target.value)}
                   />
-                </label>
-
-                <label className="ecal-field">
-                  <span className="ecal-field-label">制作状态</span>
-                  <SelectField
-                    value={formStatus}
-                    onChange={event =>
-                      setFormStatus(event.target.value as EditorialScheduleStatus)
-                    }
-                  >
-                    {ALL_STATUSES.map(status => (
-                      <option key={status} value={status}>
-                        {SCHEDULE_STATUS_META[status].label}
-                      </option>
+                  <div className="ecal-date-shortcuts" role="group" aria-label="快捷日期">
+                    {dateShortcuts.map(shortcut => (
+                      <Button
+                        key={shortcut.label}
+                        variant="plain"
+                        className={`ecal-date-chip${formDate === shortcut.value ? " is-active" : ""}`}
+                        onClick={() => setFormDate(shortcut.value)}
+                      >
+                        {shortcut.label}
+                      </Button>
                     ))}
-                  </SelectField>
-                </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ecal-field">
+                <span className="ecal-field-label">制作状态</span>
+                <div className="ecal-status-pills" role="group" aria-label="选择制作状态">
+                  {ALL_STATUSES.map(status => {
+                    const meta = SCHEDULE_STATUS_META[status]
+                    const selected = formStatus === status
+                    return (
+                      <Button
+                        key={status}
+                        variant="plain"
+                        aria-pressed={selected}
+                        className={`ecal-status-pill ecal-status-pill--${meta.tone}${selected ? " is-selected" : ""}`}
+                        onClick={() => setFormStatus(status)}
+                      >
+                        <span
+                          className={`ecal-status-dot ecal-status-dot--${meta.tone}`}
+                          aria-hidden="true"
+                        />
+                        <span>{meta.label}</span>
+                      </Button>
+                    )
+                  })}
+                </div>
               </div>
 
               <div className="ecal-field">
@@ -1526,13 +1933,25 @@ export default function EditorialCalendar() {
                 </Button>
 
                 {modal.kind === "edit" ? (
-                  <Button
-                    variant="primary"
-                    disabled={savingModal || removingSchedule}
-                    onClick={() => void handleSaveEditSchedule()}
-                  >
-                    {savingModal ? "保存中…" : "保存排期"}
-                  </Button>
+                  <>
+                    {formStatus !== "published" && (
+                      <Button
+                        variant="secondary"
+                        disabled={savingModal || removingSchedule}
+                        onClick={() => void handleSaveEditSchedule("published")}
+                      >
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        标为已推送
+                      </Button>
+                    )}
+                    <Button
+                      variant="primary"
+                      disabled={savingModal || removingSchedule}
+                      onClick={() => void handleSaveEditSchedule()}
+                    >
+                      {savingModal ? "保存中…" : "保存排期"}
+                    </Button>
+                  </>
                 ) : (
                   <>
                     <Button
