@@ -1,14 +1,10 @@
 .dash-root {
   min-height: 100%;
   background: var(--color-canvas);
-  padding: 28px 36px 56px;
 }
 
 .dash-container {
-  max-width: 1180px;
-  width: 100%;
   min-width: 0;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1232,10 +1228,6 @@
 }
 
 @media (max-width: 960px) {
-  .dash-root {
-    padding: 20px 16px 40px;
-  }
-
   .dash-table-head,
   .dash-article-item {
     grid-template-columns: minmax(0, 1.6fr) 128px 118px 150px;
@@ -1253,10 +1245,6 @@
 }
 
 @media (max-width: 760px) {
-  .dash-root {
-    padding: 18px 16px 40px;
-  }
-
   .dash-header {
     align-items: flex-start;
     flex-wrap: wrap;

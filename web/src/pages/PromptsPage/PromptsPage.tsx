@@ -260,10 +260,20 @@ export default function PromptsPage() {
 
   if (loading) {
     return (
-      <WorkspaceLayout activePath="/prompts" breadcrumb="提示词" fullBleed>
-        <div className="pp-root pp-loading">
-          <div className="pp-loading-dot" />
-          <span>加载中...</span>
+      <WorkspaceLayout activePath="/prompts" breadcrumb="提示词">
+        <div className="pp-root">
+          <div className="ws-page pp-page">
+            <header className="ws-page-head">
+              <div className="ws-page-head-copy">
+                <h1 className="ws-page-title">提示词</h1>
+                <p className="ws-page-sub">管理文章生成、审稿精修、大纲与封面等全流程提示词模板及版本历史。</p>
+              </div>
+            </header>
+            <div className="pp-studio pp-loading">
+              <div className="pp-loading-dot" />
+              <span>加载中...</span>
+            </div>
+          </div>
         </div>
       </WorkspaceLayout>
     )
@@ -562,13 +572,6 @@ export default function PromptsPage() {
     <WorkspaceLayout
       activePath="/prompts"
       breadcrumb="提示词"
-      fullBleed
-      headerActions={
-        <Button variant="plain" className="pp-create-btn" onClick={handleCreateNew}>
-          <Plus size={14} />
-          新建提示词
-        </Button>
-      }
     >
       <div className="pp-root">
         {/* Toast */}
@@ -576,7 +579,22 @@ export default function PromptsPage() {
           <div className={`pp-toast pp-toast--${toast.type}`}>{toast.msg}</div>
         )}
 
-      <div className="pp-body">
+        <div className="ws-page pp-page">
+          <header className="ws-page-head">
+            <div className="ws-page-head-copy">
+              <h1 className="ws-page-title">提示词</h1>
+              <p className="ws-page-sub">管理文章生成、审稿精修、大纲与封面等全流程提示词模板及版本历史。</p>
+            </div>
+            <div className="ws-page-actions">
+              <Button variant="brand" onClick={handleCreateNew}>
+                <Plus size={14} />
+                新建提示词
+              </Button>
+            </div>
+          </header>
+
+          <div className="pp-studio">
+            <div className="pp-body">
         {/* 左侧列表 */}
         <aside className="pp-sidebar">
           {/* 搜索 */}
@@ -642,7 +660,9 @@ export default function PromptsPage() {
         <main className="pp-main">
           {rightContent}
         </main>
-      </div>
+            </div>
+          </div>
+        </div>
       </div>
     </WorkspaceLayout>
   )

@@ -401,10 +401,10 @@
   scrollbar-gutter: auto;
 }
 
-/* ── 统一工作区页面抬头与容器（与 Penpot 28px H1 + 副标题 + 右侧主次按钮 1:1） ── */
+/* ── 统一工作区页面抬头与容器（全站 13 个导航页唯一宽度基准：1180px 内宽 + 36px 两侧内边距） ── */
 .ws-page {
   width: 100%;
-  max-width: 1180px;
+  max-width: 1252px;
   margin: 0 auto;
   padding: 28px 36px 56px;
 }

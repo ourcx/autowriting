@@ -602,7 +602,7 @@ export default function Dashboard({
 
   return (
     <main className="dash-root">
-      <div className="dash-container">
+      <div className="ws-page dash-container">
         {/* ── 顶部标题与新建主操作 ── */}
         <header className="dash-header">
           <div className="dash-header-copy">
