@@ -291,7 +291,6 @@ export default function TokenUsagePage() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">Token 用量</h1>
-              <p className="ws-page-sub">按时间和用途核对模型消耗。</p>
             </div>
             <div className="ws-page-actions">
               <div className="tu-range-picker">

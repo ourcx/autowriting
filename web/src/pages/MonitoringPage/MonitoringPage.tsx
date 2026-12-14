@@ -179,7 +179,6 @@ export default function MonitoringPage() {
           <header className="ws-page-head monitoring-header">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">系统监控</h1>
-              <p className="ws-page-sub">检查请求耗时、错误率、运行日志与服务健康状态。</p>
             </div>
           </header>
 

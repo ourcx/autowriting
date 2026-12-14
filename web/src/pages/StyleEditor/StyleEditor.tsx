@@ -285,7 +285,6 @@ export default function StyleEditor() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">样式库</h1>
-              <p className="ws-page-sub">调整公众号文章排版，实时查看手机阅读效果。</p>
             </div>
             <div className="ws-page-actions">
               {isDirty && <span className="se-unsaved" role="status">未保存</span>}

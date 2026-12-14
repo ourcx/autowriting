@@ -1,10 +1,10 @@
 import { Checkbox, Input } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { useAuth } from '../../store/useAuth'
-import { UserPlus, RotateCcw, Trash2, FileText, X, Eye, EyeOff, Activity, Settings, Users, Sliders } from 'lucide-react'
+import { UserPlus, RotateCcw, Trash2, FileText, X, Eye, EyeOff, Sliders } from 'lucide-react'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import AdminAIConfigPanel from './AdminAIConfigPanel'
 import type { UserQuotaSnapshot } from '../../../shared/platformAiConfig'
@@ -36,7 +36,7 @@ type Modal =
   | null
 
 export default function AdminPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') === 'ai' ? 'ai' : 'users'
   const { user: me } = useAuth()
   const [users, setUsers] = useState<UserRow[]>([])
@@ -185,34 +185,16 @@ export default function AdminPage() {
         <div className="ws-page admin-content">
         <div className="admin-page-header">
           <div>
-            <h1>{activeTab === 'ai' ? 'AI 平台配置中心' : '用户与额度管理'}</h1>
-            <p>{activeTab === 'ai'
-              ? '统一托管全站写作模型、生图引擎池、RAG 知识库与免费试用额度，普通用户免配开箱即用。'
-              : '查看用户文章数量、免费试用额度、角色与账号状态。'}</p>
+            <h1>{activeTab === 'ai' ? 'AI 平台配置' : '用户与额度'}</h1>
           </div>
-          <div className="admin-header-actions">
-            {activeTab === 'users' ? (
-              <Button variant="secondary" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({ tab: 'ai' }, { replace: true })}>
-                <Settings size={15} />
-                AI 平台配置
-              </Button>
-            ) : (
-              <Button variant="secondary" className="admin-create-btn admin-create-btn--secondary" onClick={() => setSearchParams({}, { replace: true })}>
-                <Users size={15} />
-                用户与额度
-              </Button>
-            )}
-            <Link to="/monitoring" className="admin-create-btn admin-create-btn--secondary">
-              <Activity size={15} />
-              系统监控
-            </Link>
-            {activeTab === 'users' && (
+          {activeTab === 'users' && (
+            <div className="admin-header-actions">
               <Button variant="brand" className="admin-create-btn" onClick={openCreate}>
                 <UserPlus size={15} />
                 新建用户
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {activeTab === 'ai' ? (

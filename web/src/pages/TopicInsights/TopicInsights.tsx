@@ -419,8 +419,7 @@ export default function TopicInsights() {
         <div className="ws-page topic-content">
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
-              <h1 className="ws-page-title">数据看板与增长飞轮</h1>
-              <p className="ws-page-sub">数据表现反哺写作资产、每日对标选题巡航与常青爆文翻新合集。</p>
+              <h1 className="ws-page-title">数据看板</h1>
             </div>
             <div className="ws-page-actions">
               <Button variant="secondary" onClick={() => setImportOpen(open => !open)}>

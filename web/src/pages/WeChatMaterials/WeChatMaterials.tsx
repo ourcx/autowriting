@@ -543,7 +543,6 @@ export default function WeChatMaterials() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">公众号素材</h1>
-              <p className="ws-page-sub">查看微信素材，区分正文图片和永久素材。</p>
             </div>
           </header>
           <div className="wm-empty ws-surface-card">
@@ -573,7 +572,6 @@ export default function WeChatMaterials() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">公众号素材</h1>
-              <p className="ws-page-sub">查看微信素材，区分正文图片和永久素材。</p>
             </div>
             <div className="ws-page-actions">
               <Button variant="secondary" onClick={() => navigate('/drafts')}>
@@ -601,21 +599,17 @@ export default function WeChatMaterials() {
               <div className="wm-drawer-head">
                 <div>
                   <h2>上传素材</h2>
-                  <p>支持直接粘贴剪贴板图片或拖入文件，自动区分正文插图与永久素材。</p>
                 </div>
                 <Button variant="secondary" onClick={() => setUploadDrawerOpen(false)}>
                   <X size={14} />
-                  收起上传面板
+                  收起
                 </Button>
               </div>
 
               <div className="wm-tool-grid">
                 <article className="wm-panel">
                   <div className="wm-panel-head">
-                    <div>
-                      <h3>正文图片</h3>
-                      <p>用于文章内插图，上传后直接复制微信图片 URL。</p>
-                    </div>
+                    <h3>正文图片</h3>
                     <span className="wm-panel-tag">不占永久配额</span>
                   </div>
                   <div className="wm-upload-stack">
@@ -668,10 +662,7 @@ export default function WeChatMaterials() {
 
                 <article className="wm-panel">
                   <div className="wm-panel-head">
-                    <div>
-                      <h3>永久素材</h3>
-                      <p>用于封面、缩略图、音频和视频，上传后可复制 media_id。</p>
-                    </div>
+                    <h3>永久素材</h3>
                     <label className="wm-inline-select">
                       <span className="wm-sr-only">素材类型</span>
                       <SelectField

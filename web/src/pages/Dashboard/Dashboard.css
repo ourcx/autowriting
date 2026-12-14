@@ -13,8 +13,9 @@
 /* ── 顶部标题栏 ── */
 .dash-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
+  min-height: 40px;
   gap: 20px;
 }
 

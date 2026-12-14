@@ -82,13 +82,15 @@
 
 .wm-panel-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 36px;
+  margin-bottom: 12px;
 }
 
 .wm-panel h3 {
-  margin: 0 0 3px;
+  margin: 0;
   font-size: 15px;
   line-height: 1.35;
   font-weight: 650;

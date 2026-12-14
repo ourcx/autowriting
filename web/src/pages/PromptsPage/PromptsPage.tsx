@@ -266,7 +266,6 @@ export default function PromptsPage() {
             <header className="ws-page-head">
               <div className="ws-page-head-copy">
                 <h1 className="ws-page-title">提示词</h1>
-                <p className="ws-page-sub">管理文章生成、审稿精修、大纲与封面等全流程提示词模板及版本历史。</p>
               </div>
             </header>
             <div className="pp-studio pp-loading">
@@ -583,7 +582,6 @@ export default function PromptsPage() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">提示词</h1>
-              <p className="ws-page-sub">管理文章生成、审稿精修、大纲与封面等全流程提示词模板及版本历史。</p>
             </div>
             <div className="ws-page-actions">
               <Button variant="brand" onClick={handleCreateNew}>

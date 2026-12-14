@@ -440,7 +440,6 @@ export default function WeChatDrafts() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">微信草稿</h1>
-              <p className="ws-page-sub">确认同步结果后，再决定是否发表。</p>
             </div>
           </header>
           <div className="wd-empty ws-surface-card">
@@ -470,7 +469,6 @@ export default function WeChatDrafts() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">微信草稿</h1>
-              <p className="ws-page-sub">确认同步结果后，再决定是否发表。</p>
             </div>
             <div className="ws-page-actions">
               <Button

@@ -607,7 +607,6 @@ export default function Dashboard({
         <header className="dash-header">
           <div className="dash-header-copy">
             <h1>文章工作台</h1>
-            <p>查看你的稿件、候选版本和微信草稿进度。</p>
           </div>
           <Button
             variant="brand"
@@ -625,8 +624,7 @@ export default function Dashboard({
           <section className="dash-create-card" aria-label="新建文章">
             <div className="dash-create-top">
               <div>
-                <h2>开始一篇新文章</h2>
-                <p>填写标题（可留空）并选择存储位置，进入编辑器后即可采集素材和起草。</p>
+                <h2>新建文章</h2>
               </div>
               <div className="dash-storage-toggle" role="group" aria-label="文章存储位置">
                 <Button
