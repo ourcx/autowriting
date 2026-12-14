@@ -2,8 +2,11 @@ import { useEffect, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import axios from "axios"
 import {
+  ArrowUpRight,
+  BarChart3,
   Check,
   CheckCircle2,
+  Database,
   Download,
   KeyRound,
   Loader2,
@@ -35,6 +38,7 @@ import "./AdminAIConfigPanel.css"
 
 type ConfigSection = "writing" | "image" | "rag" | "search" | "quota"
 type TestableSection = Exclude<ConfigSection, "quota">
+type ImagePoolFilter = "domestic" | "overseas" | "all"
 type PillTone = "ready" | "unconfigured" | "neutral"
 
 interface ServiceMeta {
@@ -68,18 +72,37 @@ const SEARCH_PROVIDER_OPTIONS: Array<{ value: PlatformSearchProvider; label: str
   { value: "searxng", label: "SearXNG 自建实例" },
 ]
 
-function isWritingConfigured(view: PlatformAIConfigView): boolean {
-  switch (view.writing.articleProvider) {
+interface WritingSecretDescriptor {
+  key: PlatformSecretKey
+  label: string
+  placeholder: string
+  hint?: string
+}
+
+const WRITING_SECRET_LIST: WritingSecretDescriptor[] = [
+  { key: "deepseekApiKey", label: "DeepSeek API Key", placeholder: "sk-..." },
+  { key: "zhipuApiKey", label: "智谱公共 API Key", placeholder: "id.secret", hint: "文本、生图、搜索与向量可共用" },
+  { key: "articleApiKey", label: "OpenAI / 自定义兼容 API Key", placeholder: "sk-..." },
+  { key: "maasApiKey", label: "MaaS API Key", placeholder: "仅内部 MaaS 使用", hint: "仅内部 MaaS 服务使用" },
+]
+
+function primarySecretKeyForProvider(provider: PlatformArticleProvider): PlatformSecretKey {
+  switch (provider) {
     case "deepseek":
-      return Boolean(view.secrets.deepseekApiKey?.configured)
+      return "deepseekApiKey"
     case "zhipu":
-      return Boolean(view.secrets.zhipuApiKey?.configured)
+      return "zhipuApiKey"
+    case "maas":
+      return "maasApiKey"
     case "openai":
     case "openai-compat":
-      return Boolean(view.secrets.articleApiKey?.configured)
-    case "maas":
-      return Boolean(view.secrets.maasApiKey?.configured)
+      return "articleApiKey"
   }
+}
+
+function isWritingConfigured(view: PlatformAIConfigView): boolean {
+  const key = primarySecretKeyForProvider(view.writing.articleProvider)
+  return Boolean(view.secrets[key]?.configured)
 }
 
 function countReadyImageProviders(view: PlatformAIConfigView): number {
@@ -125,14 +148,14 @@ function buildServiceMetaList(view: PlatformAIConfigView): ServiceMeta[] {
     {
       id: "writing",
       title: "文章生成",
-      subtitle: "用于正文、改写、调研核查与精修的模型路由及凭据配置。",
+      subtitle: "主力写作服务商、分阶段模型路由与文本 API 凭据统一在此管理。",
       badgeLabel: writingReady ? ARTICLE_PROVIDER_SHORT_LABELS[view.writing.articleProvider] : "未配置",
       badgeTone: writingReady ? "ready" : "unconfigured",
     },
     {
       id: "image",
       title: "生图引擎池",
-      subtitle: "统一管理封面生成器与正文自动配图的国内及海外生图引擎。",
+      subtitle: "按国内推荐与海外模型分组管理封面及正文配图引擎，默认路由即时生效。",
       badgeLabel: readyImageCount > 0 ? `${readyImageCount} 个就绪` : "未配置",
       badgeTone: readyImageCount > 0 ? "ready" : "unconfigured",
     },
@@ -165,9 +188,11 @@ function buildServiceMetaList(view: PlatformAIConfigView): ServiceMeta[] {
 export default function AdminAIConfigPanel() {
   const navigate = useNavigate()
   const [section, setSection] = useState<ConfigSection>("writing")
+  const [imageFilter, setImageFilter] = useState<ImagePoolFilter>("domestic")
   const [view, setView] = useState<PlatformAIConfigView | null>(null)
   const [secretInputs, setSecretInputs] = useState<Partial<Record<PlatformSecretKey, string>>>({})
   const [clearList, setClearList] = useState<PlatformSecretKey[]>([])
+  const [dirty, setDirty] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [importingLegacy, setImportingLegacy] = useState(false)
@@ -182,6 +207,7 @@ export default function AdminAIConfigPanel() {
       setView(res.data.config)
       setSecretInputs({})
       setClearList([])
+      setDirty(false)
       setLegacyBrowser(inspectLegacyBrowserAiConfig())
     } catch {
       toast.error("加载平台 AI 配置失败")
@@ -200,13 +226,14 @@ export default function AdminAIConfigPanel() {
         { onlyMissingSecrets },
       )
       if (!importedSecrets.length) {
-        toast.info("本机浏览器中的密钥在服务端均已配置，无需重复补全；如需覆盖可点「覆盖导入」")
+        toast.info("本机浏览器中的密钥在服务端均已配置，无需重复补全；如需覆盖可点「全量覆盖导入」")
         return
       }
       const res = await axios.put<{ config: PlatformAIConfigView }>("/api/admin/ai-config", payload)
       setView(res.data.config)
       setSecretInputs({})
       setClearList([])
+      setDirty(false)
       void fetchServerStatus()
       toast.success(`已从本机浏览器导入 ${importedSecrets.length} 项历史 AI 密钥与模型配置，并加密托管至服务端`)
     } catch (err: unknown) {
@@ -221,16 +248,23 @@ export default function AdminAIConfigPanel() {
     void loadConfig()
   }, [])
 
+  function patchView(updater: (prev: PlatformAIConfigView) => PlatformAIConfigView) {
+    setView(prev => (prev ? updater(prev) : prev))
+    setDirty(true)
+  }
+
   function updateSecret(key: PlatformSecretKey, val: string) {
     setSecretInputs(prev => ({ ...prev, [key]: val }))
     if (val.trim()) {
       setClearList(prev => prev.filter(item => item !== key))
     }
+    setDirty(true)
   }
 
   function toggleClearSecret(key: PlatformSecretKey) {
     setClearList(prev => (prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]))
     setSecretInputs(prev => ({ ...prev, [key]: "" }))
+    setDirty(true)
   }
 
   async function handleSave() {
@@ -250,6 +284,7 @@ export default function AdminAIConfigPanel() {
       setView(res.data.config)
       setSecretInputs({})
       setClearList([])
+      setDirty(false)
       void fetchServerStatus()
       toast.success("平台 AI 配置已加密保存并即时生效")
     } catch (err: unknown) {
@@ -285,7 +320,7 @@ export default function AdminAIConfigPanel() {
           <label htmlFor={`secret-${key}`} title={label}>{label}</label>
           <span className={`aic-secret-badge ${badgeStateClass}`.trim()}>
             <KeyRound size={11} aria-hidden="true" />
-            {markedClear ? "保存后将清除" : status?.configured ? `已保存 (${status.masked})` : "未配置"}
+            {markedClear ? "待清除" : status?.configured ? `已保存 (${status.masked})` : "未配置"}
           </span>
         </div>
         <div className="aic-secret-input-row">
@@ -295,7 +330,7 @@ export default function AdminAIConfigPanel() {
             autoComplete="new-password"
             value={secretInputs[key] || ""}
             onChange={e => updateSecret(key, e.target.value)}
-            placeholder={status?.configured ? "留空保持原密钥不变，输入新值可覆盖" : placeholder}
+            placeholder={status?.configured ? "留空保持原密钥不变，输入可覆盖" : placeholder}
           />
           {status?.configured && (
             <Button
@@ -316,7 +351,7 @@ export default function AdminAIConfigPanel() {
   }
 
   if (loading || !view) {
-    return <div className="aic-loading">正在加载平台 AI 配置...</div>
+    return <div className="aic-loading">正在加载平台 AI 配置…</div>
   }
 
   const services = buildServiceMetaList(view)
@@ -337,6 +372,25 @@ export default function AdminAIConfigPanel() {
   ]
 
   const isMaas = view.writing.articleProvider === "maas"
+  const activeWritingSecretKey = primarySecretKeyForProvider(view.writing.articleProvider)
+  const activeWritingSecret =
+    WRITING_SECRET_LIST.find(item => item.key === activeWritingSecretKey) ?? WRITING_SECRET_LIST[0]
+  const secondaryWritingSecrets = WRITING_SECRET_LIST.filter(item => item.key !== activeWritingSecret.key)
+
+  const showDomesticImages = imageFilter === "domestic" || imageFilter === "all"
+  const showOverseasImages = imageFilter === "overseas" || imageFilter === "all"
+
+  const domesticReadyCount =
+    Number(Boolean(view.secrets.dashscopeApiKey?.configured)) +
+    Number(Boolean(view.secrets.doubaoApiKey?.configured)) +
+    Number(Boolean(view.secrets.zhipuImageApiKey?.configured || view.secrets.zhipuApiKey?.configured)) +
+    Number(Boolean(view.secrets.siliconflowApiKey?.configured))
+
+  const overseasReadyCount =
+    Number(Boolean(view.secrets.coverApiKey?.configured)) +
+    Number(Boolean(view.secrets.openrouterApiKey?.configured)) +
+    Number(Boolean(view.secrets.stabilityApiKey?.configured)) +
+    Number(Boolean(view.secrets.customImageApiKey?.configured && view.image.customImageBaseUrl.trim()))
 
   return (
     <div className="aic-root">
@@ -372,6 +426,7 @@ export default function AdminAIConfigPanel() {
       )}
 
       <div className="aic-layout">
+        {/* ── 左侧固定导航栏（服务目录 + 快捷关联 + 加密说明） ── */}
         <aside className="aic-sidebar" aria-label="创作服务目录">
           <div className="aic-sidebar-head">
             <h2>服务设置</h2>
@@ -396,12 +451,37 @@ export default function AdminAIConfigPanel() {
             ))}
           </div>
 
+          <div className="aic-sidebar-links" aria-label="相关设置快捷入口">
+            <div className="aic-sidebar-group-title">快捷关联</div>
+            <Button
+              variant="plain"
+              type="button"
+              className="aic-quick-link"
+              onClick={() => navigate("/account")}
+            >
+              <User size={14} aria-hidden="true" />
+              <span>平台发布账号</span>
+              <ArrowUpRight size={13} className="aic-quick-link-arrow" aria-hidden="true" />
+            </Button>
+            <Link to="/token-usage" className="aic-quick-link">
+              <BarChart3 size={14} aria-hidden="true" />
+              <span>调用与 Token 用量</span>
+              <ArrowUpRight size={13} className="aic-quick-link-arrow" aria-hidden="true" />
+            </Link>
+            <Link to="/rag" className="aic-quick-link">
+              <Database size={14} aria-hidden="true" />
+              <span>知识库索引调试</span>
+              <ArrowUpRight size={13} className="aic-quick-link-arrow" aria-hidden="true" />
+            </Link>
+          </div>
+
           <div className="aic-sidebar-note">
             <ShieldCheck size={13} aria-hidden="true" />
             <span>凭据 AES-256-GCM 服务端加密托管，普通用户免配即用</span>
           </div>
         </aside>
 
+        {/* ── 右侧配置主工作区（吸顶操作栏 + 紧凑两栏表单） ── */}
         <section
           className="aic-detail"
           role="tabpanel"
@@ -409,57 +489,105 @@ export default function AdminAIConfigPanel() {
           aria-labelledby={`aic-tab-${section}`}
         >
           <header className="aic-detail-head">
-            <h3>{activeService.title}</h3>
-            <span className={`aic-pill aic-pill--${activeService.badgeTone}`}>
-              {activeService.badgeLabel}
-            </span>
+            <div className="aic-detail-head-copy">
+              <div className="aic-detail-title-row">
+                <h3>{activeService.title}</h3>
+                <span className={`aic-pill aic-pill--${activeService.badgeTone}`}>
+                  {activeService.badgeLabel}
+                </span>
+                {dirty && <span className="aic-dirty-pill">有未保存修改</span>}
+              </div>
+              <p className="aic-detail-subtitle">{activeService.subtitle}</p>
+            </div>
+
+            <div className="aic-head-actions">
+              {activeTestableSection && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  onClick={() => void handleTest(activeTestableSection)}
+                  disabled={testing === activeTestableSection}
+                >
+                  {testing === activeTestableSection
+                    ? <Loader2 size={14} className="aic-spin" aria-hidden="true" />
+                    : <Check size={14} aria-hidden="true" />}
+                  测试连通
+                </Button>
+              )}
+              <Button variant="brand" type="button" onClick={() => void handleSave()} disabled={saving}>
+                {saving
+                  ? <Loader2 size={14} className="aic-spin" aria-hidden="true" />
+                  : <Save size={14} aria-hidden="true" />}
+                {saving ? "保存中…" : "保存配置"}
+              </Button>
+            </div>
           </header>
 
-          <p className="aic-detail-subtitle">{activeService.subtitle}</p>
+          {activeFeedback && (
+            <div className="aic-feedback-wrap">
+              <div className={`aic-test-result ${activeFeedback.ok ? "is-ok" : "is-err"}`}>
+                {activeFeedback.ok ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />}
+                <span>{activeFeedback.msg}</span>
+              </div>
+            </div>
+          )}
 
           <div className="aic-detail-body">
+            {/* ══ 1. 文章生成（当前主力凭据置顶 + 紧凑两栏） ══ */}
             {section === "writing" && (
               <div className="aic-section">
-                <div className="aic-stack">
-                  <div className="aic-field">
-                    <label>服务商</label>
-                    <Select
-                      label="主力文章服务商"
-                      value={view.writing.articleProvider}
-                      onValueChange={val => setView({ ...view, writing: { ...view.writing, articleProvider: val as PlatformArticleProvider } })}
-                      options={ARTICLE_PROVIDER_OPTIONS}
-                    />
+                <div className="aic-subsection">
+                  <div className="aic-subhead-row">
+                    <h4 className="aic-subhead">主力写作模型与当前凭据</h4>
+                    <span className="aic-subhead-note">当前主力：{ARTICLE_PROVIDER_SHORT_LABELS[view.writing.articleProvider]}</span>
                   </div>
-                  <div className="aic-field">
-                    <label htmlFor="aic-article-model">主力写作模型</label>
-                    <Input
-                      id="aic-article-model"
-                      value={view.writing.articleModel}
-                      onChange={e => setView({ ...view, writing: { ...view.writing, articleModel: e.target.value } })}
-                      placeholder="deepseek-chat / claude-sonnet / gpt-4o"
-                    />
-                    <small className="aic-field-hint">负责提纲策划与正文生成</small>
-                  </div>
-                  <div className="aic-field">
-                    <label htmlFor="aic-article-base-url">API Base URL</label>
-                    <Input
-                      id="aic-article-base-url"
-                      value={view.writing.articleBaseUrl}
-                      onChange={e => setView({ ...view, writing: { ...view.writing, articleBaseUrl: e.target.value } })}
-                      placeholder="https://api.deepseek.com/v1"
-                    />
-                  </div>
-                  {isMaas && (
+                  <div className="aic-grid">
                     <div className="aic-field">
-                      <label htmlFor="aic-maas-email">MaaS 用户邮箱</label>
-                      <Input
-                        id="aic-maas-email"
-                        value={view.writing.maasUserEmail}
-                        onChange={e => setView({ ...view, writing: { ...view.writing, maasUserEmail: e.target.value } })}
-                        placeholder="name@example.com"
+                      <label>主力文章服务商</label>
+                      <Select
+                        label="主力文章服务商"
+                        value={view.writing.articleProvider}
+                        onValueChange={val => patchView(v => ({ ...v, writing: { ...v.writing, articleProvider: val as PlatformArticleProvider } }))}
+                        options={ARTICLE_PROVIDER_OPTIONS}
                       />
                     </div>
-                  )}
+                    <div className="aic-field">
+                      <label htmlFor="aic-article-model">主力写作模型</label>
+                      <Input
+                        id="aic-article-model"
+                        value={view.writing.articleModel}
+                        onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, articleModel: e.target.value } }))}
+                        placeholder="deepseek-chat / claude-sonnet / gpt-4o"
+                      />
+                      <small className="aic-field-hint">负责提纲策划与正文生成</small>
+                    </div>
+                    <div className="aic-field">
+                      <label htmlFor="aic-article-base-url">API Base URL</label>
+                      <Input
+                        id="aic-article-base-url"
+                        value={view.writing.articleBaseUrl}
+                        onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, articleBaseUrl: e.target.value } }))}
+                        placeholder="https://api.deepseek.com/v1"
+                      />
+                    </div>
+                    {renderSecretField(
+                      activeWritingSecret.key,
+                      activeWritingSecret.label,
+                      activeWritingSecret.placeholder,
+                      activeWritingSecret.hint,
+                    )}
+                    {isMaas && (
+                      <div className="aic-field aic-field--span2">
+                        <label htmlFor="aic-maas-email">MaaS 用户邮箱</label>
+                        <Input
+                          id="aic-maas-email"
+                          value={view.writing.maasUserEmail}
+                          onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, maasUserEmail: e.target.value } }))}
+                          placeholder="name@example.com"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="aic-subsection aic-subsection--divided">
@@ -470,36 +598,37 @@ export default function AdminAIConfigPanel() {
                       <Input
                         id="aic-research-model"
                         value={view.writing.researchModel}
-                        onChange={e => setView({ ...view, writing: { ...view.writing, researchModel: e.target.value } })}
+                        onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, researchModel: e.target.value } }))}
                         placeholder="留空则跟随主力模型，推荐轻量快模型降本"
                       />
-                      <small className="aic-field-hint">可选，留空自动跟随主力模型</small>
                     </div>
                     <div className="aic-field">
                       <label htmlFor="aic-polish-model">独立审稿 / 说人话精修模型</label>
                       <Input
                         id="aic-polish-model"
                         value={view.writing.polishModel}
-                        onChange={e => setView({ ...view, writing: { ...view.writing, polishModel: e.target.value } })}
+                        onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, polishModel: e.target.value } }))}
                         placeholder="留空则跟随主力模型"
                       />
-                      <small className="aic-field-hint">可选，留空自动跟随主力模型</small>
                     </div>
                   </div>
                 </div>
 
                 <div className="aic-subsection aic-subsection--divided">
-                  <h4 className="aic-subhead">API 密钥凭据</h4>
+                  <div className="aic-subhead-row">
+                    <h4 className="aic-subhead">其他服务商与公共密钥</h4>
+                    <span className="aic-subhead-note">切换服务商或跨模块复用时生效</span>
+                  </div>
                   <div className="aic-grid">
-                    {renderSecretField("deepseekApiKey", "DeepSeek API Key", "sk-...")}
-                    {renderSecretField("zhipuApiKey", "智谱公共 API Key", "id.secret", "文本、生图、搜索与向量可共用")}
-                    {renderSecretField("articleApiKey", "OpenAI / 自定义兼容 API Key", "sk-...")}
-                    {renderSecretField("maasApiKey", "MaaS API Key", "仅内部 MaaS 使用", "仅内部 MaaS 服务使用")}
+                    {secondaryWritingSecrets.map(item =>
+                      renderSecretField(item.key, item.label, item.placeholder, item.hint),
+                    )}
                   </div>
                 </div>
               </div>
             )}
 
+            {/* ══ 2. 生图引擎池（分组过滤 + 2×2 服务商独立卡片） ══ */}
             {section === "image" && (
               <div className="aic-section">
                 <div className="aic-subsection">
@@ -510,7 +639,7 @@ export default function AdminAIConfigPanel() {
                       <Select
                         label="默认封面生图引擎"
                         value={view.image.coverProvider}
-                        onValueChange={val => setView({ ...view, image: { ...view.image, coverProvider: val as PlatformImageProvider } })}
+                        onValueChange={val => patchView(v => ({ ...v, image: { ...v.image, coverProvider: val as PlatformImageProvider } }))}
                         options={coverOptions}
                       />
                     </div>
@@ -519,10 +648,10 @@ export default function AdminAIConfigPanel() {
                       <Select
                         label="默认正文配图引擎"
                         value={view.image.inlineProvider || "__follow__"}
-                        onValueChange={val => setView({
-                          ...view,
-                          image: { ...view.image, inlineProvider: val === "__follow__" ? "" : (val as PlatformImageProvider) },
-                        })}
+                        onValueChange={val => patchView(v => ({
+                          ...v,
+                          image: { ...v.image, inlineProvider: val === "__follow__" ? "" : (val as PlatformImageProvider) },
+                        }))}
                         options={inlineOptions}
                       />
                     </div>
@@ -530,108 +659,199 @@ export default function AdminAIConfigPanel() {
                 </div>
 
                 <div className="aic-subsection aic-subsection--divided">
-                  <h4 className="aic-subhead">国内稳定生图模型（推荐优先配置）</h4>
-                  <div className="aic-grid">
-                    {renderSecretField("dashscopeApiKey", "阿里云百炼 DashScope Key", "sk-...", "通义万相 / Qwen-Image")}
-                    <div className="aic-field">
-                      <label htmlFor="aic-dashscope-model">通义万相默认模型</label>
-                      <Input
-                        id="aic-dashscope-model"
-                        value={view.image.dashscopeModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, dashscopeModel: e.target.value } })}
-                        placeholder="wanx2.1-t2i-turbo / wan2.6-t2i / qwen-image"
-                      />
-                    </div>
-                    {renderSecretField("doubaoApiKey", "火山方舟 API Key", "ark api key", "豆包 Seedream 生图")}
-                    <div className="aic-field">
-                      <label htmlFor="aic-doubao-model">豆包 Seedream 模型 / 接入点 ID</label>
-                      <Input
-                        id="aic-doubao-model"
-                        value={view.image.doubaoModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, doubaoModel: e.target.value } })}
-                        placeholder="doubao-seedream-3-0-t2i-250415 或 ep-..."
-                      />
-                    </div>
-                    {renderSecretField("zhipuImageApiKey", "智谱生图 Key", "留空复用公共 Key", "留空自动复用智谱公共 Key")}
-                    <div className="aic-field">
-                      <label htmlFor="aic-zhipu-image-model">智谱生图模型</label>
-                      <Input
-                        id="aic-zhipu-image-model"
-                        value={view.image.zhipuImageModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, zhipuImageModel: e.target.value } })}
-                        placeholder="glm-image / cogview-4-250304 / cogview-3-flash"
-                      />
-                    </div>
-                    {renderSecretField("siliconflowApiKey", "SiliconFlow API Key", "sk-...", "FLUX.1 / Kolors / Z-Image / Qwen-Edit")}
-                    <div className="aic-field">
-                      <label htmlFor="aic-siliconflow-model">SiliconFlow 默认模型</label>
-                      <Input
-                        id="aic-siliconflow-model"
-                        value={view.image.siliconflowModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, siliconflowModel: e.target.value } })}
-                        placeholder="Kwai-Kolors/Kolors"
-                      />
+                  <div className="aic-subhead-row">
+                    <h4 className="aic-subhead">服务商模型与凭据</h4>
+                    <div className="aic-seg" role="tablist" aria-label="生图服务商分组">
+                      <Button
+                        variant="plain"
+                        type="button"
+                        role="tab"
+                        aria-selected={imageFilter === "domestic"}
+                        className={`aic-seg-btn ${imageFilter === "domestic" ? "is-active" : ""}`}
+                        onClick={() => setImageFilter("domestic")}
+                      >
+                        国内推荐 ({domesticReadyCount}/4)
+                      </Button>
+                      <Button
+                        variant="plain"
+                        type="button"
+                        role="tab"
+                        aria-selected={imageFilter === "overseas"}
+                        className={`aic-seg-btn ${imageFilter === "overseas" ? "is-active" : ""}`}
+                        onClick={() => setImageFilter("overseas")}
+                      >
+                        海外与自定义 ({overseasReadyCount}/4)
+                      </Button>
+                      <Button
+                        variant="plain"
+                        type="button"
+                        role="tab"
+                        aria-selected={imageFilter === "all"}
+                        className={`aic-seg-btn ${imageFilter === "all" ? "is-active" : ""}`}
+                        onClick={() => setImageFilter("all")}
+                      >
+                        全部 (8)
+                      </Button>
                     </div>
                   </div>
-                </div>
 
-                <div className="aic-subsection aic-subsection--divided">
-                  <h4 className="aic-subhead">海外模型与自定义兼容生图</h4>
-                  <div className="aic-grid">
-                    {renderSecretField("coverApiKey", "OpenAI 生图 Key", "sk-...", "GPT Image / DALL-E 3")}
-                    <div className="aic-field">
-                      <label htmlFor="aic-openai-image-model">OpenAI Image 模型</label>
-                      <Input
-                        id="aic-openai-image-model"
-                        value={view.image.openaiImageModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, openaiImageModel: e.target.value } })}
-                        placeholder="gpt-image-1 / gpt-image-2"
-                      />
+                  {showDomesticImages && (
+                    <div className="aic-provider-grid">
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${view.secrets.dashscopeApiKey?.configured ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>阿里云百炼 · 通义万相</strong>
+                        </div>
+                        {renderSecretField("dashscopeApiKey", "DashScope API Key", "sk-...")}
+                        <div className="aic-field">
+                          <label htmlFor="aic-dashscope-model">默认模型</label>
+                          <Input
+                            id="aic-dashscope-model"
+                            value={view.image.dashscopeModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, dashscopeModel: e.target.value } }))}
+                            placeholder="wanx2.1-t2i-turbo / wan2.6-t2i / qwen-image"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${view.secrets.doubaoApiKey?.configured ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>火山方舟 · 豆包 Seedream</strong>
+                        </div>
+                        {renderSecretField("doubaoApiKey", "火山方舟 API Key", "ark api key")}
+                        <div className="aic-field">
+                          <label htmlFor="aic-doubao-model">模型 / 接入点 ID</label>
+                          <Input
+                            id="aic-doubao-model"
+                            value={view.image.doubaoModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, doubaoModel: e.target.value } }))}
+                            placeholder="doubao-seedream-3-0-t2i-250415 或 ep-..."
+                          />
+                        </div>
+                      </div>
+
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${(view.secrets.zhipuImageApiKey?.configured || view.secrets.zhipuApiKey?.configured) ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>智谱 GLM-Image</strong>
+                        </div>
+                        {renderSecretField("zhipuImageApiKey", "智谱生图 Key", "留空复用智谱公共 Key", "留空自动复用智谱公共 Key")}
+                        <div className="aic-field">
+                          <label htmlFor="aic-zhipu-image-model">默认模型</label>
+                          <Input
+                            id="aic-zhipu-image-model"
+                            value={view.image.zhipuImageModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, zhipuImageModel: e.target.value } }))}
+                            placeholder="glm-image / cogview-4-250304 / cogview-3-flash"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${view.secrets.siliconflowApiKey?.configured ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>SiliconFlow · FLUX / Kolors</strong>
+                        </div>
+                        {renderSecretField("siliconflowApiKey", "SiliconFlow API Key", "sk-...")}
+                        <div className="aic-field">
+                          <label htmlFor="aic-siliconflow-model">默认模型</label>
+                          <Input
+                            id="aic-siliconflow-model"
+                            value={view.image.siliconflowModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, siliconflowModel: e.target.value } }))}
+                            placeholder="Kwai-Kolors/Kolors"
+                          />
+                        </div>
+                      </div>
                     </div>
-                    {renderSecretField("openrouterApiKey", "OpenRouter API Key", "sk-or-...")}
-                    <div className="aic-field">
-                      <label htmlFor="aic-openrouter-image-model">OpenRouter 生图模型</label>
-                      <Input
-                        id="aic-openrouter-image-model"
-                        value={view.image.openrouterImageModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, openrouterImageModel: e.target.value } })}
-                        placeholder="openai/gpt-image-2"
-                      />
+                  )}
+
+                  {showOverseasImages && (
+                    <div className="aic-provider-grid">
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${view.secrets.coverApiKey?.configured ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>OpenAI · GPT Image / DALL-E</strong>
+                        </div>
+                        {renderSecretField("coverApiKey", "OpenAI 生图 Key", "sk-...")}
+                        <div className="aic-field">
+                          <label htmlFor="aic-openai-image-model">OpenAI Image 模型</label>
+                          <Input
+                            id="aic-openai-image-model"
+                            value={view.image.openaiImageModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, openaiImageModel: e.target.value } }))}
+                            placeholder="gpt-image-1 / gpt-image-2"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${view.secrets.openrouterApiKey?.configured ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>OpenRouter 生图</strong>
+                        </div>
+                        {renderSecretField("openrouterApiKey", "OpenRouter API Key", "sk-or-...")}
+                        <div className="aic-field">
+                          <label htmlFor="aic-openrouter-image-model">生图模型</label>
+                          <Input
+                            id="aic-openrouter-image-model"
+                            value={view.image.openrouterImageModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, openrouterImageModel: e.target.value } }))}
+                            placeholder="openai/gpt-image-2"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${view.secrets.stabilityApiKey?.configured ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>Stability AI</strong>
+                        </div>
+                        {renderSecretField("stabilityApiKey", "Stability AI Key", "sk-...")}
+                      </div>
+
+                      <div className="aic-provider-card">
+                        <div className="aic-provider-card-head">
+                          <span className={`aic-provider-dot ${(view.secrets.customImageApiKey?.configured && view.image.customImageBaseUrl.trim()) ? "is-ready" : ""}`} aria-hidden="true" />
+                          <strong>自定义兼容生图网关</strong>
+                        </div>
+                        <div className="aic-field">
+                          <label htmlFor="aic-custom-image-url">Base URL</label>
+                          <Input
+                            id="aic-custom-image-url"
+                            value={view.image.customImageBaseUrl}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, customImageBaseUrl: e.target.value } }))}
+                            placeholder="https://your-gateway.example/v1"
+                          />
+                        </div>
+                        <div className="aic-field">
+                          <label htmlFor="aic-custom-image-model">模型名</label>
+                          <Input
+                            id="aic-custom-image-model"
+                            value={view.image.customImageModel}
+                            onChange={e => patchView(v => ({ ...v, image: { ...v.image, customImageModel: e.target.value } }))}
+                            placeholder="flux-pro / gpt-image-1"
+                          />
+                        </div>
+                        {renderSecretField("customImageApiKey", "自定义网关 API Key", "sk-...")}
+                      </div>
                     </div>
-                    <div className="aic-field">
-                      <label htmlFor="aic-custom-image-url">自定义兼容生图 Base URL</label>
-                      <Input
-                        id="aic-custom-image-url"
-                        value={view.image.customImageBaseUrl}
-                        onChange={e => setView({ ...view, image: { ...view.image, customImageBaseUrl: e.target.value } })}
-                        placeholder="https://your-gateway.example/v1"
-                      />
-                    </div>
-                    <div className="aic-field">
-                      <label htmlFor="aic-custom-image-model">自定义兼容生图模型名</label>
-                      <Input
-                        id="aic-custom-image-model"
-                        value={view.image.customImageModel}
-                        onChange={e => setView({ ...view, image: { ...view.image, customImageModel: e.target.value } })}
-                        placeholder="flux-pro / gpt-image-1"
-                      />
-                    </div>
-                    {renderSecretField("customImageApiKey", "自定义兼容生图 API Key", "sk-...")}
-                    {renderSecretField("stabilityApiKey", "Stability AI Key", "sk-...")}
-                  </div>
+                  )}
                 </div>
               </div>
             )}
 
+            {/* ══ 3. 向量知识库 RAG（紧凑两栏） ══ */}
             {section === "rag" && (
               <div className="aic-section">
-                <div className="aic-stack">
+                <div className="aic-grid">
                   <div className="aic-field">
                     <label htmlFor="aic-embedding-url">Embedding Base URL</label>
                     <Input
                       id="aic-embedding-url"
                       value={view.rag.embeddingBaseUrl}
-                      onChange={e => setView({ ...view, rag: { ...view.rag, embeddingBaseUrl: e.target.value } })}
+                      onChange={e => patchView(v => ({ ...v, rag: { ...v.rag, embeddingBaseUrl: e.target.value } }))}
                       placeholder="https://open.bigmodel.cn/api/paas/v4"
                     />
                   </div>
@@ -640,7 +860,7 @@ export default function AdminAIConfigPanel() {
                     <Input
                       id="aic-embedding-model"
                       value={view.rag.embeddingModel}
-                      onChange={e => setView({ ...view, rag: { ...view.rag, embeddingModel: e.target.value } })}
+                      onChange={e => patchView(v => ({ ...v, rag: { ...v.rag, embeddingModel: e.target.value } }))}
                       placeholder="embedding-3 / BAAI/bge-m3"
                     />
                   </div>
@@ -650,14 +870,14 @@ export default function AdminAIConfigPanel() {
                     <Input
                       id="aic-embedding-dim"
                       value={view.rag.embeddingDimensions}
-                      onChange={e => setView({ ...view, rag: { ...view.rag, embeddingDimensions: e.target.value } })}
+                      onChange={e => patchView(v => ({ ...v, rag: { ...v.rag, embeddingDimensions: e.target.value } }))}
                       placeholder="如 1024，留空使用默认维度"
                     />
                   </div>
-                  <div className="aic-field aic-field--checkbox">
+                  <div className="aic-field aic-field--checkbox aic-field--span2">
                     <Checkbox
                       checked={view.rag.allowLocalFallback}
-                      onCheckedChange={checked => setView({ ...view, rag: { ...view.rag, allowLocalFallback: checked } })}
+                      onCheckedChange={checked => patchView(v => ({ ...v, rag: { ...v.rag, allowLocalFallback: checked } }))}
                     >
                       允许在无远端 Key 时回退本地 HuggingFace 模型（国内服务器建议关闭）
                     </Checkbox>
@@ -666,6 +886,7 @@ export default function AdminAIConfigPanel() {
               </div>
             )}
 
+            {/* ══ 4. 联网与来源核查 ══ */}
             {section === "search" && (
               <div className="aic-section">
                 <div className="aic-subsection">
@@ -676,7 +897,7 @@ export default function AdminAIConfigPanel() {
                       <Select
                         label="主搜索引擎"
                         value={view.search.searchProvider}
-                        onValueChange={val => setView({ ...view, search: { ...view.search, searchProvider: val as PlatformSearchProvider } })}
+                        onValueChange={val => patchView(v => ({ ...v, search: { ...v.search, searchProvider: val as PlatformSearchProvider } }))}
                         options={SEARCH_PROVIDER_OPTIONS}
                       />
                     </div>
@@ -685,7 +906,7 @@ export default function AdminAIConfigPanel() {
                       <Input
                         id="aic-searxng-url"
                         value={view.search.searxngUrl}
-                        onChange={e => setView({ ...view, search: { ...view.search, searxngUrl: e.target.value } })}
+                        onChange={e => patchView(v => ({ ...v, search: { ...v.search, searxngUrl: e.target.value } }))}
                         placeholder="https://searx.example.com"
                       />
                     </div>
@@ -705,13 +926,14 @@ export default function AdminAIConfigPanel() {
               </div>
             )}
 
+            {/* ══ 5. 免费试用额度 ══ */}
             {section === "quota" && (
               <div className="aic-section">
-                <div className="aic-stack">
-                  <div className="aic-field aic-field--checkbox">
+                <div className="aic-grid">
+                  <div className="aic-field aic-field--checkbox aic-field--span2">
                     <Checkbox
                       checked={view.quota.trialEnabled}
-                      onCheckedChange={checked => setView({ ...view, quota: { ...view.quota, trialEnabled: checked } })}
+                      onCheckedChange={checked => patchView(v => ({ ...v, quota: { ...v.quota, trialEnabled: checked } }))}
                     >
                       开启新用户注册即赠免费额度
                     </Checkbox>
@@ -724,82 +946,26 @@ export default function AdminAIConfigPanel() {
                       min={0}
                       max={1000}
                       value={String(view.quota.defaultTrialArticles)}
-                      onChange={e => setView({
-                        ...view,
-                        quota: { ...view.quota, defaultTrialArticles: Math.max(0, Number.parseInt(e.target.value || "0", 10) || 0) },
-                      })}
+                      onChange={e => patchView(v => ({
+                        ...v,
+                        quota: { ...v.quota, defaultTrialArticles: Math.max(0, Number.parseInt(e.target.value || "0", 10) || 0) },
+                      }))}
                     />
-                    <small className="aic-field-hint">新注册普通用户的初始可生成文章篇数</small>
+                    <small className="aic-field-hint">新注册普通用户的初始可生成文章篇数，仅在文章成功生成后扣减</small>
                   </div>
                 </div>
               </div>
             )}
           </div>
 
-          {activeFeedback && (
-            <div className={`aic-test-result ${activeFeedback.ok ? "is-ok" : "is-err"}`}>
-              {activeFeedback.ok ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />}
-              <span>{activeFeedback.msg}</span>
-            </div>
-          )}
-
           <footer className="aic-detail-footer">
-            <div className="aic-footer-actions">
-              {activeTestableSection && (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => void handleTest(activeTestableSection)}
-                  disabled={testing === activeTestableSection}
-                >
-                  {testing === activeTestableSection
-                    ? <Loader2 size={14} className="aic-spin" aria-hidden="true" />
-                    : <Check size={14} aria-hidden="true" />}
-                  测试连通
-                </Button>
-              )}
-              <Button variant="brand" type="button" onClick={() => void handleSave()} disabled={saving}>
-                {saving
-                  ? <Loader2 size={14} className="aic-spin" aria-hidden="true" />
-                  : <Save size={14} aria-hidden="true" />}
-                {saving ? "保存中..." : "保存平台 AI 配置"}
-              </Button>
-            </div>
             <span className="aic-updated">
               {view.updatedAt ? `上次保存：${new Date(view.updatedAt).toLocaleString("zh-CN")}` : "当前使用初始默认 / 环境变量配置"}
             </span>
+            <span className="aic-footer-tip">所有选项卡改动会一并保存并即时生效</span>
           </footer>
         </section>
       </div>
-
-      <section className="aic-shortcuts" aria-labelledby="aic-shortcuts-title">
-        <div className="aic-shortcuts-head">
-          <h2 id="aic-shortcuts-title">需要时再配置</h2>
-        </div>
-
-        <div className="aic-shortcut-list">
-          <div className="aic-shortcut-row">
-            <div className="aic-shortcut-copy">
-              <strong>平台发布账号</strong>
-              <p>微信公众号、今日头条和小红书的连接信息在账号页管理。</p>
-            </div>
-            <Button variant="secondary" type="button" onClick={() => navigate("/account")}>
-              <User size={14} aria-hidden="true" />
-              管理账号
-            </Button>
-          </div>
-
-          <div className="aic-shortcut-row">
-            <div className="aic-shortcut-copy">
-              <strong>调用与用量</strong>
-              <p>按用途查看模型调用与 Token 消耗。</p>
-            </div>
-            <Link to="/token-usage" className="aic-shortcut-link">
-              查看用量
-            </Link>
-          </div>
-        </div>
-      </section>
     </div>
   )
 }

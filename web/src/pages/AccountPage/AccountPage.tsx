@@ -4,7 +4,7 @@ import { ClipboardEvent, FormEvent, useCallback, useEffect, useState, type React
 import { useNavigate, useSearchParams } from "react-router-dom"
 import {
   BarChart3, BookOpen, Brain, Check, CheckCircle2, ClipboardPaste, Copy, Database, Eye, EyeOff,
-  ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, ShieldCheck, Sparkles, Terminal, Zap,
+  ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, Save, ShieldCheck, Sparkles, Terminal, Zap,
 } from "lucide-react"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import {
@@ -506,6 +506,9 @@ export default function AccountPage() {
       ? "后台会话已连"
       : "未连接"
 
+  const connectedPlatformCount =
+    Number(wechatBound || wechatAnalyticsBound) + Number(toutiaoBound) + Number(xiaohongshuBound)
+
   return (
     <WorkspaceLayout
       activePath="/account"
@@ -519,27 +522,47 @@ export default function AccountPage() {
               <h1>账号与资产</h1>
               <p>管理发布连接和写作参考。</p>
             </div>
-            {activeTab === "connections" && (
-              <Button
-                variant="brand"
-                type="button"
-                className="ap-check-btn"
-                onClick={() => void handleCheckConnections()}
-                disabled={checkingConnections || wechatLoading || toutiaoLoading}
-              >
-                <RefreshCw size={14} className={checkingConnections || wechatLoading || toutiaoLoading ? "ap-spin" : ""} aria-hidden="true" />
-                检查连接
-              </Button>
-            )}
+            <div className="ap-heading-action">
+              {activeTab === "connections" ? (
+                <Button
+                  variant="brand"
+                  type="button"
+                  className="ap-check-btn"
+                  onClick={() => void handleCheckConnections()}
+                  disabled={checkingConnections || wechatLoading || toutiaoLoading}
+                >
+                  <RefreshCw size={14} className={checkingConnections || wechatLoading || toutiaoLoading ? "ap-spin" : ""} aria-hidden="true" />
+                  检查连接
+                </Button>
+              ) : (
+                <Button
+                  variant="brand"
+                  type="button"
+                  className="ap-check-btn"
+                  onClick={() => void saveWritingAssets()}
+                  disabled={profileLoading || profileSaving}
+                >
+                  <Save size={14} aria-hidden="true" />
+                  {profileSaving ? "保存中…" : "保存写作资产"}
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="ap-tabs" role="tablist" aria-label="账号设置">
-            <Button variant="plain" type="button" role="tab" aria-selected={activeTab === "connections"} onClick={() => changeTab("connections")}>
-              平台连接
-            </Button>
-            <Button variant="plain" type="button" role="tab" aria-selected={activeTab === "writing"} onClick={() => changeTab("writing")}>
-              写作资产
-            </Button>
+            <div className="ap-tabs-list">
+              <Button variant="plain" type="button" role="tab" aria-selected={activeTab === "connections"} onClick={() => changeTab("connections")}>
+                平台连接
+              </Button>
+              <Button variant="plain" type="button" role="tab" aria-selected={activeTab === "writing"} onClick={() => changeTab("writing")}>
+                写作资产
+              </Button>
+            </div>
+            <span className="ap-tabs-hint">
+              {activeTab === "connections"
+                ? `已连接 ${connectedPlatformCount} / 3 个发布平台`
+                : "先确认 1–3 项定位、风格与背景；4–5 项由系统自动积累"}
+            </span>
           </div>
 
           {activeTab === "connections" ? (
@@ -963,16 +986,6 @@ export default function AccountPage() {
             </div>
           ) : (
             <section className="ap-writing-profile" aria-label="写作资产">
-              <div className="ap-writing-profile-head">
-                <div>
-                  <h2>先完成前三项</h2>
-                  <p>账号定位、写作风格和长期背景需要你确认；资产来源与写作取舍由系统自动积累。</p>
-                </div>
-                <Button variant="plain" className="ap-btn ap-btn--dark" onClick={() => void saveWritingAssets()} disabled={profileLoading || profileSaving}>
-                  {profileSaving ? "保存中…" : "保存写作资产"}
-                </Button>
-              </div>
-
               <div className="ap-writing-nav" role="tablist" aria-label="写作资产配置">
                 {([
                   ["persona", "1", "账号定位", "告诉 AI 你是谁", <Brain size={17} />],

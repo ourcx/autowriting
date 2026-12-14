@@ -1,4 +1,4 @@
-/* ===== AdminAIConfigPanel — Penpot 设置 · 创作服务 1:1 (Warm-Stone + Editorial Emerald) ===== */
+/* ===== AdminAIConfigPanel — Sticky Sidebar + Top-Pinned Actions + Provider Cards ===== */
 
 .aic-root {
   display: flex;
@@ -25,7 +25,7 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
   padding: 14px 18px;
   border-radius: var(--rounded-md);
   border: 1px solid var(--amber-200);
@@ -60,34 +60,36 @@
   flex-wrap: wrap;
 }
 
-/* ---- Main 2-Column Layout (Penpot 260px rail + detail card) ---- */
+/* ---- Main 2-Column Layout (Sticky 252px Rail + Detail Workspace) ---- */
 .aic-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 252px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
   min-width: 0;
 }
 
-/* ---- Left Card: 服务设置 ---- */
+/* ---- Left Sticky Card: 服务设置 + 快捷关联 ---- */
 .aic-sidebar {
+  position: sticky;
+  top: 20px;
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   box-shadow: var(--shadow-sm);
-  padding: 18px 14px;
+  padding: 16px 12px;
   min-width: 0;
 }
 
 .aic-sidebar-head {
-  padding: 2px 10px 14px;
+  padding: 2px 10px 12px;
   border-bottom: 1px solid var(--neutral-150);
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .aic-sidebar-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: -0.015em;
@@ -97,27 +99,27 @@
 .aic-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .aic-nav-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: var(--rounded-md);
+  height: 42px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-sm);
   background: transparent;
   color: var(--color-body-strong);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 
 .aic-nav-item:hover {
@@ -126,9 +128,9 @@
 }
 
 .aic-nav-item.is-active {
-  background: var(--neutral-100);
+  background: var(--brand-50);
+  border-color: var(--brand-200);
   color: var(--brand-800);
-  font-weight: 700;
 }
 
 .aic-nav-label {
@@ -136,6 +138,73 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Integrated Quick Links inside Sidebar (replaces bottom orphaned card) */
+.aic-sidebar-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--neutral-150);
+}
+
+.aic-sidebar-group-title {
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-muted-soft);
+  letter-spacing: 0.04em;
+}
+
+.aic-quick-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--rounded-sm);
+  background: transparent;
+  color: var(--color-body);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.aic-quick-link > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aic-quick-link > svg:first-child {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+
+.aic-quick-link-arrow {
+  flex-shrink: 0;
+  color: var(--color-muted-soft);
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.aic-quick-link:hover {
+  background: var(--neutral-100);
+  color: var(--color-ink);
+}
+
+.aic-quick-link:hover .aic-quick-link-arrow {
+  color: var(--brand-700);
+  transform: translate(1px, -1px);
 }
 
 .aic-sidebar-note {
@@ -156,16 +225,16 @@
   color: var(--brand-700);
 }
 
-/* ---- Status Pills (Penpot Crisp Rounded Rectangles) ---- */
+/* ---- Status Pills ---- */
 .aic-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  height: 24px;
-  padding: 0 9px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: var(--rounded-xs);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -175,6 +244,10 @@
 .aic-pill--ready {
   background: var(--brand-50);
   color: var(--brand-800);
+}
+
+.aic-nav-item.is-active .aic-pill--ready {
+  background: var(--color-surface);
 }
 
 .aic-pill--unconfigured {
@@ -187,28 +260,63 @@
   color: var(--color-muted);
 }
 
+.aic-dirty-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--rounded-pill);
+  border: 1px solid var(--amber-200);
+  background: var(--amber-50);
+  color: var(--amber-800);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* ---- Right Card: Active Service Detail ---- */
 .aic-detail {
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   box-shadow: var(--shadow-sm);
-  padding: 24px 28px;
   min-width: 0;
 }
 
+/* Top-Pinned Action Header */
 .aic-detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 24px 16px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--neutral-150);
+  border-radius: var(--rounded-lg) var(--rounded-lg) 0 0;
+}
+
+.aic-detail-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.aic-detail-title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--neutral-150);
+  gap: 9px;
+  flex-wrap: wrap;
 }
 
 .aic-detail-head h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.02em;
@@ -216,69 +324,89 @@
 }
 
 .aic-detail-subtitle {
-  margin: 16px 0 22px;
-  font-size: 13.5px;
-  line-height: 1.55;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--color-muted);
 }
 
+.aic-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.aic-feedback-wrap {
+  padding: 14px 24px 0;
+}
+
 .aic-detail-body {
+  padding: 20px 24px 22px;
   min-width: 0;
 }
 
 .aic-section {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   min-width: 0;
 }
 
-/* ---- Breathable Single-Column Stack (simple forms) ---- */
-.aic-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  max-width: 680px;
-  min-width: 0;
-}
-
-/* ---- Subsections & 2-Column Grids (dense credentials / image pool) ---- */
+/* ---- Subsections & 2-Column Grids ---- */
 .aic-subsection {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 
 .aic-subsection--divided {
-  padding-top: 22px;
+  padding-top: 18px;
   border-top: 1px solid var(--neutral-150);
+}
+
+.aic-subhead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .aic-subhead {
   margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-body-strong);
   letter-spacing: -0.005em;
+}
+
+.aic-subhead-note {
+  font-size: 12px;
+  color: var(--color-muted);
 }
 
 .aic-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 20px;
+  gap: 16px 18px;
   align-items: start;
 }
 
 .aic-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
+.aic-field--span2 {
+  grid-column: span 2;
+}
+
 .aic-field label {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-ink);
@@ -286,17 +414,17 @@
 
 .aic-field .ui-input,
 .aic-field .ui-select-trigger {
-  min-height: 40px;
+  min-height: 38px;
 }
 
 .aic-field-hint {
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.45;
   color: var(--color-muted);
 }
 
 .aic-field--checkbox {
-  padding: 13px 15px;
+  padding: 12px 14px;
   border-radius: var(--rounded-sm);
   background: var(--color-canvas);
   border: 1px solid var(--neutral-200);
@@ -308,13 +436,96 @@
   color: var(--color-body-strong);
 }
 
+/* ---- Segmented Group Filter for Image Pool ---- */
+.aic-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  background: var(--neutral-100);
+}
+
+.aic-seg-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.aic-seg-btn:hover {
+  color: var(--color-ink);
+}
+
+.aic-seg-btn.is-active {
+  background: var(--color-surface);
+  color: var(--brand-800);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ---- Paired Provider Cards (Image Engine Pool) ---- */
+.aic-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.aic-provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-md);
+  background: var(--color-canvas);
+  min-width: 0;
+}
+
+.aic-provider-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--neutral-200);
+}
+
+.aic-provider-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--neutral-300);
+  flex-shrink: 0;
+}
+
+.aic-provider-dot.is-ready {
+  background: var(--brand-600);
+  box-shadow: 0 0 0 3px var(--brand-100);
+}
+
+.aic-provider-card-head strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---- Secret field label + badge + clear button ---- */
 .aic-field-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 22px;
+  gap: 8px;
+  min-height: 20px;
   min-width: 0;
 }
 
@@ -331,11 +542,11 @@
   gap: 4px;
   flex-shrink: 0;
   white-space: nowrap;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: var(--rounded-xs);
   background: var(--neutral-100);
   color: var(--color-muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.4;
 }
@@ -359,7 +570,7 @@
 .aic-secret-input-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
@@ -373,9 +584,9 @@
 .aic-clear-btn {
   display: grid;
   place-items: center;
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: 1px solid var(--color-hairline);
   border-radius: var(--rounded-sm);
@@ -398,10 +609,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 20px;
-  padding: 10px 14px;
+  padding: 9px 13px;
   border-radius: var(--rounded-sm);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -421,114 +631,24 @@
   color: var(--rose-800);
 }
 
-/* ---- Inline Footer Bar inside Right Card ---- */
+/* ---- Quiet Status Footer inside Right Card ---- */
 .aic-detail-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-top: 24px;
-  padding-top: 18px;
+  padding: 13px 24px;
   border-top: 1px solid var(--neutral-150);
+  background: var(--color-canvas);
+  border-radius: 0 0 var(--rounded-lg) var(--rounded-lg);
 }
 
-.aic-footer-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.aic-updated {
-  font-size: 12.5px;
+.aic-updated,
+.aic-footer-tip {
+  font-size: 12px;
   color: var(--color-muted);
   font-variant-numeric: tabular-nums;
-}
-
-/* ---- Bottom Full-Width Shortcut Card: 需要时再配置 ---- */
-.aic-shortcuts {
-  margin-top: 20px;
-  padding: 20px 24px;
-  background: var(--color-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--rounded-lg);
-  box-shadow: var(--shadow-sm);
-}
-
-.aic-shortcuts-head {
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--neutral-150);
-}
-
-.aic-shortcuts-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-  color: var(--color-ink);
-}
-
-.aic-shortcut-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.aic-shortcut-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 0;
-}
-
-.aic-shortcut-row + .aic-shortcut-row {
-  border-top: 1px solid var(--neutral-150);
-}
-
-.aic-shortcut-row:last-child {
-  padding-bottom: 2px;
-}
-
-.aic-shortcut-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.aic-shortcut-copy strong {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-ink);
-  line-height: 1.35;
-}
-
-.aic-shortcut-copy p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-muted);
-}
-
-.aic-shortcut-link {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 6px 2px;
-  color: var(--brand-800);
-  font-size: 13.5px;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color 140ms ease;
-}
-
-.aic-shortcut-link:hover {
-  color: var(--brand-700);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .aic-spin {
@@ -540,6 +660,13 @@
   to { transform: rotate(360deg); }
 }
 
+/* ---- Responsive (<= 980px) ---- */
+@media (max-width: 980px) {
+  .aic-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---- Responsive (Mobile <= 860px) ---- */
 @media (max-width: 860px) {
   .aic-layout {
@@ -548,6 +675,7 @@
   }
 
   .aic-sidebar {
+    position: static;
     padding: 12px 14px;
     max-width: 100%;
     overflow: hidden;
@@ -564,7 +692,6 @@
     overflow-x: auto;
     scrollbar-width: none;
     padding-bottom: 2px;
-    max-width: 100%;
   }
 
   .aic-nav::-webkit-scrollbar {
@@ -574,59 +701,45 @@
   .aic-nav-item {
     flex: 0 0 auto;
     width: auto;
-    min-height: 38px;
-    padding: 7px 11px;
-    gap: 8px;
-    border: 1px solid var(--neutral-200);
+    height: 38px;
+    padding: 0 11px;
+    border-color: var(--neutral-200);
     background: var(--color-canvas);
   }
 
-  .aic-nav-item.is-active {
-    border-color: var(--brand-200);
-    background: var(--neutral-100);
-  }
-
+  .aic-sidebar-links,
   .aic-sidebar-note {
     display: none;
   }
 
-  .aic-detail {
-    padding: 20px 16px;
-    max-width: 100%;
+  .aic-detail-head {
+    position: static;
+    padding: 16px;
+  }
+
+  .aic-head-actions {
+    width: 100%;
+  }
+
+  .aic-head-actions .ui-button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+
+  .aic-detail-body {
+    padding: 16px;
   }
 
   .aic-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 14px;
+  }
+
+  .aic-field--span2 {
+    grid-column: span 1;
   }
 
   .aic-detail-footer {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-  }
-
-  .aic-footer-actions {
-    width: 100%;
-  }
-
-  .aic-footer-actions .ui-button {
-    flex: 1 1 auto;
-    min-height: 42px;
-  }
-
-  .aic-shortcuts {
-    padding: 18px 16px;
-  }
-
-  .aic-shortcut-row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .aic-shortcut-row .ui-button {
-    width: 100%;
-    min-height: 42px;
+    padding: 12px 16px;
   }
 }

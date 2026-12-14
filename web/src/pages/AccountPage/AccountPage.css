@@ -5,6 +5,7 @@
   background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-ui);
+  overflow-anchor: none;
 }
 
 .ap-header-note {
@@ -31,17 +32,25 @@
   width: 100%;
 }
 
-/* ── Page Heading (Penpot 账号与资产 + 检查连接) ── */
+/* ── Page Heading (Height-Locked Primary Action Slot) ── */
 .ap-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
+  min-height: 60px;
   margin-bottom: 20px;
 }
 
 .ap-heading > div:first-child {
   min-width: 0;
+}
+
+.ap-heading-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .ap-heading h1 {
@@ -62,15 +71,18 @@
 
 .ap-check-btn {
   min-height: 38px;
+  min-width: 118px;
   padding: 0 16px;
   border-radius: var(--rounded-md);
 }
 
-/* ── Top-Level White Underline Tab Bar (Penpot 1:1) ── */
+/* ── Top-Level White Underline Tab Bar (Zero-Shift Fixed Height & Weight) ── */
 .ap-tabs {
   display: flex;
   align-items: center;
-  gap: 26px;
+  justify-content: space-between;
+  gap: 16px;
+  height: 48px;
   margin-bottom: 20px;
   padding: 0 22px;
   background: var(--color-surface);
@@ -79,23 +91,42 @@
   box-shadow: var(--shadow-xs);
 }
 
+.ap-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  height: 100%;
+}
+
 .ap-tabs button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 46px;
+  height: 100%;
   padding: 0 2px;
-  margin-bottom: -1px;
+  margin: 0;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--color-body);
+  color: var(--color-muted);
   font: inherit;
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+  transition: color 140ms var(--ease-out);
+}
+
+.ap-tabs button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: background-color 140ms var(--ease-out);
 }
 
 .ap-tabs button:hover {
@@ -103,9 +134,20 @@
 }
 
 .ap-tabs button[aria-selected="true"] {
-  border-bottom-color: var(--brand-800);
   color: var(--brand-800);
-  font-weight: 700;
+}
+
+.ap-tabs button[aria-selected="true"]::after {
+  background: var(--brand-800);
+}
+
+.ap-tabs-hint {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── Tab 1: Platform Connections (2-Card Vertical Rhythm) ── */
@@ -799,7 +841,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  min-height: 60px;
+  height: 62px;
   padding: 10px 12px;
   border: 1px solid transparent;
   border-radius: var(--rounded-md);
@@ -914,6 +956,7 @@
 
 /* ── Elevated White Sub-Section Card (Persona / DNA / Memory / Sources / Decisions) ── */
 .ap-asset-section {
+  min-height: 480px;
   padding: 24px 26px 26px;
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
@@ -1207,7 +1250,7 @@
   color: var(--color-muted);
   font: inherit;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
@@ -1221,7 +1264,6 @@
   background: var(--color-surface);
   color: var(--brand-800);
   box-shadow: var(--shadow-xs);
-  font-weight: 600;
 }
 
 .ap-dna-list {
@@ -1562,9 +1604,21 @@
     font-size: 24px;
   }
 
+  .ap-heading-action {
+    width: 100%;
+  }
+
   .ap-check-btn {
     width: 100%;
     min-height: 42px;
+  }
+
+  .ap-tabs-hint {
+    display: none;
+  }
+
+  .ap-asset-section {
+    min-height: auto;
   }
 
   .ap-root .ap-tabs {
