@@ -421,48 +421,55 @@ export default function TopicInsights() {
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">数据看板</h1>
             </div>
-            <div className="ws-page-actions">
-              <Button variant="secondary" onClick={() => setImportOpen(open => !open)}>
-                导入快照
-              </Button>
-              <Button variant="primary" disabled={busy} onClick={() => void collect()}>
-                <RefreshCw size={14} className={busy ? "topic-spin" : ""} />
-                {busy ? "同步中…" : "同步微信数据"}
-              </Button>
-            </div>
+            {workspaceTab === "analytics" && (
+              <div className="ws-page-actions">
+                <Button variant="secondary" onClick={() => setImportOpen(open => !open)}>
+                  导入快照
+                </Button>
+                <Button variant="primary" disabled={busy} onClick={() => void collect()}>
+                  <RefreshCw size={14} className={busy ? "topic-spin" : ""} />
+                  {busy ? "同步中…" : "同步微信数据"}
+                </Button>
+              </div>
+            )}
           </header>
 
-          <nav className="topic-growth-tabs" role="tablist" aria-label="增长飞轮模块">
-            <Button
-              variant="plain"
-              role="tab"
-              aria-selected={workspaceTab === "analytics"}
-              className={`topic-growth-tab${workspaceTab === "analytics" ? " is-active" : ""}`}
-              onClick={() => switchWorkspaceTab("analytics")}
-            >
-              <BarChart3 size={14} />
-              <span>数据表现与基因反哺</span>
-            </Button>
-            <Button
-              variant="plain"
-              role="tab"
-              aria-selected={workspaceTab === "radar"}
-              className={`topic-growth-tab${workspaceTab === "radar" ? " is-active" : ""}`}
-              onClick={() => switchWorkspaceTab("radar")}
-            >
-              <Compass size={14} />
-              <span>每日选题雷达</span>
-            </Button>
-            <Button
-              variant="plain"
-              role="tab"
-              aria-selected={workspaceTab === "evergreen"}
-              className={`topic-growth-tab${workspaceTab === "evergreen" ? " is-active" : ""}`}
-              onClick={() => switchWorkspaceTab("evergreen")}
-            >
-              <Layers size={14} />
-              <span>爆文翻新与专题合集</span>
-            </Button>
+          <nav className="topic-growth-tabs" role="tablist" aria-label="数据看板分区">
+            <div className="topic-growth-tabs-list">
+              <Button
+                variant="plain"
+                role="tab"
+                aria-selected={workspaceTab === "analytics"}
+                className={`topic-growth-tab${workspaceTab === "analytics" ? " is-active" : ""}`}
+                onClick={() => switchWorkspaceTab("analytics")}
+              >
+                <BarChart3 size={14} />
+                <span>数据表现</span>
+              </Button>
+              <Button
+                variant="plain"
+                role="tab"
+                aria-selected={workspaceTab === "radar"}
+                className={`topic-growth-tab${workspaceTab === "radar" ? " is-active" : ""}`}
+                onClick={() => switchWorkspaceTab("radar")}
+              >
+                <Compass size={14} />
+                <span>选题雷达</span>
+              </Button>
+              <Button
+                variant="plain"
+                role="tab"
+                aria-selected={workspaceTab === "evergreen"}
+                className={`topic-growth-tab${workspaceTab === "evergreen" ? " is-active" : ""}`}
+                onClick={() => switchWorkspaceTab("evergreen")}
+              >
+                <Layers size={14} />
+                <span>常青翻新</span>
+              </Button>
+            </div>
+            {workspaceTab === "analytics" && (
+              <span className="topic-tabs-status">{syncCaption}</span>
+            )}
           </nav>
 
           {error && (
@@ -474,15 +481,10 @@ export default function TopicInsights() {
             </div>
           )}
 
-          {importOpen && (
+          {importOpen && workspaceTab === "analytics" && (
             <section className="topic-import-card" aria-label="导入离线快照与同步设置">
               <div className="topic-import-head">
-                <div>
-                  <h2 className="topic-card-title">导入离线快照</h2>
-                  <p className="topic-import-desc">
-                    仅在本机浏览器无法直接同步时使用。快照不应包含 Cookie、登录链接或 Token。
-                  </p>
-                </div>
+                <h2 className="topic-card-title">导入离线快照</h2>
                 <Button
                   variant="plain"
                   className="topic-icon-close"
@@ -585,7 +587,6 @@ export default function TopicInsights() {
             />
           ) : snapshot && analysis ? (
             <div className="topic-stack">
-              <WinningRulesCard onNavigateToProfile={() => navigate("/account")} />
               {/* ── Top Row: Unified Single White 3-Column KPI Bar ── */}
               <section className="topic-kpi-bar" aria-label="核心表现指标">
                 <div className="topic-kpi-cell">
@@ -1004,7 +1005,7 @@ export default function TopicInsights() {
 
                 <div className="topic-history-foot">
                   <span className="topic-foot-note">
-                    数据来自微信内容分析 · {syncCaption} · 匹配 {analysis.articles.length} 篇
+                    共匹配 {analysis.articles.length} 篇
                   </span>
                   {analysis.articles.length > ARTICLE_PAGE_SIZE && (
                     <nav className="topic-pagination" aria-label="历史文章分页">
@@ -1031,32 +1032,32 @@ export default function TopicInsights() {
                   )}
                 </div>
               </section>
+
+              <WinningRulesCard onNavigateToProfile={() => navigate("/account")} />
             </div>
           ) : (
             <div className="topic-stack">
-              <WinningRulesCard onNavigateToProfile={() => navigate("/account")} />
-              <section className="topic-empty">
-                <img
-                  className="topic-empty-img"
-                  src="/assets/ui/empty-desk.webp"
-                  alt=""
-                  aria-hidden="true"
-                />
-                <h2>暂无公众号数据</h2>
-                <p>同步微信公众号数据或导入离线快照，即可查看每日表现并按历史文章线索创建选题任务。</p>
-                <div className="topic-empty-actions">
-                  <Button variant="secondary" onClick={() => setImportOpen(true)}>
-                    导入快照
-                  </Button>
+              <section className="topic-empty-strip" aria-label="同步微信公众号数据">
+                <div className="topic-empty-strip-copy">
+                  <div className="topic-empty-strip-icon" aria-hidden="true">
+                    <BarChart3 size={18} />
+                  </div>
+                  <div>
+                    <h2>尚未同步公众号数据</h2>
+                    <p>连接微信后台或导入 JSON 快照，即可查看阅读趋势、来源分布与单篇表现。</p>
+                  </div>
+                </div>
+                <div className="topic-empty-strip-actions">
                   <Button
                     variant="primary"
                     disabled={busy}
                     onClick={() => (cookieBound ? void collect() : navigate("/account"))}
                   >
-                    {cookieBound ? "同步微信数据" : "绑定微信数据 Cookie"}
+                    {cookieBound ? "立即同步" : "去绑定 Cookie"}
                   </Button>
                 </div>
               </section>
+              <WinningRulesCard onNavigateToProfile={() => navigate("/account")} />
             </div>
           )}
         </div>
