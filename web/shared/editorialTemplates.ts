@@ -278,6 +278,51 @@ ${HLJS_DARK_RULES}
   color: #8a8a82;
   vertical-align: middle;
 }
+#wemd .wx-diagram-block {
+  margin: 22px 0;
+  padding: 16px 14px 12px;
+  background: #f9f9f7;
+  border: 1px solid #e6e6e0;
+  border-radius: 10px;
+  text-align: center;
+}
+#wemd .wx-diagram-stage {
+  width: 100%;
+  overflow-x: auto;
+  text-align: center;
+}
+#wemd .wx-diagram-stage svg {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+}
+#wemd .wx-diagram-image {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+#wemd .wx-diagram-caption {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #7a7a72;
+  text-align: center;
+}
+#wemd .wx-diagram-fallback {
+  margin: 0;
+  padding: 10px 12px;
+  background: #f2f2ee;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #5f5f58;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
 `
 
 function buildEditorialTheme(p: EditorialPalette): EditorialThemeTemplate {

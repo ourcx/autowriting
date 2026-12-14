@@ -1339,6 +1339,27 @@ cases.push({
     for (const id of ['editorial-emerald', 'latepost-ink', 'sspai-clean', 'dandu-serif', 'swiss-grid', 'morning-photo']) {
       if (!ids.has(id)) throw new Error(`缺少内置刊物主题 ${id}`)
     }
+
+    const unauthTitleLab = await fetch(`${BASE}/api/title-lab`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '测试标题', content: '测试正文内容' }),
+    })
+    if (unauthTitleLab.status !== 401) {
+      throw new Error(`未登录调用 /api/title-lab 期望 401，实际 ${unauthTitleLab.status}`)
+    }
+
+    const emptyTitleLab = await fetch(`${BASE}/api/title-lab`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ title: '', content: '' }),
+    })
+    if (emptyTitleLab.status !== 400) {
+      throw new Error(`空正文 /api/title-lab 期望 400，实际 ${emptyTitleLab.status}`)
+    }
   },
 })
 

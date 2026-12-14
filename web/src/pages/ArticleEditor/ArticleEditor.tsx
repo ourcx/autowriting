@@ -53,6 +53,7 @@ import {
   normalizeArticleData,
 } from '../../utils/articleData'
 import { renderWechatMarkdown } from '../../utils/wechatMarkdown'
+import { hydrateWechatDiagramsInContainer } from '../../utils/wechatDiagrams'
 import { loadWechatTypographyOptions } from '../../../shared/wechatTypography'
 import { sanitizeHtml } from '../../utils/sanitizeHtml'
 import CoverGenerator from '../../components/CoverGenerator/CoverGenerator'
@@ -717,6 +718,12 @@ export default function ArticleEditor() {
     if (!body.trim()) return ''
     return sanitizeHtml(renderWechatMarkdown(body, loadWechatTypographyOptions()))
   }, [activePreviewMarkdown, activePreviewTitle])
+
+  const studioPreviewRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!studioPreviewRef.current || !sanitizedPreviewHtml) return
+    void hydrateWechatDiagramsInContainer(studioPreviewRef.current, '#065f46')
+  }, [sanitizedPreviewHtml])
 
   const materialItems = useMemo(() => parseMaterialItems(data.materials), [data.materials])
   const taskSummary = useMemo(() => summarizeTaskText(data.task), [data.task])
@@ -1411,6 +1418,7 @@ export default function ArticleEditor() {
 
                           {sanitizedPreviewHtml ? (
                             <div
+                              ref={studioPreviewRef}
                               className="studio-preview-content"
                               dangerouslySetInnerHTML={{ __html: sanitizedPreviewHtml }}
                             />
@@ -1869,6 +1877,13 @@ export default function ArticleEditor() {
                       articleId={articleId}
                       platformMode={publishPlatform}
                       onDraftPushed={() => navigate('/drafts')}
+                      onTitleChange={nextTitle => {
+                        if (publishPlatform === 'xiaohongshu') {
+                          setData(prev => ({ ...prev, xiaohongshuTitle: nextTitle }))
+                        } else {
+                          setData(prev => ({ ...prev, title: nextTitle }))
+                        }
+                      }}
                       onContentChange={next => {
                         if (publishPlatform === 'toutiao') {
                           setData(prev => ({ ...prev, articleToutiao: next }))

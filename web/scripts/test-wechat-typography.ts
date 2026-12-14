@@ -5,8 +5,10 @@ import {
   applyPanguSpacing,
   buildRhythmOverrideCss,
   hasManualChapterPrefix,
+  insertImageAfterLine,
   isWechatNativeUrl,
 } from "../shared/wechatTypography.ts"
+import { buildSocialCardDeck } from "../shared/socialCardDeck.ts"
 
 // 1. 盘古之白：中英文与数字自动加细距，不破坏 URL 与中文标点
 assert.equal(
@@ -69,8 +71,58 @@ assert.equal(report.imageGalleryGroups, 1, "连续 3 张图应识别为 1 组画
 assert.equal(report.missingCaptionImages, 1, "1 张空 alt 图应标记缺图注")
 assert.ok(report.score < 90 && report.score >= 40, `评分应在合理区间，当前: ${report.score}`)
 
+// 7. 正文「视觉干涸区」检测 + 安全插图与图注
+const dryMd = `# 长文节拍测试
+
+## 为什么视觉呼吸感决定完读率
+
+${"第一段阐述手机端阅读长文时如果没有配图或信息图缓冲，读者在三百七十五像素屏幕上很容易产生密密麻麻的视觉压迫，从而在中途直接划走。".repeat(4)}
+
+${"第二段进一步补充编辑部专栏的配图节拍经验，每隔五百字左右给出一张与封面画风一致的静物摄影、手绘插图或数据对比柱状图，完读率就会显著抬升。".repeat(4)}
+`
+const dryReport = analyzeWechatReadability(dryMd)
+assert.equal(dryReport.dryZones.length, 1, "超过 480 字无配图应检出 1 处视觉干涸区")
+assert.equal(dryReport.dryZones[0].sectionTitle, "为什么视觉呼吸感决定完读率")
+const filledMd = insertImageAfterLine(
+  dryMd,
+  dryReport.dryZones[0].insertAfterLine,
+  "/assets/ui/publish-still-life.webp",
+  dryReport.dryZones[0].suggestedCaption,
+)
+assert.match(filledMd, /!\[为什么视觉呼吸感决定完读率 · 场景配图\]\(\/assets\/ui\/publish-still-life\.webp\)/)
+assert.equal(analyzeWechatReadability(filledMd).dryZones.length, 0, "补图后该干涸区应自动消除")
+
+// 8. 小红书 3:4 杂志滑卡 & 朋友圈金句海报解析
+const deck = buildSocialCardDeck({
+  title: "把周末留给东山口：旧街区的新生",
+  markdown: `> [!SUMMARY]
+> 半天步行路线，串起新河浦、培正路与东湖。
+
+## 穿过新河浦的红砖街巷
+
+> 城市散步最好的节奏，不是打卡清单，而是允许自己随时拐进一条安静的岔路。
+
+> [!METRICS]
+> 3.2 km | 步行总长 | 轻松无坡度
+> 3.5 小时 | 建议预留 | 含咖啡与阅读
+
+## 两条实测小建议
+
+- 尽量下午三点半以后出发
+- 红砖墙斜阳光线层次最好
+`,
+  accountName: "Dashy 专栏",
+})
+assert.ok(deck.xhsSlides.length >= 4, `小红书滑卡至少包含封面+数据+小节，当前 ${deck.xhsSlides.length}`)
+assert.equal(deck.xhsSlides[0].kind, "cover")
+assert.ok(deck.xhsSlides.some(s => s.kind === "metrics"), "应解析出独立 [!METRICS] 数据滑卡")
+assert.ok(deck.momentsQuotes.length >= 1 && deck.momentsQuotes[0].quote.includes("城市散步"), "应提取金句供朋友圈海报使用")
+
 console.log("wechat typography tests passed:", {
   score: report.score,
   readingMinutes: report.readingMinutes,
   tips: report.tips.length,
+  dryZonesBefore: dryReport.dryZones.length,
+  xhsSlides: deck.xhsSlides.length,
+  momentsQuotes: deck.momentsQuotes.length,
 })

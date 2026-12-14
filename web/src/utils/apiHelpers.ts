@@ -1014,6 +1014,34 @@ export async function enhanceWechatLayout(
   return { enhancedMarkdown, summary }
 }
 
+export interface TitleLabCandidate {
+  angle: string
+  title: string
+  curiosity: number
+  value: number
+  restraint: number
+  clickbaitRisk: "low" | "medium" | "high"
+  reason: string
+}
+
+/** AI 多角度标题实验室：生成 5 个差异化标题及三维评分 */
+export async function generateTitleLabCandidates(
+  input: { title: string; content: string },
+  aiConfig: AIConfig,
+): Promise<TitleLabCandidate[]> {
+  const { data } = await postArticleModel<{ candidates: TitleLabCandidate[] }>(
+    "/api/title-lab",
+    {
+      title: input.title,
+      content: input.content,
+      ...(isLocalApiKeyConfigured(aiConfig) ? { aiConfig: aiRequestConfig(aiConfig) } : {}),
+    },
+    aiConfig,
+    180000,
+  )
+  return Array.isArray(data?.candidates) ? data.candidates : []
+}
+
 export async function readStyleTemplates(): Promise<Array<Record<string, unknown>>> {
   return (await axios.get<Array<Record<string, unknown>>>("/api/templates")).data
 }

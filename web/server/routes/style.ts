@@ -14,6 +14,7 @@ import { logger } from '../logger.ts'
 const router = Router()
 router.use('/generate-style', authMiddleware)
 router.use('/enhance-layout', authMiddleware)
+router.use('/title-lab', authMiddleware)
 
 // 内置 system prompt（当数据库中没有自定义版本时使用）
 const BUILTIN_STYLE_SYSTEM_PROMPT = `你是一名专业的微信公众号 CSS 设计师，专门为微信公众号文章设计高质量排版样式。
@@ -273,6 +274,118 @@ ${content}
     const message =
       (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message
       || (err instanceof Error ? err.message : '智能排版失败，请稍后重试')
+    res.status(500).json({ error: message })
+  }
+})
+
+interface TitleLabCandidate {
+  angle: string
+  title: string
+  curiosity: number
+  value: number
+  restraint: number
+  clickbaitRisk: 'low' | 'medium' | 'high'
+  reason: string
+}
+
+const TITLE_LAB_SYSTEM_PROMPT = `你是资深公众号主编，负责为同一篇中文深度文章提供 5 个不同切入角度的备选标题，并对每个标题做三维客观打分（0~100）：
+- curiosity：好奇心与打开欲
+- value：信息增量与读者明确收益
+- restraint：克制度（不标题党、不贩卖焦虑、不被微信判定低质诱导）
+
+要求：
+1. 严禁虚构文章没有的数据或事实；每个标题控制在 14~28 个汉字，适配手机微信订阅号两行显示；
+2. 5 个角度覆盖：克制专栏、反常识破局、实用信息增量、场景共鸣、数据/细节锚点；
+3. 只输出严格 JSON：
+{"candidates":[{"angle":"克制专栏","title":"...","curiosity":82,"value":88,"restraint":92,"clickbaitRisk":"low","reason":"不超过25字的简短评语"}]}`
+
+function parseTitleLabResponse(raw: string): TitleLabCandidate[] {
+  const match = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = (match?.[1] || raw).trim()
+  const start = candidate.indexOf('{')
+  const end = candidate.lastIndexOf('}')
+  if (start < 0 || end <= start) return []
+  try {
+    const parsed = JSON.parse(candidate.slice(start, end + 1)) as { candidates?: unknown[] }
+    if (!Array.isArray(parsed.candidates)) return []
+    return parsed.candidates
+      .map(item => {
+        const rec = item as Record<string, unknown>
+        const title = typeof rec.title === 'string' ? rec.title.trim() : ''
+        if (!title) return null
+        const clamp = (n: unknown, fb: number) =>
+          Math.max(40, Math.min(100, Number.isFinite(Number(n)) ? Math.round(Number(n)) : fb))
+        const risk = rec.clickbaitRisk === 'high' || rec.clickbaitRisk === 'medium' ? rec.clickbaitRisk : 'low'
+        return {
+          angle: typeof rec.angle === 'string' && rec.angle.trim() ? rec.angle.trim() : '深度切入',
+          title,
+          curiosity: clamp(rec.curiosity, 80),
+          value: clamp(rec.value, 84),
+          restraint: clamp(rec.restraint, 88),
+          clickbaitRisk: risk,
+          reason: typeof rec.reason === 'string' ? rec.reason.trim().slice(0, 60) : '',
+        } satisfies TitleLabCandidate
+      })
+      .filter((item): item is TitleLabCandidate => item !== null)
+      .slice(0, 6)
+  } catch {
+    return []
+  }
+}
+
+router.post('/title-lab', async (req, res) => {
+  try {
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
+    if (!content && !title) return res.status(400).json({ error: '请先提供文章标题或正文内容' })
+
+    const aiConfig = resolveEffectiveAIConfig({
+      role: req.user.role,
+      requestConfig: req.body?.aiConfig,
+      requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+    })
+
+    if (!hasArticleApiKey(aiConfig) && aiConfig.articleProvider !== 'maas') {
+      return res.status(400).json({ error: '未配置 AI API Key，请先在「AI 平台配置」中配置写作模型' })
+    }
+    if (aiConfig.articleProvider === 'maas' && !aiConfig.maasApiKey) {
+      return res.status(400).json({ error: '未配置 MaaS API Key' })
+    }
+
+    const { model, complete } = createArticleModel(aiConfig)
+    const response = await complete({
+      messages: [
+        { role: 'system', content: TITLE_LAB_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: `当前原标题：${title || '（暂未命名）'}\n\n正文摘录：\n${content.slice(0, 4500)}\n\n请输出 5 个高质量备选标题的 JSON。`,
+        },
+      ],
+      temperature: 0.7,
+    })
+
+    const usage = response.data.usage
+    if (usage) {
+      recordTokenUsage({
+        userId: req.user?.id,
+        operation: 'title_lab',
+        model,
+        inputTokens: usage.prompt_tokens,
+        outputTokens: usage.completion_tokens,
+        totalTokens: usage.total_tokens,
+      })
+    }
+
+    const candidates = parseTitleLabResponse(response.data.choices?.[0]?.message?.content || '')
+    if (candidates.length === 0) {
+      return res.status(502).json({ error: 'AI 未返回有效标题方案，请重试' })
+    }
+    res.json({ candidates })
+  } catch (err) {
+    logger.error('STYLE', 'AI 标题实验室生成失败', { error: err instanceof Error ? err.message : String(err) })
+    const message =
+      (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message
+      || (err instanceof Error ? err.message : '标题生成失败')
     res.status(500).json({ error: message })
   }
 })

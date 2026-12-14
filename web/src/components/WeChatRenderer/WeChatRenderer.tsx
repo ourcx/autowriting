@@ -6,6 +6,7 @@ import {
   Copy, Check, Minus, Plus, ExternalLink, Send, Loader2, Image as ImageIcon,
   Settings, Palette, Sparkles, Wand2, Code2, ChevronDown, ClipboardPaste,
   Smartphone, Monitor, Sun, Moon, SlidersHorizontal, Activity, RotateCcw,
+  Eye, Layers, ImagePlus,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import MarkdownIt from 'markdown-it'
@@ -21,20 +22,27 @@ import {
   READING_RHYTHM_PRESETS,
   analyzeWechatReadability,
   buildRhythmOverrideCss,
+  insertImageAfterLine,
   loadWechatTypographyOptions,
   saveWechatTypographyOptions,
   type ReadingRhythmPreset,
+  type VisualDryZone,
   type WechatTypographyOptions,
 } from '../../../shared/wechatTypography'
 import { renderWechatMarkdown } from '../../utils/wechatMarkdown'
+import { hydrateWechatDiagramsInContainer, rasterizeWechatDiagramsInHtml } from '../../utils/wechatDiagrams'
 import { buildWechatExportHtml, copyWechatHtmlToClipboard } from '../../utils/wechatInliner'
 import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
+import WeChatFeedSimulator from '../WeChatFeedSimulator/WeChatFeedSimulator'
+import SocialCardStudio from '../SocialCardStudio/SocialCardStudio'
 import {
   enhanceWechatLayout,
+  generateCoverImage,
   generateXiaohongshuArticleMetadata,
   publishToutiaoArticle,
   publishXiaohongshuNote,
   pushWechatDraft,
+  uploadBase64Image,
   uploadWechatThumb,
   fetchArticle,
   confirmWechatDraft,
@@ -56,6 +64,7 @@ interface WeChatRendererProps {
   platformMode?: PlatformMode
   onDraftPushed?: (context: { templateId: string }) => void
   onContentChange?: (nextContent: string) => void
+  onTitleChange?: (nextTitle: string) => void
 }
 
 const ENHANCE_MODES: Array<{ id: EnhanceWechatLayoutMode; label: string; desc: string }> = [
@@ -103,7 +112,7 @@ function hasWxCreds(): boolean {
   } catch { return false }
 }
 
-export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, articleId, platformMode = 'wechat', onDraftPushed, onContentChange }) => {
+export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, articleId, platformMode = 'wechat', onDraftPushed, onContentChange, onTitleChange }) => {
   const navigate = useNavigate()
 
   // 从服务端加载模板，初始用内置副本保证无白屏
@@ -124,6 +133,10 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   const [enhanceMode, setEnhanceMode] = useState<EnhanceWechatLayoutMode>('editorial')
   const [enhancingLayout, setEnhancingLayout] = useState(false)
   const [enhancedDraft, setEnhancedDraft] = useState<{ markdown: string; summary: string[] } | null>(null)
+  const [showFeedSimulator, setShowFeedSimulator] = useState(false)
+  const [showSocialStudio, setShowSocialStudio] = useState(false)
+  const [fillingDryZoneId, setFillingDryZoneId] = useState<string | null>(null)
+  const [copying, setCopying] = useState(false)
   const [copied, setCopied] = useState(false)
   const [ttCopied, setTtCopied] = useState(false)
   const previewRef = useRef<HTMLDivElement>(null)
@@ -293,6 +306,10 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     () => `${WECHAT_SEMANTIC_BASE_CSS}\n${editedCss}\n${buildRhythmOverrideCss(typography.rhythmPreset)}`,
     [editedCss, typography.rhythmPreset],
   )
+  const activeTemplateAccent = useMemo(
+    () => templates.find(t => t.id === templateId)?.accentColor || '#065f46',
+    [templates, templateId],
+  )
   const filteredTemplates = useMemo(() => {
     if (templateCategory === 'all') return templates
     return templates.filter(t => getTemplateCategory(t.id, t.isBuiltin) === templateCategory)
@@ -364,6 +381,58 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     return () => { if (el) el.textContent = '' }
   }, [effectiveCss, fontSize])
 
+  // 渲染预览中的 Mermaid 流程图与声明式数据柱状图/时间线（自动套用当前刊物主题色）
+  useEffect(() => {
+    if (!previewRef.current) return
+    void hydrateWechatDiagramsInContainer(previewRef.current, activeTemplateAccent)
+  }, [html, activeTemplateAccent])
+
+  const uploadDiagramPng = useCallback(async (dataUrl: string, filename: string) => {
+    const uploaded = await uploadBase64Image({
+      data: dataUrl,
+      mimeType: 'image/png',
+      originalName: filename,
+      articleId: articleId && !articleId.startsWith('local:') ? articleId : undefined,
+    })
+    return uploaded.url
+  }, [articleId])
+
+  const handleFillDryZone = useCallback(async (zone: VisualDryZone) => {
+    if (!onContentChange && !enhancedDraft) {
+      toast.warn('当前模式不支持直接写回正文')
+      return
+    }
+    setFillingDryZoneId(zone.id)
+    try {
+      const promptPrefix = selectedCoverImage
+        ? '沿用当前文章封面的暖石与刊物摄影质感，画面统一克制无文字：'
+        : ''
+      const result = await generateCoverImage({
+        title: zone.sectionTitle,
+        content: zone.excerpt,
+        color: activeTemplateAccent,
+        customPrompt: `${promptPrefix}${zone.suggestedPrompt}`,
+        aiConfig: loadAIConfig(),
+      })
+      const nextMarkdown = insertImageAfterLine(
+        activeContent,
+        zone.insertAfterLine,
+        result.imageUrl,
+        zone.suggestedCaption,
+      )
+      if (enhancedDraft) {
+        setEnhancedDraft({ ...enhancedDraft, markdown: nextMarkdown })
+      } else {
+        onContentChange?.(nextMarkdown)
+      }
+      toast.success(`已为「${zone.sectionTitle}」补齐统一画风插图并插入图注`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '一键补图失败，请稍后重试')
+    } finally {
+      setFillingDryZoneId(null)
+    }
+  }, [activeContent, activeTemplateAccent, enhancedDraft, onContentChange, selectedCoverImage])
+
   const handleSelectTemplate = (t: TemplateItem) => {
     setTemplateId(t.id)
     setEditedCss(t.css)
@@ -403,15 +472,32 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     }
   }, [enhancedDraft, onContentChange])
 
-  const handleCopy = useCallback(() => {
-    const ok = copyWechatHtmlToClipboard(html, effectiveCss, fontSize)
+  const handleCopy = useCallback(async () => {
+    let exportHtml = html
+    let convertedDiagrams = 0
+    if (html.includes('wx-diagram-block')) {
+      setCopying(true)
+      try {
+        const rasterized = await rasterizeWechatDiagramsInHtml(html, activeTemplateAccent, uploadDiagramPng)
+        exportHtml = rasterized.html
+        convertedDiagrams = rasterized.convertedCount
+      } catch {
+        // 单个图表栅格化异常时仍允许复制正文
+      } finally {
+        setCopying(false)
+      }
+    }
+    const ok = copyWechatHtmlToClipboard(exportHtml, effectiveCss, fontSize)
     if (ok) {
       setCopied(true)
+      if (convertedDiagrams > 0) {
+        toast.success(`已复制排版（含 ${convertedDiagrams} 张 2× 高清信息图）`)
+      }
       setTimeout(() => setCopied(false), 2500)
     } else {
       toast.warn('复制失败，请手动全选 (Ctrl+A) 后复制')
     }
-  }, [html, effectiveCss, fontSize])
+  }, [html, effectiveCss, fontSize, activeTemplateAccent, uploadDiagramPng])
 
   // 今日头条：复制原始 Markdown
   const handleCopyMarkdown = useCallback(async () => {
@@ -647,8 +733,16 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     pushLock.current = true
     setPushing(true)
     try {
+      // 将 Mermaid / Chart 图表自动栅格化为 2× 高清 PNG 并上传托管，突破微信不支持 SVG 的限制
+      let preparedHtml = html
+      let convertedDiagrams = 0
+      if (html.includes('wx-diagram-block')) {
+        const rasterized = await rasterizeWechatDiagramsInHtml(html, activeTemplateAccent, uploadDiagramPng)
+        preparedHtml = rasterized.html
+        convertedDiagrams = rasterized.convertedCount
+      }
       // 用零失真内联引擎构建微信草稿 HTML（实体化伪元素 + 过滤冗余边框 + 手机安全边距）
-      const inlinedHtml = buildWechatExportHtml(html, effectiveCss, fontSize)
+      const inlinedHtml = buildWechatExportHtml(preparedHtml, effectiveCss, fontSize)
       const digest = title.trim()
 
       // 简单估算 UTF-8 字节数（中文 3 字节，ASCII 1 字节）
@@ -694,8 +788,9 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       onDraftPushed?.({ templateId })
       if (Array.isArray(d.failed_images) && d.failed_images.length > 0) {
         toast.warn(`有 ${d.failed_images.length} 张正文图片未能转存到微信，发布后可能仍不显示`, { duration: 5000 })
-      } else if ((d.rewritten_images ?? 0) > 0) {
-        toast.success(`正文图片已同步到微信，共处理 ${d.rewritten_images} 张`, { duration: 2500 })
+      } else if ((d.rewritten_images ?? 0) > 0 || convertedDiagrams > 0) {
+        const diagramNote = convertedDiagrams > 0 ? `（含 ${convertedDiagrams} 张 2× 高清图表）` : ''
+        toast.success(`正文图片已同步到微信，共处理 ${d.rewritten_images ?? convertedDiagrams} 张${diagramNote}`, { duration: 2500 })
       }
       // 推送成功后显示带跳转链接的提示
       toast.success('草稿已推送到微信！点击前往公众平台发布', {
@@ -712,7 +807,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       setPushing(false)
       void refreshReceipt().catch(() => {})
     }
-  }, [html, effectiveCss, fontSize, title, activeContent, selectedCoverImage, onDraftPushed, navigate, templateId, wxBound, articleId, refreshReceipt])
+  }, [html, effectiveCss, fontSize, title, activeContent, selectedCoverImage, onDraftPushed, navigate, templateId, wxBound, articleId, refreshReceipt, activeTemplateAccent, uploadDiagramPng])
 
   const confirmReceipt = async (confirmedAbsent = false) => {
     if (!articleId || pushing) return
@@ -898,13 +993,35 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                     </div>
                     <div className="wr-health-metrics">
                       <div><strong>{readability.longParagraphs.length}</strong><span>超长段(&gt;110字)</span></div>
+                      <div><strong>{readability.dryZones.length}</strong><span>视觉干涸区</span></div>
                       <div><strong>{readability.externalLinkCount}</strong><span>已转脚注外链</span></div>
                       <div><strong>{readability.imageGalleryGroups}</strong><span>自动画廊组</span></div>
-                      <div><strong>{readability.h2Count}</strong><span>小节锚点</span></div>
                     </div>
                     <ul className="wr-health-tips">
                       {readability.tips.map((tip, idx) => <li key={idx}>{tip}</li>)}
                     </ul>
+                    {readability.dryZones.length > 0 && (
+                      <div className="wr-health-dry-list">
+                        <p className="wr-health-sub">视觉干涸区（超过 480 字无配图）：</p>
+                        {readability.dryZones.slice(0, 3).map(zone => (
+                          <div key={zone.id} className="wr-health-dry-item">
+                            <div className="wr-health-dry-copy">
+                              <span>{zone.sectionTitle} · {zone.charCount} 字</span>
+                              <p>{zone.excerpt}</p>
+                            </div>
+                            <Button
+                              variant="secondary"
+                              className="wr-dry-fill-btn"
+                              disabled={Boolean(fillingDryZoneId) || (!onContentChange && !enhancedDraft)}
+                              onClick={() => void handleFillDryZone(zone)}
+                            >
+                              {fillingDryZoneId === zone.id ? <Loader2 size={12} className="wr-spin" /> : <ImagePlus size={12} />}
+                              <span>{fillingDryZoneId === zone.id ? '补图中…' : '一键补图'}</span>
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {readability.longParagraphs.length > 0 && (
                       <div className="wr-health-long-list">
                         <p className="wr-health-sub">超长段落定位：</p>
@@ -919,6 +1036,34 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                   </div>
                 )}
               </div>
+
+              {/* 微信 3 场景实机信息流模拟 & 标题实验室 */}
+              <Button
+                variant="plain"
+                className="wr-tool-pill"
+                onClick={() => {
+                  setOpenPopover(null)
+                  setShowFeedSimulator(true)
+                }}
+                title="模拟订阅号头条 2.35:1 / 次条 1:1 / 朋友圈转发与 AI 标题对比"
+              >
+                <Eye size={13} />
+                <span>信息流模拟</span>
+              </Button>
+
+              {/* 小红书 3:4 杂志滑卡 & 朋友圈金句海报工坊 */}
+              <Button
+                variant="plain"
+                className="wr-tool-pill"
+                onClick={() => {
+                  setOpenPopover(null)
+                  setShowSocialStudio(true)
+                }}
+                title="一键生成小红书 3:4 杂志图集与朋友圈金句海报"
+              >
+                <Layers size={13} />
+                <span>社媒出图</span>
+              </Button>
 
               {/* AI 智能版式编排 */}
               <div className="wr-popover-anchor">
@@ -1144,9 +1289,9 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
           <footer className="wr-publish-dock">
             <span className="wr-publish-note" tabIndex={0} data-tooltip="这里保存排版与封面到微信草稿箱，最终发布在草稿箱中操作">微信草稿</span>
             <div className="wr-toolbar-right">
-              <Button variant="plain" className={`wr-copy-btn ${copied ? 'success' : ''}`} onClick={handleCopy}>
-                {copied ? <Check size={15} /> : <Copy size={15} />}
-                {copied ? '已复制' : '复制排版'}
+              <Button variant="plain" className={`wr-copy-btn ${copied ? 'success' : ''}`} onClick={() => void handleCopy()} disabled={copying}>
+                {copying ? <Loader2 size={15} className="wr-spin" /> : copied ? <Check size={15} /> : <Copy size={15} />}
+                {copying ? '图表转高清图中...' : copied ? '已复制' : '复制排版'}
               </Button>
               <Button variant="plain"
                 className={`wr-cover-btn ${selectedCoverImage ? 'selected' : ''}`}
@@ -1376,6 +1521,13 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
             <div className="wr-xhs-toolbar-actions">
               <span className={`wr-xhs-status ${xhsBound ? 'is-bound' : ''}`}>{xhsBound ? '账号已绑定' : '未绑定账号'}</span>
               <Button variant="plain"
+                className="wr-xhs-action wr-xhs-action--open"
+                onClick={() => setShowSocialStudio(true)}
+              >
+                <Layers size={14} />
+                3:4 杂志图集出图
+              </Button>
+              <Button variant="plain"
                 className="wr-xhs-action wr-xhs-action--ai"
                 onClick={handleXhsGenerateMetadata}
                 disabled={xhsGenerating || xhsPushing}
@@ -1486,6 +1638,26 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
             </div>
           </div>
         </>
+      )}
+
+      {showFeedSimulator && (
+        <WeChatFeedSimulator
+          title={title || ''}
+          content={activeContent}
+          coverImageUrl={selectedCoverImage?.imageUrl ?? extractFirstImageSrc(html)}
+          onApplyTitle={onTitleChange}
+          onClose={() => setShowFeedSimulator(false)}
+        />
+      )}
+
+      {showSocialStudio && (
+        <SocialCardStudio
+          title={title || ''}
+          markdown={activeContent}
+          accentColor={activeTemplateAccent}
+          coverImageUrl={selectedCoverImage?.imageUrl ?? extractFirstImageSrc(html)}
+          onClose={() => setShowSocialStudio(false)}
+        />
       )}
     </div>
   )

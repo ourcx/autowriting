@@ -189,11 +189,22 @@ export interface LongParagraphWarning {
   preview: string
 }
 
+export interface VisualDryZone {
+  id: string
+  sectionTitle: string
+  charCount: number
+  insertAfterLine: number
+  excerpt: string
+  suggestedCaption: string
+  suggestedPrompt: string
+}
+
 export interface WechatReadabilityReport {
   charCount: number
   readingMinutes: number
   paragraphCount: number
   longParagraphs: LongParagraphWarning[]
+  dryZones: VisualDryZone[]
   externalLinkCount: number
   imageCount: number
   missingCaptionImages: number
@@ -215,6 +226,7 @@ export function analyzeWechatReadability(markdown: string): WechatReadabilityRep
       readingMinutes: 0,
       paragraphCount: 0,
       longParagraphs: [],
+      dryZones: [],
       externalLinkCount: 0,
       imageCount: 0,
       missingCaptionImages: 0,
@@ -303,9 +315,93 @@ export function analyzeWechatReadability(markdown: string): WechatReadabilityRep
   }
   flushImageRun()
 
+  // 检测正文「视觉干涸区」（连续 > 480 字纯文字且无配图或图表）
+  const dryZones: VisualDryZone[] = []
+  const rawLines = raw.split("\n")
+  let inFence = false
+  let currentSection = "导语与开篇"
+  let runChars = 0
+  let runExcerpt = ""
+  let runProseLines: Array<{ lineIdx: number; cumChars: number }> = []
+
+  const flushDryZone = () => {
+    if (runChars >= 480 && runProseLines.length > 0) {
+      const cleanSection = currentSection.replace(/^#+\s*/, "").trim() || "正文段落"
+      const cleanExcerpt = runExcerpt.slice(0, 48)
+      // 优先选择干涸区中段（约 50% 字数处）的段落边界插图，避免把图塞在干涸区末尾导致前半段依旧干涸
+      let chosenLine = runProseLines[runProseLines.length - 1].lineIdx
+      if (runProseLines.length >= 2) {
+        const halfTarget = runChars / 2
+        let best = runProseLines[0]
+        let bestDist = Math.abs(best.cumChars - halfTarget)
+        for (let i = 0; i < runProseLines.length - 1; i += 1) {
+          const cand = runProseLines[i]
+          const dist = Math.abs(cand.cumChars - halfTarget)
+          if (dist < bestDist) {
+            best = cand
+            bestDist = dist
+          }
+        }
+        chosenLine = best.lineIdx
+      }
+      dryZones.push({
+        id: `dry-${chosenLine}-${dryZones.length + 1}`,
+        sectionTitle: cleanSection,
+        charCount: runChars,
+        insertAfterLine: chosenLine,
+        excerpt: `${cleanExcerpt}${runExcerpt.length > 48 ? "…" : ""}`,
+        suggestedCaption: `${cleanSection} · 场景配图`,
+        suggestedPrompt: `为微信公众号深度专栏配一张极简编辑部风格插图，画面安静克制、暖石色调、无文字无水印，呼应小节「${cleanSection}」：${cleanExcerpt}`,
+      })
+    }
+    runChars = 0
+    runExcerpt = ""
+    runProseLines = []
+  }
+
+  for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx += 1) {
+    const line = rawLines[lineIdx].trim()
+    if (/^```/.test(line)) {
+      if (!inFence && /^```(?:mermaid|chart)\b/i.test(line)) {
+        flushDryZone()
+      }
+      inFence = !inFence
+      continue
+    }
+    if (inFence || !line) continue
+
+    if (/^!\[[^\]]*\]\([^)]+\)/.test(line)) {
+      flushDryZone()
+      continue
+    }
+
+    if (/^##\s+/.test(line)) {
+      flushDryZone()
+      currentSection = line.replace(/^##\s+/, "").trim()
+      continue
+    }
+
+    if (/^(#{1,6}\s|---|===|\*\*\*|\|)/.test(line)) continue
+
+    const plainLine = line
+      .replace(/^>\s*(\[![A-Z]+\])?\s*/i, "")
+      .replace(/^[-*+]\s+/, "")
+      .replace(/^\d+\.\s+/, "")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[`*_~==]/g, "")
+      .replace(/\s+/g, "")
+    if (!plainLine) continue
+
+    runChars += plainLine.length
+    if (!runExcerpt) runExcerpt = plainLine
+    runProseLines.push({ lineIdx, cumChars: runChars })
+  }
+  flushDryZone()
+
   // 综合易读性评分（0–100）
   let score = 96
   score -= Math.min(28, longParagraphs.length * 7)
+  score -= Math.min(12, dryZones.length * 4)
   if (charCount > 700 && h2Count === 0) score -= 12
   if (charCount > 1000 && calloutCount === 0 && highlightCount === 0) score -= 5
   if (missingCaptionImages > 0) score -= Math.min(10, missingCaptionImages * 3)
@@ -314,6 +410,9 @@ export function analyzeWechatReadability(markdown: string): WechatReadabilityRep
   const tips: string[] = []
   if (longParagraphs.length > 0) {
     tips.push(`发现 ${longParagraphs.length} 处超长段落（>110 字），手机端容易压迫视线，可用「AI 智能排版」自动拆分。`)
+  }
+  if (dryZones.length > 0) {
+    tips.push(`检测到 ${dryZones.length} 处超过 480 字无配图的「视觉干涸区」，可一键按封面风格补齐插图。`)
   }
   if (externalLinkCount > 0) {
     tips.push(`检测到 ${externalLinkCount} 条站外链接，已自动转为文末「参考资料」编号脚注，避免微信吞链。`)
@@ -336,6 +435,7 @@ export function analyzeWechatReadability(markdown: string): WechatReadabilityRep
     readingMinutes,
     paragraphCount,
     longParagraphs,
+    dryZones,
     externalLinkCount,
     imageCount,
     missingCaptionImages,
@@ -346,4 +446,19 @@ export function analyzeWechatReadability(markdown: string): WechatReadabilityRep
     score,
     tips,
   }
+}
+
+/** 在指定行号后安全插入配图与图注，不破坏上下文空行 */
+export function insertImageAfterLine(
+  markdown: string,
+  insertAfterLine: number,
+  imageUrl: string,
+  caption: string,
+): string {
+  const lines = (markdown || "").replace(/\r\n/g, "\n").split("\n")
+  const idx = Math.max(0, Math.min(lines.length - 1, insertAfterLine))
+  const safeCaption = caption.replace(/[\r\n\]]+/g, " ").trim() || "文章配图"
+  const block = ["", `![${safeCaption}](${imageUrl})`, ""]
+  lines.splice(idx + 1, 0, ...block)
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n")
 }

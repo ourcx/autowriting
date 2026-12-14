@@ -2652,6 +2652,58 @@
   color: var(--brand-700);
 }
 
+/* 视觉干涸区定位与一键补图 */
+.wr-health-dry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--neutral-150);
+}
+
+.wr-health-dry-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--rounded-sm);
+  background: var(--amber-50);
+  border: 1px solid var(--amber-200);
+}
+
+.wr-health-dry-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.wr-health-dry-copy span {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--amber-800);
+  margin-bottom: 2px;
+}
+
+.wr-health-dry-copy p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wr-dry-fill-btn {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
 @media (max-width: 1120px) {
   .wr-toolbar {
     height: auto;

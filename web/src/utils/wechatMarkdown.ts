@@ -49,6 +49,12 @@ function normalizeLanguageLabel(language: string): string {
 
 function highlightCode(source: string, language: string): string {
   const safeLang = language.trim().replace(/[^a-zA-Z0-9_+-]/g, "")
+  const lower = safeLang.toLowerCase()
+  if (lower === "mermaid" || lower === "chart") {
+    const encoded = encodeURIComponent(source.trim())
+    const caption = lower === "mermaid" ? "流程图 · 导出微信时自动转为 2× 高清图" : "数据图 · 导出微信时自动转为 2× 高清图"
+    return `<section class="wx-diagram-block" data-diagram-kind="${lower}" data-diagram-source="${encoded}"><div class="wx-diagram-stage"><pre class="wx-diagram-fallback">${MarkdownIt().utils.escapeHtml(source)}</pre></div><p class="wx-diagram-caption">${caption}</p></section>`
+  }
   if (safeLang && hljs.getLanguage(safeLang)) {
     try {
       const html = hljs.highlight(source, { language: safeLang, ignoreIllegals: true }).value
@@ -412,7 +418,7 @@ function enhanceTextMicroTypography(
   let current = walker.nextNode()
   while (current) {
     const parent = current.parentElement
-    if (parent && !parent.closest("code, pre, script, style, .wx-footnotes-url, .wx-code-header")) {
+    if (parent && !parent.closest("code, pre, script, style, .wx-footnotes-url, .wx-code-header, .wx-diagram-block")) {
       let val = current.nodeValue || ""
       if (val.trim()) {
         if (smartPunctuation) val = applyChinesePunctuation(val)

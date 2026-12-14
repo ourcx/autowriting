@@ -28,6 +28,7 @@ import {
   PREVIEW_COMPONENTS_MARKDOWN,
 } from "../../utils/templateStore"
 import { renderWechatMarkdown } from "../../utils/wechatMarkdown"
+import { hydrateWechatDiagramsInContainer } from "../../utils/wechatDiagrams"
 import { sanitizeHtml } from "../../utils/sanitizeHtml"
 import {
   DEFAULT_WECHAT_TEMPLATE_ID,
@@ -69,6 +70,7 @@ export default function StyleEditor() {
 
   const styleElRef = useRef<HTMLStyleElement | null>(null)
   const cssTextareaRef = useRef<HTMLTextAreaElement>(null)
+  const previewContainerRef = useRef<HTMLDivElement>(null)
 
   const reloadTemplates = useCallback(() => {
     fetchAllTemplates().then(setTemplates).catch(() => {})
@@ -116,6 +118,11 @@ export default function StyleEditor() {
     () => renderWechatMarkdown(previewMode === "article" ? PREVIEW_MARKDOWN : PREVIEW_COMPONENTS_MARKDOWN),
     [previewMode],
   )
+
+  useEffect(() => {
+    if (!previewContainerRef.current) return
+    void hydrateWechatDiagramsInContainer(previewContainerRef.current, editColor || "#065f46")
+  }, [previewHtml, editColor])
 
   // 保存样式（自定义模板直接保存，内置模板另存为自定义副本）
   const handleSave = async () => {
@@ -536,6 +543,7 @@ export default function StyleEditor() {
                 <div className={`se-preview-measure se-preview-measure--${previewViewport}`}>
                   <div
                     id="wemd"
+                    ref={previewContainerRef}
                     dangerouslySetInnerHTML={{ __html: sanitizeHtml(previewHtml) }}
                   />
                 </div>
