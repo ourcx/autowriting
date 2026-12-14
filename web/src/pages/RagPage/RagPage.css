@@ -16,6 +16,110 @@
   margin-bottom: 18px;
 }
 
+.rp-sync-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.rp-sync-link:hover {
+  background: var(--brand-100);
+  border-color: var(--brand-300);
+}
+
+.rp-loading-state {
+  padding: 40px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.rp-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.rp-secret-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--rounded-xs);
+  background: var(--neutral-100);
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.rp-secret-badge.is-set {
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-weight: 600;
+}
+
+.rp-secret-badge.is-clearing {
+  background: var(--rose-50);
+  color: var(--rose-700);
+  font-weight: 600;
+}
+
+.rp-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-secret-row .rp-input {
+  flex: 1;
+}
+
+.rp-clear-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.rp-clear-btn:hover,
+.rp-clear-btn.is-active {
+  background: var(--rose-50);
+  border-color: var(--rose-200);
+  color: var(--rose-700);
+}
+
+.rp-footer-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-test-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ── Top Full-Width Index Health Strip ───────────────────── */
 .rp-hero-card {
   display: flex;

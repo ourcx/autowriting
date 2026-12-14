@@ -14,7 +14,7 @@ import { HNSWLib } from "@langchain/community/vectorstores/hnswlib"
 import { Embeddings } from "@langchain/core/embeddings"
 import { Document } from "@langchain/core/documents"
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters"
-import { DATA_DIR, DRAFTS_DIR, SERVER_AI_CONFIG } from "./config.ts"
+import { DATA_DIR, DRAFTS_DIR } from "./config.ts"
 import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
 import type { AIConfig, SearchResult } from "./types.ts"
 import { logger } from "./logger.ts"
@@ -24,8 +24,7 @@ import { getExampleArticles } from "./db.ts"
 import { resolveEmbeddingApiKey } from "./utils/providerKeys.ts"
 import { hasZhipuKnowledge, retrieveZhipuKnowledge } from "./utils/zhipuKnowledge.ts"
 
-// ── 本地向量模型默认配置 ───────────────────────────────────────────────────────
-const LOCAL_EMBED_MODEL = "Xenova/multilingual-e5-small"
+// 本地 HuggingFace 向量模型已下线（避免服务器内存飙升），全站统一使用远端 Embedding API。
 
 // ── 检索默认参数 ───────────────────────────────────────────────────────────────
 // HNSWLib 返回余弦距离；0.45 表示至少保留 55% 的余弦相似度。
@@ -76,11 +75,8 @@ function loadIndexMeta(indexDir: string): IndexMeta | null {
 
 function getEmbeddingKey(cfg: AIConfig): string {
   const apiKey = resolveEmbeddingApiKey(cfg)
-  if (!apiKey) {
-    const model = (cfg.localEmbeddingModel || LOCAL_EMBED_MODEL) as string
-    return `local:${model}`
-  }
-  const model = (cfg.embeddingModel || "text-embedding-3-small") as string
+  if (!apiKey) return "remote:unconfigured"
+  const model = (cfg.embeddingModel || "embedding-3") as string
   const dims = (cfg.embeddingDimensions || "native") as string
   return `remote:${model}:${dims}`
 }
@@ -169,14 +165,14 @@ class RawEmbeddings extends Embeddings {
 
         if (isBalanceExhausted) {
           throw new Error(
-            `Embedding API 配额已用完（429 Too Many Requests）。\n请等待配额恢复后重试，或切换到「本地向量模型」。\n原始错误：${err.message}`
+            `Embedding API 配额已用完（429 Too Many Requests）。\n请检查对应服务商余额，或在「AI 平台配置 → 向量知识库 RAG」更换远端 Embedding 接口。\n原始错误：${err.message}`
           )
         }
 
         if ((!is429 && !is503) || attempt === maxRetries) {
           if (is429) {
             throw new Error(
-              `Embedding API 被限流（429 Too Many Requests），已重试 ${maxRetries} 次仍失败。\n请稍后重试，或切换到「本地向量模型」。\n原始错误：${err.message}`
+              `Embedding API 被限流（429 Too Many Requests），已重试 ${maxRetries} 次仍失败。\n请调小批并发或调大批次延迟后重试。\n原始错误：${err.message}`
             )
           }
           throw e
@@ -223,93 +219,9 @@ class RawEmbeddings extends Embeddings {
   }
 }
 
-// ── 本地 Embedding ────────────────────────────────────────────────────────────
-
-class LocalEmbeddings extends Embeddings {
-  modelName: string
-  _pipeline: unknown = null
-  _dims: number | null = null
-
-  constructor(modelName = LOCAL_EMBED_MODEL) {
-    super({})
-    this.modelName = modelName
-  }
-
-  async _getPipeline(): Promise<unknown> {
-    if (!this._pipeline) {
-      let pipeline: (task: string, model: string, options?: Record<string, unknown>) => Promise<unknown>
-      try {
-        const mod = await import("@xenova/transformers") as { pipeline: typeof pipeline }
-        pipeline = mod.pipeline
-      } catch (importErr: unknown) {
-        const err = importErr as Error & { code?: string }
-        // 区分"依赖未安装"和"原生模块加载失败"（如 sharp 在 Linux 上缺预编译二进制）
-        if (err.message?.includes("Cannot find module") || err.code === "ERR_MODULE_NOT_FOUND") {
-          throw new Error(
-            "本地向量模型依赖未安装。请在 web/ 目录执行：pnpm add @xenova/transformers"
-          )
-        }
-        // sharp / onnxruntime-node 等原生模块加载失败
-        throw new Error(
-          `本地向量模型原生依赖加载失败：${err.message}\n` +
-          `常见原因：sharp 或 onnxruntime-node 的预编译二进制缺失。\n` +
-          `解决方法：\n` +
-          `  1. Linux 服务器：pnpm rebuild sharp 或 npm install --platform=linux --arch=x64 sharp\n` +
-          `  2. 或切换到远端 Embedding API（在设置页面配置 Embedding API Key）`
-        )
-      }
-      logger.info("RAG", `加载本地向量模型：${this.modelName}（首次运行需下载模型文件，请稍候…）`)
-      try {
-        this._pipeline = await pipeline("feature-extraction", this.modelName, { quantized: true })
-      } catch (loadErr: unknown) {
-        const err = loadErr as Error
-        throw new Error(`本地向量模型加载失败：${err.message}`)
-      }
-      logger.info("RAG", `本地向量模型加载完成：${this.modelName}`)
-    }
-    return this._pipeline
-  }
-
-  _wrapQuery(text: string): string {
-    return this.modelName.toLowerCase().includes("e5") ? `query: ${text}` : text
-  }
-  _wrapPassage(text: string): string {
-    return this.modelName.toLowerCase().includes("e5") ? `passage: ${text}` : text
-  }
-
-  async embedQuery(text: string): Promise<number[]> {
-    const pipe = await this._getPipeline() as { (text: string, opts?: Record<string, unknown>): Promise<{ data: Float32Array }> }
-    const output = await pipe(this._wrapQuery(text), { pooling: "mean", normalize: true })
-    const vec = Array.from(output.data)
-    if (!this._dims) this._dims = vec.length
-    return vec
-  }
-
-  async embedDocuments(texts: string[]): Promise<number[][]> {
-    const pipe = await this._getPipeline() as { (text: string, opts?: Record<string, unknown>): Promise<{ data: Float32Array }> }
-    const results: number[][] = []
-    for (const text of texts) {
-      const output = await pipe(this._wrapPassage(text), { pooling: "mean", normalize: true })
-      const vec = Array.from(output.data)
-      if (!this._dims) this._dims = vec.length
-      results.push(vec)
-    }
-    return results
-  }
-}
-
-// ── Embeddings 实例缓存 ───────────────────────────────────────────────────────
+// ── Embeddings 实例缓存（仅使用远端 Embedding API，本地模型已下线） ───────────────
 
 let _embeddings: RawEmbeddings | null = null
-let _localEmbeddings: LocalEmbeddings | null = null
-
-function getLocalEmbeddings(cfg: AIConfig = {}): LocalEmbeddings {
-  const localModel = (cfg.localEmbeddingModel || LOCAL_EMBED_MODEL) as string
-  if (!_localEmbeddings || _localEmbeddings.modelName !== localModel) {
-    _localEmbeddings = new LocalEmbeddings(localModel)
-  }
-  return _localEmbeddings
-}
 
 function getRemoteEmbeddings(cfg: AIConfig): RawEmbeddings | null {
   const apiKey = resolveEmbeddingApiKey(cfg)
@@ -343,17 +255,12 @@ function getRemoteEmbeddings(cfg: AIConfig): RawEmbeddings | null {
   return _embeddings
 }
 
-async function resolveEmbeddings(aiConfig: AIConfig = {}): Promise<{ embeddings: RawEmbeddings | LocalEmbeddings; mode: string; model: string }> {
+async function resolveEmbeddings(aiConfig: AIConfig = {}): Promise<{ embeddings: RawEmbeddings; mode: "remote"; model: string }> {
   const cfg = resolveEffectiveAIConfig({ requestConfig: aiConfig })
   const remote = getRemoteEmbeddings(cfg)
 
   if (!remote) {
-    if (cfg.allowLocalEmbeddingFallback !== true) {
-      throw new Error("未配置远端 Embedding API Key，请由管理员在「管理后台 → AI 平台配置 → 知识库」配置国内直连向量模型")
-    }
-    const emb = getLocalEmbeddings(cfg)
-    logger.info("RAG", `未配置 Embedding API Key，使用本地模型: ${emb.modelName}`)
-    return { embeddings: emb, mode: "local", model: emb.modelName }
+    throw new Error("未配置远端 Embedding API Key（本地模型已下线以保护服务器内存）。请由管理员在「AI 平台配置 → 向量知识库 RAG」或「知识库」页配置远端向量模型。")
   }
 
   try {
@@ -365,12 +272,7 @@ async function resolveEmbeddings(aiConfig: AIConfig = {}): Promise<{ embeddings:
   } catch (e: unknown) {
     const reason = (e as Error).message?.slice(0, 160) || String(e)
     logger.warn("RAG", `远端 Embedding 不可用（${reason}）`)
-    if (cfg.allowLocalEmbeddingFallback !== true) {
-      throw new Error(`远端 Embedding 不可用：${reason}`)
-    }
-    logger.warn("RAG", "自动切换到本地模型 fallback...")
-    const emb = getLocalEmbeddings(cfg)
-    return { embeddings: emb, mode: "local", model: emb.modelName }
+    throw new Error(`远端 Embedding 不可用：${reason}`)
   }
 }
 
@@ -491,16 +393,12 @@ export async function buildIndex(
 
     saveChunkStore(indexDir, langchainDocs)
 
-    if (mode === "local" && (_localEmbeddings?._dims)) {
-      dims = _localEmbeddings._dims
-    } else {
-      try {
-        const sample = await embeddings.embedQuery("维度探测")
-        dims = sample.length
-      } catch { /* 忽略 */ }
-    }
+    try {
+      const sample = await embeddings.embedQuery("维度探测")
+      dims = sample.length
+    } catch { /* 忽略 */ }
 
-    const embedKey = mode === "local" ? `local:${model}` : getEmbeddingKey({ ...SERVER_AI_CONFIG as unknown as AIConfig, ...aiConfig })
+    const embedKey = getEmbeddingKey(resolveEffectiveAIConfig({ requestConfig: aiConfig }))
 
     saveIndexMeta(indexDir, {
       embedKey,
@@ -829,12 +727,10 @@ export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, ai
 
   const meta = loadIndexMeta(indexDir)
 
-  let embeddings: RawEmbeddings | LocalEmbeddings
+  let embeddings: RawEmbeddings
   if (meta?.embedMode === "local") {
-    const localModel = meta.model || LOCAL_EMBED_MODEL
-    embeddings = _localEmbeddings?.modelName === localModel
-      ? _localEmbeddings
-      : new LocalEmbeddings(localModel)
+    logger.warn("RAG", "检测到旧本地模型索引（本地向量模型已下线），已降级为关键词检索；请配置远端 Embedding 后重建索引")
+    return keywordFallback()
   } else if (meta?.embedMode === "remote" && meta?.embedKey) {
     const currentKey = getEmbeddingKey(cfg)
     if (meta.embedKey !== currentKey) {
@@ -845,18 +741,15 @@ export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, ai
       return keywordFallback()
     }
     const remote = getRemoteEmbeddings(cfg)
-    if (!remote && cfg.allowLocalEmbeddingFallback !== true) {
+    if (!remote) {
       return keywordFallback()
     }
-    embeddings = remote || getLocalEmbeddings(cfg)
+    embeddings = remote
   } else {
     const remote = getRemoteEmbeddings(cfg)
     if (remote) {
       embeddings = remote
       logger.info("RAG", "旧索引无 embedMode 记录，使用当前远端配置检索")
-    } else if (cfg.allowLocalEmbeddingFallback === true) {
-      embeddings = getLocalEmbeddings(cfg)
-      logger.info("RAG", "旧索引无 embedMode 记录，无 API Key，使用本地模型检索")
     } else {
       return keywordFallback()
     }
@@ -1070,7 +963,8 @@ export function getIndexStatus(userId?: string) {
     chunks: meta?.chunks ?? null,
     docs: meta?.docs ?? null,
     embedKey: meta?.embedKey || null,
-    needsRebuild: !meta,
+    needsRebuild: !meta || meta.embedMode === "local",
+    legacyLocalIndex: meta?.embedMode === "local",
     hybridSearch: hasChunkStore,
     scoreThreshold: DEFAULT_SCORE_THRESHOLD,
     keywordWeight: KEYWORD_WEIGHT,

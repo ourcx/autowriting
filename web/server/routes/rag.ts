@@ -7,6 +7,7 @@
  * POST /api/rag/context    - 根据选定目录读取完整文章内容
  */
 import { Router } from 'express'
+import axios from 'axios'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -17,8 +18,14 @@ import {
   extractSearchQuery,
 } from '../rag.js'
 import { DRAFTS_DIR } from '../config.js'
-import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
-import { authMiddleware } from '../authMiddleware.js'
+import {
+  getPlatformAIConfigMasked,
+  getPublicPlatformStatus,
+  platformConfigToFlatAIConfig,
+  resolveEffectiveAIConfig,
+  savePlatformAIConfig,
+} from '../aiPlatformConfig.ts'
+import { authMiddleware, requireAdmin } from '../authMiddleware.js'
 import { logger } from '../logger.js'
 import { buildIndexInWorker } from '../ragIndexWorker.ts'
 
@@ -119,10 +126,117 @@ export async function triggerBuildIndex(aiConfig, userId, { force = false } = {}
 // 所有 RAG 路由需要登录
 router.use(authMiddleware)
 
+// GET /api/rag/config — 读取与「AI 平台配置 → 向量知识库 RAG」双向同步的服务端配置（密钥脱敏）
+router.get('/config', (req, res) => {
+  try {
+    const view = getPlatformAIConfigMasked()
+    const flat = platformConfigToFlatAIConfig()
+    const cloudReady =
+      view.rag.zhipuKnowledgeMode !== 'off' &&
+      Boolean(view.rag.zhipuKnowledgeIds.trim()) &&
+      Boolean(flat.zhipuApiKey)
+    res.json({
+      canEdit: req.user.role === 'admin',
+      rag: view.rag,
+      secrets: {
+        embeddingApiKey: view.secrets.embeddingApiKey,
+        zhipuApiKey: view.secrets.zhipuApiKey,
+      },
+      ragReady: Boolean(flat.embeddingApiKey),
+      cloudReady,
+      updatedAt: view.updatedAt,
+    })
+  } catch (err) {
+    logger.error('RAG', '读取同步 RAG 配置失败', { error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: '读取知识库配置失败' })
+  }
+})
+
+// PUT /api/rag/config — 管理员双向同步更新平台 RAG 配置（与 /admin?tab=ai 共用同一份持久化存储）
+router.put('/config', requireAdmin, (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {}
+    const ragPatch = body.rag && typeof body.rag === 'object' ? body.rag as Record<string, unknown> : {}
+    const embeddingApiKey = typeof body.embeddingApiKey === 'string' ? body.embeddingApiKey.trim() : ''
+    const clearEmbeddingApiKey = body.clearEmbeddingApiKey === true
+
+    const saved = savePlatformAIConfig({
+      rag: {
+        ...(typeof ragPatch.embeddingBaseUrl === 'string' ? { embeddingBaseUrl: ragPatch.embeddingBaseUrl.trim() } : {}),
+        ...(typeof ragPatch.embeddingModel === 'string' ? { embeddingModel: ragPatch.embeddingModel.trim() } : {}),
+        ...(typeof ragPatch.embeddingDimensions === 'string' ? { embeddingDimensions: ragPatch.embeddingDimensions.trim() } : {}),
+        ...(typeof ragPatch.embeddingInstruction === 'string' ? { embeddingInstruction: ragPatch.embeddingInstruction.trim() } : {}),
+        ...(typeof ragPatch.embeddingBatchSize === 'string' ? { embeddingBatchSize: ragPatch.embeddingBatchSize.trim() } : {}),
+        ...(typeof ragPatch.embeddingBatchDelayMs === 'string' ? { embeddingBatchDelayMs: ragPatch.embeddingBatchDelayMs.trim() } : {}),
+        allowLocalFallback: false,
+        ...(ragPatch.zhipuKnowledgeMode === 'off' || ragPatch.zhipuKnowledgeMode === 'remote' || ragPatch.zhipuKnowledgeMode === 'hybrid'
+          ? { zhipuKnowledgeMode: ragPatch.zhipuKnowledgeMode }
+          : {}),
+        ...(typeof ragPatch.zhipuKnowledgeIds === 'string' ? { zhipuKnowledgeIds: ragPatch.zhipuKnowledgeIds } : {}),
+        ...(ragPatch.zhipuKnowledgeRecallMethod === 'embedding' || ragPatch.zhipuKnowledgeRecallMethod === 'keyword' || ragPatch.zhipuKnowledgeRecallMethod === 'mixed'
+          ? { zhipuKnowledgeRecallMethod: ragPatch.zhipuKnowledgeRecallMethod }
+          : {}),
+        ...(typeof ragPatch.zhipuKnowledgeRerank === 'boolean' ? { zhipuKnowledgeRerank: ragPatch.zhipuKnowledgeRerank } : {}),
+      },
+      ...(embeddingApiKey ? { secrets: { embeddingApiKey } } : {}),
+      ...(clearEmbeddingApiKey ? { clearSecrets: ['embeddingApiKey'] } : {}),
+    })
+
+    const flat = platformConfigToFlatAIConfig()
+    const cloudReady =
+      saved.rag.zhipuKnowledgeMode !== 'off' &&
+      Boolean(saved.rag.zhipuKnowledgeIds.trim()) &&
+      Boolean(flat.zhipuApiKey)
+
+    res.json({
+      success: true,
+      canEdit: true,
+      rag: saved.rag,
+      secrets: {
+        embeddingApiKey: saved.secrets.embeddingApiKey,
+        zhipuApiKey: saved.secrets.zhipuApiKey,
+      },
+      ragReady: Boolean(flat.embeddingApiKey),
+      cloudReady,
+      updatedAt: saved.updatedAt,
+      status: getPublicPlatformStatus(),
+    })
+  } catch (err) {
+    logger.error('RAG', '保存同步 RAG 配置失败', { error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: err instanceof Error ? err.message : '保存知识库配置失败' })
+  }
+})
+
+// POST /api/rag/test — 管理员测试远端 Embedding 连通性
+router.post('/test', requireAdmin, async (_req, res) => {
+  try {
+    const flat = platformConfigToFlatAIConfig()
+    const apiKey = String(flat.embeddingApiKey || '').trim()
+    const baseUrl = String(flat.embeddingBaseUrl || '').replace(/\/+$/, '')
+    const model = String(flat.embeddingModel || 'embedding-3').trim()
+    if (!apiKey || !baseUrl) {
+      return res.json({ ok: false, msg: '未配置远端 Embedding API Key 或 Base URL（智谱端点可复用智谱公共 Key）' })
+    }
+    const response = await axios.post(
+      `${baseUrl}/embeddings`,
+      { model, input: ['向量连通测试'] },
+      { headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, timeout: 20_000 },
+    )
+    const dims = response.data?.data?.[0]?.embedding?.length || 0
+    if (!dims) return res.json({ ok: false, msg: 'Embedding 接口返回空向量' })
+    return res.json({ ok: true, msg: `远端向量模型连通成功（${model}，${dims} 维）` })
+  } catch (error) {
+    const detail = axios.isAxiosError(error)
+      ? `HTTP ${error.response?.status || 'NETWORK'}: ${typeof error.response?.data === 'string' ? error.response.data.slice(0, 140) : JSON.stringify(error.response?.data || error.message).slice(0, 140)}`
+      : (error instanceof Error ? error.message : String(error))
+    return res.json({ ok: false, msg: `连通性测试失败：${detail}` })
+  }
+})
+
 // POST /api/rag/index — 异步触发，立即返回
 // 用户主动点「重建索引」，绕过冷却（force: true）
 router.post('/index', (req, res) => {
-  const { aiConfig: clientAiConfig } = req.body
+  const { aiConfig: clientAiConfig } = req.body || {}
   const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
   const userId = req.user.id
   const state = getState(userId)
@@ -140,8 +254,10 @@ router.get('/status', (req, res) => {
   try {
     const fileStatus = getIndexStatus(req.user.id)
     const state = getState(req.user.id)
+    const flat = platformConfigToFlatAIConfig()
     res.json({
       ...fileStatus,
+      ragReady: Boolean(flat.embeddingApiKey),
       building: state.running,
       progress: state.progress,
       buildError: state.error,

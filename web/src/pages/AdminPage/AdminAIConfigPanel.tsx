@@ -121,7 +121,7 @@ function countReadyImageProviders(view: PlatformAIConfigView): number {
 function isRagConfigured(view: PlatformAIConfigView): boolean {
   if (view.secrets.embeddingApiKey?.configured) return true
   if (view.rag.embeddingBaseUrl.includes("bigmodel.cn") && view.secrets.zhipuApiKey?.configured) return true
-  return view.rag.allowLocalFallback
+  return false
 }
 
 function isSearchConfigured(view: PlatformAIConfigView): boolean {
@@ -842,9 +842,76 @@ export default function AdminAIConfigPanel() {
               </div>
             )}
 
-            {/* ══ 3. 向量知识库 RAG（紧凑两栏） ══ */}
+            {/* ══ 3. 向量知识库 RAG（与 /rag 双向同步，已下线本地模型） ══ */}
             {section === "rag" && (
               <div className="aic-section">
+                <div className="aic-rag-presets">
+                  <span className="aic-rag-presets-label">快捷填充国内直连模型：</span>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className={`aic-rag-preset-pill${
+                      view.rag.embeddingBaseUrl.includes("bigmodel.cn") &&
+                      view.rag.embeddingModel === "embedding-3"
+                        ? " is-active"
+                        : ""
+                    }`}
+                    onClick={() => patchView(v => ({
+                      ...v,
+                      rag: {
+                        ...v.rag,
+                        embeddingBaseUrl: "https://open.bigmodel.cn/api/paas/v4",
+                        embeddingModel: "embedding-3",
+                        embeddingDimensions: "2048",
+                      },
+                    }))}
+                  >
+                    智谱 Embedding-3（可复用智谱公共 Key）
+                  </Button>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className={`aic-rag-preset-pill${
+                      view.rag.embeddingBaseUrl.includes("siliconflow") &&
+                      view.rag.embeddingModel === "BAAI/bge-m3"
+                        ? " is-active"
+                        : ""
+                    }`}
+                    onClick={() => patchView(v => ({
+                      ...v,
+                      rag: {
+                        ...v.rag,
+                        embeddingBaseUrl: "https://api.siliconflow.cn/v1",
+                        embeddingModel: "BAAI/bge-m3",
+                        embeddingDimensions: "",
+                      },
+                    }))}
+                  >
+                    SiliconFlow BAAI/bge-m3
+                  </Button>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className={`aic-rag-preset-pill${
+                      view.rag.embeddingBaseUrl.includes("openai.com") &&
+                      view.rag.embeddingModel === "text-embedding-3-small"
+                        ? " is-active"
+                        : ""
+                    }`}
+                    onClick={() => patchView(v => ({
+                      ...v,
+                      rag: {
+                        ...v.rag,
+                        embeddingBaseUrl: "https://api.openai.com/v1",
+                        embeddingModel: "text-embedding-3-small",
+                        embeddingDimensions: "",
+                      },
+                    }))}
+                  >
+                    OpenAI text-embedding-3-small
+                  </Button>
+                </div>
+
                 <div className="aic-grid">
                   <div className="aic-field">
                     <label htmlFor="aic-embedding-url">Embedding Base URL</label>
@@ -864,24 +931,27 @@ export default function AdminAIConfigPanel() {
                       placeholder="embedding-3 / BAAI/bge-m3"
                     />
                   </div>
-                  {renderSecretField("embeddingApiKey", "Embedding API Key", "sk-...", "智谱地址留空可复用智谱公共 Key")}
+                  {renderSecretField("embeddingApiKey", "Embedding API Key", "sk-...", "智谱地址留空自动复用智谱公共 Key")}
                   <div className="aic-field">
                     <label htmlFor="aic-embedding-dim">输出维度（可选）</label>
                     <Input
                       id="aic-embedding-dim"
                       value={view.rag.embeddingDimensions}
                       onChange={e => patchView(v => ({ ...v, rag: { ...v.rag, embeddingDimensions: e.target.value } }))}
-                      placeholder="如 1024，留空使用默认维度"
+                      placeholder="如 1024 或 2048，留空使用默认维度"
                     />
                   </div>
-                  <div className="aic-field aic-field--checkbox aic-field--span2">
-                    <Checkbox
-                      checked={view.rag.allowLocalFallback}
-                      onCheckedChange={checked => patchView(v => ({ ...v, rag: { ...v.rag, allowLocalFallback: checked } }))}
-                    >
-                      允许在无远端 Key 时回退本地 HuggingFace 模型（国内服务器建议关闭）
-                    </Checkbox>
-                  </div>
+                </div>
+
+                <div className="aic-rag-sync-note">
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  <span>
+                    本地 HuggingFace 向量模型已下线以保护服务器内存；本页与
+                    {" "}
+                    <Link to="/rag" className="aic-inline-link">知识库工作台</Link>
+                    {" "}
+                    双向实时同步，保存后全站立即生效。
+                  </span>
                 </div>
               </div>
             )}

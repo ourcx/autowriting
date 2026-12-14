@@ -436,6 +436,71 @@
   color: var(--color-body-strong);
 }
 
+/* ---- RAG Quick Presets & Sync Banner ---- */
+.aic-rag-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aic-rag-presets-label {
+  font-size: 12px;
+  color: var(--color-muted);
+  margin-right: 2px;
+}
+
+.aic-rag-preset-pill {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-pill);
+  background: var(--color-canvas);
+  color: var(--color-body);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.aic-rag-preset-pill:hover {
+  border-color: var(--neutral-300);
+  background: var(--neutral-100);
+  color: var(--color-ink);
+}
+
+.aic-rag-preset-pill.is-active {
+  border-color: var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-weight: 600;
+}
+
+.aic-rag-sync-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.aic-rag-sync-note svg {
+  flex-shrink: 0;
+  color: var(--brand-700);
+}
+
+.aic-inline-link {
+  color: var(--brand-900);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* ---- Segmented Group Filter for Image Pool ---- */
 .aic-seg {
   display: inline-flex;

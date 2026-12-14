@@ -25,7 +25,12 @@ import type {
 } from '../../shared/editorialStudio'
 import type { WechatBrowserPublishOptions } from '../../shared/wechatPublish'
 import type { YuanbaoSearchResult } from '../../shared/yuanbaoSearch'
-import type { ImageProviderCatalogItem, PlatformImageProvider } from '../../shared/platformAiConfig'
+import type {
+  ImageProviderCatalogItem,
+  PlatformImageProvider,
+  PlatformRagConfig,
+  SecretStatus,
+} from '../../shared/platformAiConfig'
 import {
   normalizeCreatorWritingProfile,
   normalizeCreatorPersona,
@@ -1296,6 +1301,59 @@ export async function upsertEditorialSchedule(
 export async function deleteEditorialSchedule(articleId: string): Promise<{ success: boolean }> {
   const response = await axios.delete(`/api/calendar/${encodeURIComponent(articleId)}`)
   return response.data as { success: boolean }
+}
+
+export interface SyncEditorialPublishedResult {
+  syncedCount: number
+  workflowMatched: number
+  analyticsMatched: number
+  wechatDraftMatched: number
+  wechatPublishedMatched: number
+  warnings: string[]
+  articles: EditorialCalendarArticle[]
+  schedules: EditorialScheduleItem[]
+}
+
+export async function syncEditorialPublished(
+  wechatHeaders?: Record<string, string>,
+): Promise<SyncEditorialPublishedResult> {
+  const response = await axios.post<SyncEditorialPublishedResult>(
+    "/api/calendar/sync-published",
+    {},
+    { headers: wechatHeaders, timeout: 25000 },
+  )
+  return response.data
+}
+
+export interface SyncedRagConfigPayload {
+  canEdit: boolean
+  rag: PlatformRagConfig
+  secrets: {
+    embeddingApiKey: SecretStatus
+    zhipuApiKey: SecretStatus
+  }
+  ragReady: boolean
+  cloudReady: boolean
+  updatedAt: string | null
+}
+
+export async function fetchRagConfig(): Promise<SyncedRagConfigPayload> {
+  const response = await axios.get<SyncedRagConfigPayload>("/api/rag/config")
+  return response.data
+}
+
+export async function saveRagConfig(input: {
+  rag: Partial<PlatformRagConfig>
+  embeddingApiKey?: string
+  clearEmbeddingApiKey?: boolean
+}): Promise<SyncedRagConfigPayload> {
+  const response = await axios.put<SyncedRagConfigPayload>("/api/rag/config", input)
+  return response.data
+}
+
+export async function testRagConnection(): Promise<{ ok: boolean; msg: string }> {
+  const response = await axios.post<{ ok: boolean; msg: string }>("/api/rag/test", {}, { timeout: 25000 })
+  return response.data
 }
 
 export async function generatePodcastScript(

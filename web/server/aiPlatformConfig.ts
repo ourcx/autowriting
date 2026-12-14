@@ -256,7 +256,7 @@ export function getPlatformAIConfigDecrypted(): DecryptedPlatformConfig {
   return {
     writing: { ...baseline.writing, ...(stored?.writing || {}) },
     image: { ...baseline.image, ...(stored?.image || {}) },
-    rag: { ...baseline.rag, ...(stored?.rag || {}) },
+    rag: { ...baseline.rag, ...(stored?.rag || {}), allowLocalFallback: false },
     search: { ...baseline.search, ...(stored?.search || {}) },
     quota: {
       trialEnabled: stored?.quota?.trialEnabled ?? baseline.quota.trialEnabled,
@@ -329,6 +329,7 @@ export function savePlatformAIConfig(input: PlatformAIConfigUpdateInput): Platfo
     rag: {
       ...current.rag,
       ...(input.rag || {}),
+      allowLocalFallback: false,
     },
     search: {
       ...current.search,
@@ -403,7 +404,7 @@ export function platformConfigToFlatAIConfig(cfg: DecryptedPlatformConfig = getP
     embeddingInstruction: cfg.rag.embeddingInstruction,
     embeddingBatchSize: Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 8,
     embeddingBatchDelayMs: Number.isFinite(batchDelay) && batchDelay >= 0 ? batchDelay : 300,
-    allowLocalEmbeddingFallback: cfg.rag.allowLocalFallback,
+    allowLocalEmbeddingFallback: false,
     zhipuKnowledgeMode: cfg.rag.zhipuKnowledgeMode,
     zhipuKnowledgeIds: cfg.rag.zhipuKnowledgeIds,
     zhipuKnowledgeRecallMethod: cfg.rag.zhipuKnowledgeRecallMethod,

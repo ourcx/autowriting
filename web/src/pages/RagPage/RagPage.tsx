@@ -1,21 +1,30 @@
-import { fetchJson, searchRagWithModel } from "../../utils/apiHelpers"
+import {
+  fetchJson,
+  fetchRagConfig,
+  saveRagConfig,
+  searchRagWithModel,
+  testRagConnection,
+  type SyncedRagConfigPayload,
+} from "../../utils/apiHelpers"
 import { Collapse, Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 /**
  * RAG 知识库工作台  /rag
  * - 顶部全宽索引健康概览条（状态 + 4 项核心指标 + 一键重建）
- * - 左栏：向量与召回配置（远端 API / 本地模型 / 智谱云知识库三合一标签页）
+ * - 左栏：与「AI 平台配置 → 向量知识库 RAG」双向实时同步的远端 Embedding + 智谱云知识库（已下线本地模型）
  * - 右栏：语义召回调试台（即时检索 + 相似度条 + 召回机制简明引导）
  */
 import { useCallback, useEffect, useState, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Database, RefreshCw, Search,
   FileText, Layers, BookOpen, AlertCircle, CheckCircle,
-  ExternalLink, Cpu, Zap, Cloud, Info, SlidersHorizontal,
+  ExternalLink, Zap, Cloud, Info, SlidersHorizontal,
+  KeyRound, Trash2, Check, Loader2, ShieldCheck, XCircle,
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
-import { useConfigStore, updateLocalConfig } from '../../store/useConfigStore'
+import { fetchServerStatus } from '../../store/useConfigStore'
 import './RagPage.css'
 
 interface IndexStatus {
@@ -29,6 +38,8 @@ interface IndexStatus {
   buildResult?: { indexed: number; chunks: number } | null
   startedAt?: string | null
   needsRebuild?: boolean
+  legacyLocalIndex?: boolean
+  ragReady?: boolean
   embedMode?: string | null
   model?: string | null
   dimensions?: number | string | null
@@ -44,7 +55,7 @@ interface RagDoc {
   score: number
 }
 
-type RagConfigTab = 'remote' | 'local' | 'cloud'
+type RagConfigTab = 'remote' | 'cloud'
 
 const TYPE_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   article:         { label: '往期文章',   color: 'peach',    icon: <FileText size={13} /> },
@@ -54,19 +65,36 @@ const TYPE_CONFIG: Record<string, { label: string; color: string; icon: React.Re
   zhipu_knowledge: { label: '智谱云知识库', color: 'mint',   icon: <Database size={13} /> },
 }
 
-const PRESET_MODELS = [
-  'embedding-3',
-  'text-embedding-3-small',
-  'text-embedding-3-large',
-  'qwen3-embedding',
-]
-
-const LOCAL_MODEL_PRESETS = [
-  { id: '',                                                    label: 'multilingual-e5-small',              dims: 384,  size: '~120 MB', note: '速度最快',   url: 'https://huggingface.co/intfloat/multilingual-e5-small' },
-  { id: 'Xenova/multilingual-e5-base',                        label: 'multilingual-e5-base',               dims: 768,  size: '~280 MB', note: '质量更高',   url: 'https://huggingface.co/intfloat/multilingual-e5-base' },
-  { id: 'Xenova/multilingual-e5-large',                       label: 'multilingual-e5-large',              dims: 1024, size: '~560 MB', note: '最高质量',   url: 'https://huggingface.co/intfloat/multilingual-e5-large' },
-  { id: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',       label: 'paraphrase-multilingual-MiniLM-L12-v2', dims: 384, size: '~120 MB', note: '句子语义匹配', url: 'https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2' },
-]
+const REMOTE_PRESETS = [
+  {
+    id: 'zhipu',
+    label: '智谱 Embedding-3',
+    url: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'embedding-3',
+    dims: '2048',
+  },
+  {
+    id: 'siliconflow',
+    label: 'SiliconFlow BAAI/bge-m3',
+    url: 'https://api.siliconflow.cn/v1',
+    model: 'BAAI/bge-m3',
+    dims: '',
+  },
+  {
+    id: 'openai-small',
+    label: 'text-embedding-3-small',
+    url: 'https://api.openai.com/v1',
+    model: 'text-embedding-3-small',
+    dims: '',
+  },
+  {
+    id: 'qwen3',
+    label: 'qwen3-embedding',
+    url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'text-embedding-v4',
+    dims: '1024',
+  },
+] as const
 
 const SAMPLE_QUERIES = ['写作结构与选题思路', '复盘与经验总结', '个人成长与方法论']
 
@@ -83,74 +111,69 @@ function fmtCount(value: number | string | null | undefined): string {
 }
 
 export default function RagPage() {
-  const { localConfig } = useConfigStore()
+  const [configTab, setConfigTab] = useState<RagConfigTab>('remote')
 
-  // ── 配置模式：remote | local | cloud ─────────────────────────────────────────
-  const [configTab, setConfigTab] = useState<RagConfigTab>(
-    localConfig.embeddingApiKey ? 'remote' : 'local'
-  )
+  // ── 与 /admin?tab=ai 同步的服务端 RAG 配置 ───────────────────────────────────
+  const [syncedConfig, setSyncedConfig] = useState<SyncedRagConfigPayload | null>(null)
+  const [configLoading, setConfigLoading] = useState(true)
+  const [savingConfig, setSavingConfig] = useState(false)
+  const [testingConn, setTestingConn] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
 
-  // ── 远端 API 配置 ────────────────────────────────────────────────────────────
-  const [embKey,     setEmbKey]     = useState(localConfig.embeddingApiKey       || '')
-  const [embUrl,     setEmbUrl]     = useState(localConfig.embeddingBaseUrl      || 'https://api.openai.com/v1')
-  const [embModel,   setEmbModel]   = useState(localConfig.embeddingModel        || 'text-embedding-3-small')
-  const [embDims,    setEmbDims]    = useState(localConfig.embeddingDimensions   || '')
-  const [embInstr,   setEmbInstr]   = useState(localConfig.embeddingInstruction  || '')
-  const [embHeaders, setEmbHeaders] = useState(localConfig.embeddingExtraHeaders || '')
-  const [headersErr, setHeadersErr] = useState(false)
+  const [embKeyInput, setEmbKeyInput] = useState('')
+  const [clearEmbKey, setClearEmbKey] = useState(false)
+  const [embUrl, setEmbUrl] = useState('https://open.bigmodel.cn/api/paas/v4')
+  const [embModel, setEmbModel] = useState('embedding-3')
+  const [embDims, setEmbDims] = useState('')
+  const [embInstr, setEmbInstr] = useState('')
+  const [embBatchSize, setEmbBatchSize] = useState('8')
+  const [embBatchDelay, setEmbBatchDelay] = useState('300')
 
-  // ── 限流控制 ─────────────────────────────────────────────────────────────────
-  const [embBatchSize,  setEmbBatchSize]  = useState(localConfig.embeddingBatchSize    || '1')
-  const [embBatchDelay, setEmbBatchDelay] = useState(localConfig.embeddingBatchDelayMs || '3000')
-
-  // ── 本地模型与云知识库配置 ────────────────────────────────────────────────────
-  const [localModel, setLocalModel] = useState(localConfig.localEmbeddingModel || '')
-  const [knowledgeMode, setKnowledgeMode] = useState(localConfig.zhipuKnowledgeMode || 'off')
-  const [knowledgeIds, setKnowledgeIds] = useState(localConfig.zhipuKnowledgeIds || '')
-  const [knowledgeRecall, setKnowledgeRecall] = useState(localConfig.zhipuKnowledgeRecallMethod || 'mixed')
-  const [knowledgeRerank, setKnowledgeRerank] = useState(localConfig.zhipuKnowledgeRerank !== false)
-
-  // ── 脏标记 ───────────────────────────────────────────────────────────────────
+  const [knowledgeMode, setKnowledgeMode] = useState<'off' | 'remote' | 'hybrid'>('off')
+  const [knowledgeIds, setKnowledgeIds] = useState('')
+  const [knowledgeRecall, setKnowledgeRecall] = useState<'embedding' | 'keyword' | 'mixed'>('mixed')
+  const [knowledgeRerank, setKnowledgeRerank] = useState(true)
   const [embDirty, setEmbDirty] = useState(false)
 
   // ── 索引状态 ─────────────────────────────────────────────────────────────────
-  const [status,   setStatus]   = useState<IndexStatus | null>(null)
+  const [status, setStatus] = useState<IndexStatus | null>(null)
   const [building, setBuilding] = useState(false)
   const [buildLog, setBuildLog] = useState<{ ok: boolean; msg: string } | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   // ── 搜索 ─────────────────────────────────────────────────────────────────────
-  const [query,     setQuery]     = useState('')
+  const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
-  const [results,   setResults]   = useState<RagDoc[] | null>(null)
+  const [results, setResults] = useState<RagDoc[] | null>(null)
 
-  const usesZhipuEmbedding = embUrl.includes('open.bigmodel.cn') || /^embedding-[23]$/i.test(embModel)
-  const effectiveKey = embKey
-    || (usesZhipuEmbedding ? localConfig.zhipuApiKey : '')
-    || localConfig.articleApiKey
-    || ''
-  const hasKey = !!effectiveKey
+  const hydrateFromServer = useCallback((payload: SyncedRagConfigPayload) => {
+    setSyncedConfig(payload)
+    setEmbUrl(payload.rag.embeddingBaseUrl || 'https://open.bigmodel.cn/api/paas/v4')
+    setEmbModel(payload.rag.embeddingModel || 'embedding-3')
+    setEmbDims(payload.rag.embeddingDimensions || '')
+    setEmbInstr(payload.rag.embeddingInstruction || '')
+    setEmbBatchSize(payload.rag.embeddingBatchSize || '8')
+    setEmbBatchDelay(payload.rag.embeddingBatchDelayMs || '300')
+    setKnowledgeMode(payload.rag.zhipuKnowledgeMode || 'off')
+    setKnowledgeIds(payload.rag.zhipuKnowledgeIds || '')
+    setKnowledgeRecall(payload.rag.zhipuKnowledgeRecallMethod || 'mixed')
+    setKnowledgeRerank(payload.rag.zhipuKnowledgeRerank !== false)
+    setEmbKeyInput('')
+    setClearEmbKey(false)
+    setEmbDirty(false)
+  }, [])
 
-  const headersValid = !embHeaders || (() => {
-    try { JSON.parse(embHeaders); return true } catch { return false }
-  })()
-
-  const embAiConfig = {
-    embeddingApiKey:       effectiveKey,
-    embeddingBaseUrl:      embUrl    || 'https://api.openai.com/v1',
-    embeddingModel:        embModel  || 'text-embedding-3-small',
-    embeddingDimensions:   embDims   ? Number(embDims)        : undefined,
-    embeddingInstruction:  embInstr  || undefined,
-    embeddingExtraHeaders: embHeaders || undefined,
-    localEmbeddingModel:   localModel || undefined,
-    embeddingBatchSize:    embBatchSize  ? Number(embBatchSize)  : undefined,
-    embeddingBatchDelayMs: embBatchDelay ? Number(embBatchDelay) : undefined,
-    zhipuApiKey: localConfig.zhipuApiKey,
-    zhipuKnowledgeMode: knowledgeMode,
-    zhipuKnowledgeIds: knowledgeIds,
-    zhipuKnowledgeRecallMethod: knowledgeRecall,
-    zhipuKnowledgeRerank: knowledgeRerank,
-  }
+  const loadRagConfig = useCallback(async () => {
+    setConfigLoading(true)
+    try {
+      const payload = await fetchRagConfig()
+      hydrateFromServer(payload)
+    } catch {
+      toast.error('读取同步知识库配置失败')
+    } finally {
+      setConfigLoading(false)
+    }
+  }, [hydrateFromServer])
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -173,49 +196,103 @@ export default function RagPage() {
   }, [])
 
   useEffect(() => {
+    void loadRagConfig()
     void fetchStatus()
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
-  }, [fetchStatus])
+  }, [fetchStatus, loadRagConfig])
 
   function startPolling() {
     if (pollRef.current) return
     pollRef.current = setInterval(() => { void fetchStatus() }, 1500)
   }
 
-  function mark() { setEmbDirty(true) }
+  function mark() {
+    setEmbDirty(true)
+    setTestResult(null)
+  }
 
-  function saveEmbConfig() {
-    if (embHeaders && !headersValid) { toast.error('Extra Headers 不是合法的 JSON'); return }
-    updateLocalConfig({
-      embeddingApiKey:       embKey,
-      embeddingBaseUrl:      embUrl,
-      embeddingModel:        embModel,
-      embeddingDimensions:   embDims,
-      embeddingInstruction:  embInstr,
-      embeddingExtraHeaders: embHeaders,
-      localEmbeddingModel:   localModel,
-      embeddingBatchSize:    embBatchSize  || '1',
-      embeddingBatchDelayMs: embBatchDelay || '3000',
-      zhipuKnowledgeMode: knowledgeMode,
-      zhipuKnowledgeIds: knowledgeIds,
-      zhipuKnowledgeRecallMethod: knowledgeRecall,
-      zhipuKnowledgeRerank: knowledgeRerank,
-    })
-    setEmbDirty(false)
-    setHeadersErr(false)
-    toast.success('配置已保存')
+  const canEdit = Boolean(syncedConfig?.canEdit)
+  const usesZhipuEndpoint = embUrl.includes('open.bigmodel.cn') || /^embedding-[23]$/i.test(embModel)
+  const hasSavedEmbKey = Boolean(syncedConfig?.secrets.embeddingApiKey.configured) && !clearEmbKey
+  const hasSavedZhipuKey = Boolean(syncedConfig?.secrets.zhipuApiKey.configured)
+  const ragReady = Boolean(syncedConfig?.ragReady) || Boolean(embKeyInput.trim()) || (usesZhipuEndpoint && hasSavedZhipuKey)
+  const cloudReady =
+    knowledgeMode !== 'off' &&
+    Boolean(knowledgeIds.trim()) &&
+    hasSavedZhipuKey
+
+  async function handleSaveConfig() {
+    if (!canEdit) {
+      toast.warn('仅管理员可修改全站向量配置')
+      return
+    }
+    setSavingConfig(true)
+    try {
+      const saved = await saveRagConfig({
+        rag: {
+          embeddingBaseUrl: embUrl.trim(),
+          embeddingModel: embModel.trim(),
+          embeddingDimensions: embDims.trim(),
+          embeddingInstruction: embInstr.trim(),
+          embeddingBatchSize: embBatchSize.trim() || '8',
+          embeddingBatchDelayMs: embBatchDelay.trim() || '300',
+          allowLocalFallback: false,
+          zhipuKnowledgeMode: knowledgeMode,
+          zhipuKnowledgeIds: knowledgeIds,
+          zhipuKnowledgeRecallMethod: knowledgeRecall,
+          zhipuKnowledgeRerank: knowledgeRerank,
+        },
+        ...(embKeyInput.trim() ? { embeddingApiKey: embKeyInput.trim() } : {}),
+        ...(clearEmbKey ? { clearEmbeddingApiKey: true } : {}),
+      })
+      hydrateFromServer(saved)
+      void fetchServerStatus()
+      void fetchStatus()
+      toast.success('知识库配置已保存，并与「AI 平台配置」实时同步')
+    } catch (e: unknown) {
+      toast.error('保存失败：' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setSavingConfig(false)
+    }
+  }
+
+  async function handleTestConnection() {
+    if (embDirty) {
+      toast.warn('请先点击「保存配置」，再测试连通性')
+      return
+    }
+    setTestingConn(true)
+    setTestResult(null)
+    try {
+      const res = await testRagConnection()
+      setTestResult(res)
+      if (res.ok) toast.success(res.msg)
+      else toast.error(res.msg)
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : '测试请求异常'
+      setTestResult({ ok: false, msg })
+      toast.error(msg)
+    } finally {
+      setTestingConn(false)
+    }
   }
 
   async function handleBuild() {
-    if (!hasKey && !localModel) { toast.error('请先配置 API Key 或选择本地向量模型'); return }
-    if (embDirty) { toast.warn('配置有未保存的改动，请先保存'); return }
+    if (!ragReady) {
+      toast.error('请先配置远端 Embedding API Key（本地模型已下线）')
+      return
+    }
+    if (embDirty) {
+      toast.warn('配置有未保存的改动，请先保存')
+      return
+    }
     setBuilding(true)
     setBuildLog(null)
     try {
       const data = await fetchJson<{ error?: string }>('/api/rag/index', {
-        method:  'POST',
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ aiConfig: embAiConfig }),
+        body: JSON.stringify({}),
       })
       if (data.error) throw new Error(data.error)
       await fetchStatus()
@@ -231,13 +308,19 @@ export default function RagPage() {
   async function handleSearch(overrideQuery?: string) {
     const target = (overrideQuery ?? query).trim()
     if (!target) return
-    const knowledgeReady = knowledgeMode !== 'off' && !!knowledgeIds.trim() && !!localConfig.zhipuApiKey
-    if (!hasKey && !localModel && !knowledgeReady) { toast.error('请先配置本地索引或智谱云知识库'); return }
+    if (!status?.indexed && !cloudReady) {
+      toast.error('请先构建索引或启用智谱云知识库')
+      return
+    }
     if (overrideQuery !== undefined) setQuery(overrideQuery)
     setSearching(true)
     setResults(null)
     try {
-      const data = await searchRagWithModel<{ results: RagDoc[] }>({ query: target, topK: 6, aiConfig: embAiConfig })
+      const data = await searchRagWithModel<{ results: RagDoc[] }>({
+        query: target,
+        topK: 6,
+        aiConfig: {},
+      })
       setResults(data.results)
     } catch (e: unknown) {
       toast.error('搜索失败：' + (e as Error).message)
@@ -247,36 +330,28 @@ export default function RagPage() {
   }
 
   const isBuilding = Boolean(building || status?.building)
-  const canBuild = (hasKey || !!localModel) && !embDirty
-  const cloudReady = knowledgeMode !== 'off' && !!knowledgeIds.trim() && !!localConfig.zhipuApiKey
-  const isCustomLocal = !!localModel && !LOCAL_MODEL_PRESETS.find(m => m.id === localModel)
+  const canBuild = ragReady && !embDirty
   const canSearch = Boolean(status?.indexed || cloudReady)
 
   const activeSourceLabel = knowledgeMode === 'remote'
     ? (cloudReady ? '仅智谱云' : '云知识库待配置')
     : knowledgeMode === 'hybrid'
-      ? (cloudReady ? '本地 + 智谱云' : '仅本地索引')
-      : '本地 HNSWLib'
+      ? (cloudReady ? '远端向量 + 智谱云' : '远端向量索引')
+      : '远端向量索引'
 
-  const currentModelSummary = status?.model && status.model !== 'unknown'
+  const currentModelSummary = status?.indexed && status.embedMode === 'remote' && status.model && status.model !== 'unknown'
     ? `${status.model.split('/').pop()}${status.dimensions != null ? ` · ${status.dimensions} 维` : ''}`
-    : hasKey
-      ? (embModel || 'text-embedding-3-small')
-      : (LOCAL_MODEL_PRESETS.find(m => m.id === localModel)?.label ?? (localModel || 'multilingual-e5-small'))
+    : `${embModel || 'embedding-3'}${embDims ? ` · ${embDims} 维` : ''}`
 
   const footerStatusText = configTab === 'remote'
-    ? (hasKey
-      ? `${embKey ? '专用 Key' : '公共 Key 复用'} · ${embModel || 'text-embedding-3-small'}`
-      : '未配置 Key，将回落至本地模型')
-    : configTab === 'local'
-      ? (localModel
-        ? `已选择：${LOCAL_MODEL_PRESETS.find(m => m.id === localModel)?.label ?? localModel}`
-        : '默认使用 multilingual-e5-small（384 维）')
-      : (cloudReady
-        ? '已就绪 · 文章生成将自动召回云知识片段'
-        : knowledgeMode === 'off'
-          ? '当前未启用智谱云知识库'
-          : '请补充智谱公共 Key 与知识库 ID')
+    ? (ragReady
+      ? `${hasSavedEmbKey ? '已托管专用 Embedding Key' : '已复用智谱公共 Key'} · ${embModel || 'embedding-3'}`
+      : '尚未配置远端 Embedding Key（本地模型已下线）')
+    : (cloudReady
+      ? '已就绪 · 文章生成将自动召回云知识片段'
+      : knowledgeMode === 'off'
+        ? '当前未启用智谱云知识库'
+        : '请先在 AI 平台配置智谱公共 Key 并填写知识库 ID')
 
   return (
     <WorkspaceLayout activePath="/rag" breadcrumb="知识库">
@@ -285,20 +360,31 @@ export default function RagPage() {
           <header className="ws-page-head rp-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">知识库</h1>
-              <p className="ws-page-sub">管理语义向量模型、本地知识索引与智谱云知识库，实时验证往期文章与参考素材召回效果。</p>
+              <p className="ws-page-sub">
+                统一使用远端 Embedding API 与智谱云知识库（本地模型已下线），配置与「AI 平台配置中心」双向实时同步。
+              </p>
             </div>
+            {canEdit && (
+              <div className="ws-page-actions">
+                <Link to="/admin?tab=ai" className="rp-sync-link">
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  已与 AI 平台配置同步
+                  <ExternalLink size={12} aria-hidden="true" />
+                </Link>
+              </div>
+            )}
           </header>
 
           {/* ══ 顶部全宽索引健康概览条 ══ */}
           <section className="rp-hero-card" aria-label="索引状态概览">
             <div className="rp-hero-top">
               <div className="rp-hero-status">
-                <div className={`rp-hero-icon ${isBuilding ? 'is-building' : status?.indexed ? 'is-ready' : 'is-warn'}`}>
+                <div className={`rp-hero-icon ${isBuilding ? 'is-building' : status?.indexed && !status?.legacyLocalIndex ? 'is-ready' : 'is-warn'}`}>
                   {status === null ? (
                     <span className="rp-dot-loading" />
                   ) : isBuilding ? (
                     <RefreshCw size={18} className="rp-spin" />
-                  ) : status.indexed ? (
+                  ) : status.indexed && !status.legacyLocalIndex ? (
                     <CheckCircle size={18} />
                   ) : (
                     <AlertCircle size={18} />
@@ -309,20 +395,18 @@ export default function RagPage() {
                     <h2>
                       {status === null && '正在检查索引状态…'}
                       {status !== null && isBuilding && `索引构建中：${status.progress || '准备中…'}`}
-                      {status !== null && !isBuilding && !status.indexed && '尚未建立本地索引'}
-                      {status !== null && !isBuilding && status.indexed && '本地向量索引已就绪'}
+                      {status !== null && !isBuilding && !status.indexed && '尚未建立向量索引'}
+                      {status !== null && !isBuilding && status.indexed && status.legacyLocalIndex && '旧本地索引待重建'}
+                      {status !== null && !isBuilding && status.indexed && !status.legacyLocalIndex && '远端向量索引已就绪'}
                     </h2>
-                    <span className="rp-model-chip">
-                      {status?.embedMode === 'local' && <Cpu size={11} aria-hidden="true" />}
-                      {currentModelSummary}
-                    </span>
+                    <span className="rp-model-chip">{currentModelSummary}</span>
                   </div>
                   <p className="rp-hero-sub">
                     {status?.building && status.startedAt
                       ? `开始于 ${new Date(status.startedAt).toLocaleTimeString('zh-CN')}`
                       : status?.indexed && status.updatedAt
                         ? `最近更新：${new Date(status.updatedAt).toLocaleString('zh-CN')}`
-                        : '扫描服务端草稿（正文、任务与素材），切片向量化后存入 HNSWLib 供写稿自动召回'}
+                        : '扫描服务端文章与素材，通过远端 Embedding API 切片向量化后存入索引供写稿自动召回'}
                   </p>
                 </div>
               </div>
@@ -335,7 +419,7 @@ export default function RagPage() {
                   onClick={handleBuild}
                   disabled={isBuilding || !canBuild}
                   title={
-                    !hasKey && !localModel ? '请先配置 API Key 或选择本地模型'
+                    !ragReady ? '请先配置远端 Embedding API Key'
                       : embDirty ? '请先保存配置'
                       : ''
                   }
@@ -379,12 +463,18 @@ export default function RagPage() {
 
             <div className="rp-hero-foot">
               <Info size={13} aria-hidden="true" />
-              <span>知识库只索引<strong>服务端存储</strong>的文章（本地草稿不在范围内）；写完新文章或切换向量模型后点击「重新构建」刷新索引。</span>
+              <span>知识库只索引<strong>服务端存储</strong>的文章（本地草稿不在范围内）；为降低服务器内存负载，已全面下线本地 HuggingFace 模型。</span>
             </div>
 
-            {status?.indexed && status?.needsRebuild && !isBuilding && (
+            {status?.indexed && status?.legacyLocalIndex && !isBuilding && (
               <div className="rp-build-log rp-build-log--warn">
-                当前索引为旧版本格式（缺少 meta），检索时会自动兼容，建议点右上角「重新构建」生成完整索引。
+                当前索引文件由已下线的本地模型生成，系统已自动降级为关键词检索以保护服务器内存。配置下方远端 Embedding 后点击「重新构建」即可恢复完整语义检索。
+              </div>
+            )}
+
+            {status?.indexed && status?.needsRebuild && !status?.legacyLocalIndex && !isBuilding && (
+              <div className="rp-build-log rp-build-log--warn">
+                当前索引为旧版本格式（缺少 meta），建议点右上角「重新构建」生成完整索引。
               </div>
             )}
 
@@ -395,19 +485,22 @@ export default function RagPage() {
             )}
           </section>
 
-          {/* ══ 主工作区双栏（左：三合一向量配置 / 右：实时召回调试台） ══ */}
+          {/* ══ 主工作区双栏（左：远端 Embedding + 云知识库 / 右：实时召回调试台） ══ */}
           <div className="rp-workbench">
-            {/* ── 左栏：向量与召回配置 ── */}
             <section className="rp-panel rp-config-panel" aria-label="向量与召回配置">
               <div className="rp-panel-head">
                 <div>
                   <h2 className="rp-panel-title">向量与召回配置</h2>
-                  <p className="rp-panel-desc">统一管理远端 Embedding、本地离线模型与智谱云知识库。</p>
+                  <p className="rp-panel-desc">
+                    {canEdit
+                      ? '直接读写平台级 RAG 配置，与「AI 平台配置 → 向量知识库 RAG」实时同步。'
+                      : '由管理员在「AI 平台配置」统一托管，当前账号可直接重建索引与搜索调试。'}
+                  </p>
                 </div>
-                {embDirty && <span className="rp-badge-dirty">有未保存修改</span>}
+                {embDirty && canEdit && <span className="rp-badge-dirty">有未保存修改</span>}
+                {!canEdit && <span className="rp-topk-pill">平台托管</span>}
               </div>
 
-              {/* 零抖动下划线三标签栏 */}
               <div className="rp-tabs" role="tablist" aria-label="知识库配置分区">
                 <Button
                   variant="plain"
@@ -418,20 +511,8 @@ export default function RagPage() {
                   onClick={() => setConfigTab('remote')}
                 >
                   <Zap size={13} aria-hidden="true" />
-                  远端 API
-                  <span className={`rp-tab-dot ${hasKey ? 'rp-tab-dot--ok' : 'rp-tab-dot--warn'}`} />
-                </Button>
-                <Button
-                  variant="plain"
-                  type="button"
-                  role="tab"
-                  aria-selected={configTab === 'local'}
-                  className={`rp-tab${configTab === 'local' ? ' rp-tab--active' : ''}`}
-                  onClick={() => setConfigTab('local')}
-                >
-                  <Cpu size={13} aria-hidden="true" />
-                  本地模型
-                  {!hasKey && <span className="rp-tab-dot rp-tab-dot--ok" />}
+                  远端 Embedding
+                  <span className={`rp-tab-dot ${ragReady ? 'rp-tab-dot--ok' : 'rp-tab-dot--warn'}`} />
                 </Button>
                 <Button
                   variant="plain"
@@ -448,104 +529,148 @@ export default function RagPage() {
               </div>
 
               <div className="rp-config-body">
-                {/* ── Tab 1: 远端 API ── */}
-                {configTab === 'remote' && (
+                {configLoading ? (
+                  <div className="rp-loading-state">正在同步平台知识库配置…</div>
+                ) : configTab === 'remote' ? (
                   <div className="rp-config-card">
+                    {canEdit && (
+                      <div className="rp-preset-pills" aria-label="快捷模型预设">
+                        {REMOTE_PRESETS.map(preset => {
+                          const active = embModel === preset.model && embUrl.includes(new URL(preset.url).hostname)
+                          return (
+                            <Button
+                              variant="plain"
+                              type="button"
+                              key={preset.id}
+                              className={`rp-preset-pill${active ? ' rp-preset-pill--active' : ''}`}
+                              onClick={() => {
+                                setEmbUrl(preset.url)
+                                setEmbModel(preset.model)
+                                setEmbDims(preset.dims)
+                                mark()
+                              }}
+                            >
+                              {preset.label}
+                            </Button>
+                          )
+                        })}
+                      </div>
+                    )}
+
                     <div className="rp-field-grid">
                       <div className="rp-field rp-field--span2">
-                        <label className="rp-field-label">
-                          API Key
-                          <span className="rp-field-hint">留空时复用同服务商公共 Key；智谱端点自动复用智谱公共 Key</span>
-                        </label>
-                        <Input
-                          className="rp-input rp-input-mono"
-                          type="password"
-                          placeholder={usesZhipuEmbedding && localConfig.zhipuApiKey ? '留空使用智谱公共 Key（已配置）' : localConfig.articleApiKey ? '留空使用文章 Key（已配置）' : 'sk-...'}
-                          value={embKey}
-                          onChange={e => { setEmbKey(e.target.value); mark() }}
-                        />
+                        <div className="rp-field-label-row">
+                          <label className="rp-field-label" htmlFor="rp-emb-key">
+                            Embedding API Key
+                          </label>
+                          <span className={`rp-secret-badge ${clearEmbKey ? 'is-clearing' : hasSavedEmbKey ? 'is-set' : ''}`}>
+                            <KeyRound size={11} aria-hidden="true" />
+                            {clearEmbKey
+                              ? '保存后将清除'
+                              : hasSavedEmbKey
+                                ? `已保存 (${syncedConfig?.secrets.embeddingApiKey.masked})`
+                                : usesZhipuEndpoint && hasSavedZhipuKey
+                                  ? `复用智谱公共 Key (${syncedConfig?.secrets.zhipuApiKey.masked})`
+                                  : '未配置'}
+                          </span>
+                        </div>
+                        <div className="rp-secret-row">
+                          <Input
+                            id="rp-emb-key"
+                            className="rp-input rp-input-mono"
+                            type="password"
+                            autoComplete="new-password"
+                            disabled={!canEdit}
+                            placeholder={
+                              !canEdit
+                                ? '由管理员在服务端加密托管'
+                                : hasSavedEmbKey
+                                  ? '留空保持原密钥不变，输入新值可覆盖'
+                                  : usesZhipuEndpoint && hasSavedZhipuKey
+                                    ? '留空将自动复用智谱公共 Key'
+                                    : 'sk-...'
+                            }
+                            value={embKeyInput}
+                            onChange={e => {
+                              setEmbKeyInput(e.target.value)
+                              if (e.target.value.trim()) setClearEmbKey(false)
+                              mark()
+                            }}
+                          />
+                          {canEdit && syncedConfig?.secrets.embeddingApiKey.configured && (
+                            <Button
+                              variant="plain"
+                              type="button"
+                              className={`rp-clear-btn${clearEmbKey ? ' is-active' : ''}`}
+                              onClick={() => {
+                                setClearEmbKey(v => !v)
+                                setEmbKeyInput('')
+                                mark()
+                              }}
+                              title={clearEmbKey ? '撤销清除' : '清除该密钥'}
+                              aria-label={clearEmbKey ? '撤销清除 Embedding Key' : '清除 Embedding Key'}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="rp-field">
-                        <label className="rp-field-label">
+                        <label className="rp-field-label" htmlFor="rp-emb-url">
                           Base URL
                           <span className="rp-field-hint">OpenAI 兼容接口</span>
                         </label>
                         <Input
+                          id="rp-emb-url"
                           className="rp-input rp-input-mono"
-                          placeholder="https://api.openai.com/v1"
+                          disabled={!canEdit}
+                          placeholder="https://open.bigmodel.cn/api/paas/v4"
                           value={embUrl}
                           onChange={e => { setEmbUrl(e.target.value); mark() }}
                         />
                       </div>
 
                       <div className="rp-field">
-                        <label className="rp-field-label">
+                        <label className="rp-field-label" htmlFor="rp-emb-model">
                           模型
-                          <span className="rp-field-hint">与服务商支持的模型对应</span>
+                          <span className="rp-field-hint">如 embedding-3 / BAAI/bge-m3</span>
                         </label>
                         <Input
+                          id="rp-emb-model"
                           className="rp-input rp-input-mono"
-                          placeholder="text-embedding-3-small"
+                          disabled={!canEdit}
+                          placeholder="embedding-3"
                           value={embModel}
                           onChange={e => { setEmbModel(e.target.value); mark() }}
-                          list="rp-model-list"
                         />
-                        <datalist id="rp-model-list">
-                          {PRESET_MODELS.map(m => <option key={m} value={m} />)}
-                        </datalist>
-                      </div>
-
-                      <div className="rp-field rp-field--span2">
-                        <div className="rp-preset-pills" aria-label="快捷模型预设">
-                          <Button
-                            variant="plain"
-                            type="button"
-                            className={`rp-preset-pill${usesZhipuEmbedding ? ' rp-preset-pill--active' : ''}`}
-                            onClick={() => {
-                              setEmbUrl('https://open.bigmodel.cn/api/paas/v4')
-                              setEmbModel('embedding-3')
-                              setEmbDims('2048')
-                              mark()
-                            }}
-                          >
-                            智谱 Embedding-3
-                          </Button>
-                          {PRESET_MODELS.map(m => (
-                            <Button
-                              variant="plain"
-                              type="button"
-                              key={m}
-                              className={`rp-preset-pill${embModel === m ? ' rp-preset-pill--active' : ''}`}
-                              onClick={() => { setEmbModel(m); mark() }}
-                            >
-                              {m}
-                            </Button>
-                          ))}
-                        </div>
                       </div>
 
                       <div className="rp-field">
-                        <label className="rp-field-label">
-                          Dimensions
-                          <span className="rp-field-hint">留空默认（Qwen3 建议 1024）</span>
+                        <label className="rp-field-label" htmlFor="rp-emb-dims">
+                          输出维度（可选）
+                          <span className="rp-field-hint">留空使用模型默认维度</span>
                         </label>
                         <Input
+                          id="rp-emb-dims"
                           className="rp-input rp-input-mono"
                           type="number"
-                          placeholder="留空使用默认值"
+                          disabled={!canEdit}
+                          placeholder="如 1024 或 2048"
                           value={embDims}
                           onChange={e => { setEmbDims(e.target.value); mark() }}
                         />
                       </div>
 
                       <div className="rp-field">
-                        <label className="rp-field-label">
-                          Instruction
-                          <span className="rp-field-hint">Qwen3-Embedding 可选指令</span>
+                        <label className="rp-field-label" htmlFor="rp-emb-instr">
+                          Instruction（可选）
+                          <span className="rp-field-hint">Qwen3 等模型支持任务指令</span>
                         </label>
                         <Input
+                          id="rp-emb-instr"
                           className="rp-input"
+                          disabled={!canEdit}
                           placeholder="如：检索与以下内容相关的往期文章"
                           value={embInstr}
                           onChange={e => { setEmbInstr(e.target.value); mark() }}
@@ -555,130 +680,54 @@ export default function RagPage() {
 
                     <Collapse
                       className="rp-advanced-collapse"
-                      label={<><SlidersHorizontal size={13} aria-hidden="true" /> 高级参数与限流控制（Extra Headers / 批并发）</>}
+                      label={<><SlidersHorizontal size={13} aria-hidden="true" /> 限流与批处理参数（遇到 429 时调整）</>}
                     >
                       <div className="rp-advanced-body">
-                        <div className="rp-field">
-                          <label className="rp-field-label">
-                            Extra Headers
-                            <span className="rp-field-hint">JSON 格式，如 Gitee AI 的 X-Failover-Enabled</span>
-                          </label>
-                          <Textarea
-                            className={`rp-textarea rp-input-mono${headersErr ? ' rp-textarea--error' : ''}`}
-                            placeholder={'{\n  "X-Failover-Enabled": "true"\n}'}
-                            rows={3}
-                            value={embHeaders}
-                            onChange={e => {
-                              setEmbHeaders(e.target.value); mark()
-                              setHeadersErr(e.target.value !== '' && (() => { try { JSON.parse(e.target.value); return false } catch { return true } })())
-                            }}
-                          />
-                          {headersErr && <span className="rp-field-error">不是合法的 JSON</span>}
-                        </div>
-
-                        <div className="rp-rate-limit">
-                          <div className="rp-rate-limit-head">
-                            <Zap size={13} />
-                            限流控制
-                            <span className="rp-field-hint">遇到 429 配额超限时调小并发、调大延迟</span>
+                        <div className="rp-rate-limit-fields">
+                          <div className="rp-field">
+                            <label className="rp-field-label">
+                              批并发数
+                              <span className="rp-field-hint">默认 8</span>
+                            </label>
+                            <Input
+                              className="rp-input rp-input-mono"
+                              type="number"
+                              min={1}
+                              max={128}
+                              disabled={!canEdit}
+                              value={embBatchSize}
+                              onChange={e => { setEmbBatchSize(e.target.value); mark() }}
+                            />
                           </div>
-                          <div className="rp-rate-limit-fields">
-                            <div className="rp-field">
-                              <label className="rp-field-label">
-                                批并发数
-                                <span className="rp-field-hint">默认 1</span>
-                              </label>
-                              <Input
-                                className="rp-input rp-input-mono"
-                                type="number" min={1} max={128}
-                                value={embBatchSize}
-                                onChange={e => { setEmbBatchSize(e.target.value); mark() }}
-                              />
-                            </div>
-                            <div className="rp-field">
-                              <label className="rp-field-label">
-                                批次延迟 (ms)
-                                <span className="rp-field-hint">默认 3000</span>
-                              </label>
-                              <Input
-                                className="rp-input rp-input-mono"
-                                type="number" min={0} max={10000}
-                                value={embBatchDelay}
-                                onChange={e => { setEmbBatchDelay(e.target.value); mark() }}
-                              />
-                            </div>
+                          <div className="rp-field">
+                            <label className="rp-field-label">
+                              批次延迟 (ms)
+                              <span className="rp-field-hint">默认 300</span>
+                            </label>
+                            <Input
+                              className="rp-input rp-input-mono"
+                              type="number"
+                              min={0}
+                              max={10000}
+                              disabled={!canEdit}
+                              value={embBatchDelay}
+                              onChange={e => { setEmbBatchDelay(e.target.value); mark() }}
+                            />
                           </div>
                         </div>
                       </div>
                     </Collapse>
-                  </div>
-                )}
 
-                {/* ── Tab 2: 本地模型（2×2 紧凑卡片网格） ── */}
-                {configTab === 'local' && (
-                  <div className="rp-config-card">
-                    <p className="rp-local-desc">
-                      无远端 API Key 时自动使用本地模型（<code>@xenova/transformers</code>），首次运行自动下载权重。切换模型后请重建索引。
-                    </p>
-
-                    <div className="rp-local-grid">
-                      {LOCAL_MODEL_PRESETS.map(m => {
-                        const isActive = localModel === m.id
-                        return (
-                          <label
-                            key={m.id}
-                            className={`rp-local-card${isActive ? ' rp-local-card--active' : ''}`}
-                            onClick={() => { setLocalModel(m.id); mark() }}
-                          >
-                            <div className="rp-local-card-top">
-                              <span className={`rp-radio-dot${isActive ? ' rp-radio-dot--on' : ''}`} />
-                              <span className="rp-local-model-name" title={m.label}>
-                                {m.label}
-                              </span>
-                              {m.id === '' && <span className="rp-local-model-tag rp-local-model-tag--default">默认</span>}
-                              <a
-                                href={m.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rp-local-model-link"
-                                onClick={e => e.stopPropagation()}
-                              >
-                                <ExternalLink size={11} />HF
-                              </a>
-                            </div>
-                            <div className="rp-local-card-meta">
-                              <span>{m.dims} 维</span>
-                              <span>{m.size}</span>
-                              <span>{m.note}</span>
-                            </div>
-                          </label>
-                        )
-                      })}
-                    </div>
-
-                    <div className={`rp-local-custom${isCustomLocal ? ' rp-local-custom--active' : ''}`}>
-                      <div className="rp-local-custom-head">
-                        <span className={`rp-radio-dot${isCustomLocal ? ' rp-radio-dot--on' : ''}`} />
-                        <span className="rp-local-custom-title">自定义模型 ID</span>
-                        <span className="rp-field-hint">
-                          需 <code>Xenova/</code> 前缀 ·{' '}
-                          <a href="https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction" target="_blank" rel="noreferrer" className="rp-inline-link">
-                            浏览 Transformers.js 模型
-                          </a>
+                    {testResult && (
+                      <div className={`rp-build-log${testResult.ok ? '' : ' rp-build-log--error'}`}>
+                        <span className="rp-test-inline">
+                          {testResult.ok ? <CheckCircle size={14} /> : <XCircle size={14} />}
+                          {testResult.msg}
                         </span>
                       </div>
-                      <Input
-                        className="rp-input rp-input-mono"
-                        placeholder="Xenova/your-model"
-                        value={isCustomLocal ? localModel : ''}
-                        onChange={e => { setLocalModel(e.target.value); mark() }}
-                      />
-                    </div>
+                    )}
                   </div>
-                )}
-
-                {/* ── Tab 3: 智谱云知识库 ── */}
-                {configTab === 'cloud' && (
+                ) : (
                   <div className="rp-config-card">
                     <div className="rp-field-grid">
                       <div className="rp-field">
@@ -688,12 +737,13 @@ export default function RagPage() {
                         </label>
                         <SelectField
                           className="rp-input"
+                          disabled={!canEdit}
                           value={knowledgeMode}
                           onChange={event => { setKnowledgeMode(event.target.value as typeof knowledgeMode); mark() }}
                         >
-                          <option value="off">关闭，仅使用本地索引</option>
+                          <option value="off">关闭，仅使用远端向量索引</option>
                           <option value="remote">仅智谱云知识库</option>
-                          <option value="hybrid">智谱云知识库 + 本地索引</option>
+                          <option value="hybrid">智谱云知识库 + 远端向量索引</option>
                         </SelectField>
                       </div>
                       <div className="rp-field">
@@ -702,7 +752,7 @@ export default function RagPage() {
                           className="rp-input"
                           value={knowledgeRecall}
                           onChange={event => { setKnowledgeRecall(event.target.value as typeof knowledgeRecall); mark() }}
-                          disabled={knowledgeMode === 'off'}
+                          disabled={!canEdit || knowledgeMode === 'off'}
                         >
                           <option value="mixed">混合检索</option>
                           <option value="embedding">向量检索</option>
@@ -720,7 +770,7 @@ export default function RagPage() {
                           placeholder="knowledge-id-1, knowledge-id-2"
                           value={knowledgeIds}
                           onChange={event => { setKnowledgeIds(event.target.value); mark() }}
-                          disabled={knowledgeMode === 'off'}
+                          disabled={!canEdit || knowledgeMode === 'off'}
                         />
                       </div>
                       <label className="rp-checkbox-card rp-field--span2">
@@ -728,7 +778,7 @@ export default function RagPage() {
                           type="checkbox"
                           checked={knowledgeRerank}
                           onChange={event => { setKnowledgeRerank(event.target.checked); mark() }}
-                          disabled={knowledgeMode === 'off'}
+                          disabled={!canEdit || knowledgeMode === 'off'}
                         />
                         <div className="rp-local-model-info">
                           <div className="rp-local-model-name rp-local-model-name--sans">启用智谱 Rerank 重排</div>
@@ -746,12 +796,32 @@ export default function RagPage() {
               </div>
 
               <footer className="rp-config-footer">
-                <span className={`rp-config-status${configTab === 'remote' && !hasKey ? ' rp-config-status--warn' : ''}`}>
+                <span className={`rp-config-status${configTab === 'remote' && !ragReady ? ' rp-config-status--warn' : ''}`}>
                   {footerStatusText}
                 </span>
-                <Button variant="brand" type="button" onClick={saveEmbConfig} disabled={!embDirty}>
-                  保存配置
-                </Button>
+                {canEdit && (
+                  <div className="rp-footer-btns">
+                    {configTab === 'remote' && (
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        onClick={() => void handleTestConnection()}
+                        disabled={testingConn || savingConfig}
+                      >
+                        {testingConn ? <Loader2 size={14} className="rp-spin" /> : <Check size={14} />}
+                        测试连通
+                      </Button>
+                    )}
+                    <Button
+                      variant="brand"
+                      type="button"
+                      onClick={() => void handleSaveConfig()}
+                      disabled={!embDirty || savingConfig}
+                    >
+                      {savingConfig ? '保存中…' : '保存并同步'}
+                    </Button>
+                  </div>
+                )}
               </footer>
             </section>
 
@@ -839,15 +909,15 @@ export default function RagPage() {
                     <li>
                       <span className="rp-step-num">1</span>
                       <div>
-                        <strong>选择向量模型</strong>
-                        <p>配置远端 API Key 质量最佳；无 Key 时自动使用左侧本地模型。</p>
+                        <strong>配置远端 Embedding API</strong>
+                        <p>推荐智谱 <code>embedding-3</code> 或 SiliconFlow <code>BAAI/bge-m3</code>，与平台 AI 配置双向同步。</p>
                       </div>
                     </li>
                     <li>
                       <span className="rp-step-num">2</span>
                       <div>
                         <strong>构建 HNSWLib 索引</strong>
-                        <p>自动切片 <code>article_raw.md</code> / <code>task.md</code> / <code>materials.md</code> 并生成向量索引。</p>
+                        <p>自动切片 <code>article_raw.md</code> / <code>task.md</code> / <code>materials.md</code> 并生成高精向量索引。</p>
                       </div>
                     </li>
                     <li>
