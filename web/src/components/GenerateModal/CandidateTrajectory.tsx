@@ -1,6 +1,6 @@
 import Button from "../Button/Button"
 import { useState } from "react"
-import { Activity, BookOpen, CheckCircle, Circle, FileText, Globe, Image, Loader2, Monitor, Pencil, Search, SlidersHorizontal, ClipboardList, Sparkles, Terminal } from "lucide-react"
+import { Activity, BookOpen, CheckCircle, Circle, Eye, FileText, Globe, Image, Loader2, Monitor, Pencil, Search, SlidersHorizontal, ClipboardList, Sparkles, Terminal, Zap } from "lucide-react"
 import type { CandidateTraceStep, GenerationCandidate } from "../../../shared/generationCandidate"
 import SourceList from "./SourceList"
 import "./CandidateTrajectory.css"
@@ -13,7 +13,7 @@ interface CandidateTrajectoryProps {
 const ICONS = {
   context: FileText, history: BookOpen, decision: SlidersHorizontal, search: Search,
   read: Globe, find: Search, outline: FileText, write: Pencil, review: ClipboardList, edit: Sparkles, verify: CheckCircle,
-  browser: Monitor, terminal: Terminal, image: Image,
+  browser: Monitor, vision: Eye, terminal: Terminal, image: Image,
 }
 
 const LABELS = {
@@ -72,10 +72,28 @@ export default function CandidateTrajectory({ candidate, now }: CandidateTraject
       </div>
       {selectedId && live && <Button onClick={() => setSelectedId("")}>跟随最新</Button>}
     </div>
+    {candidate.harnessMetrics && (
+      <div className="ct-harness-bar" aria-label="Agent Harness 运行指标">
+        <span className={`ct-harness-engine${candidate.harnessMetrics.engine === "native-parallel" ? " is-parallel" : ""}`}>
+          <Zap size={12} aria-hidden="true" />
+          {candidate.harnessMetrics.engine === "native-parallel" ? "原生并行 Harness" : "经典单步模式"}
+        </span>
+        <span>工具调用 {candidate.harnessMetrics.toolCallsTotal} 次</span>
+        {candidate.harnessMetrics.parallelBatches > 0 && (
+          <span>并行波次 {candidate.harnessMetrics.parallelBatches} 批（最高 {candidate.harnessMetrics.maxBatchSize} 并发）</span>
+        )}
+        {candidate.harnessMetrics.visualObservations > 0 && (
+          <span>多模态看图 {candidate.harnessMetrics.visualObservations} 帧</span>
+        )}
+        {candidate.harnessMetrics.thinkingTurns > 0 && (
+          <span>深度思考 {candidate.harnessMetrics.thinkingTurns} 轮</span>
+        )}
+      </div>
+    )}
     <div className="ct-overview">
       <div className="ct-stages" aria-label="写作阶段">
         {([
-          ["找资料", ["context", "history", "search", "read", "find", "decision", "browser", "terminal"]],
+          ["找资料", ["context", "history", "search", "read", "find", "decision", "browser", "vision", "terminal"]],
           ["配图", ["image"]],
           ["写初稿", ["write"]],
           ["审稿", ["review"]],

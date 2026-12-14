@@ -54,3 +54,32 @@
 .ct-stage[aria-pressed="true"] { border-color: var(--color-brand-teal); }
 .ct-track button[data-status="changes_requested"] { background: #cd9b54; }
 .ct-step-icon[data-status="changes_requested"] { color: #956211; }
+.ct-track button[data-kind="vision"] { background: var(--brand-600); }
+.ct-harness-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--neutral-50);
+  font-size: 11.5px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ct-harness-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--rounded-pill);
+  background: var(--neutral-150);
+  color: var(--color-body-strong);
+  font-weight: 600;
+}
+.ct-harness-engine.is-parallel {
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-800);
+}

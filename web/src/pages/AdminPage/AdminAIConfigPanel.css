@@ -501,6 +501,51 @@
   text-underline-offset: 2px;
 }
 
+/* ---- Agent Harness Capabilities & Controls Card ---- */
+.aic-harness-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-md);
+  background: var(--neutral-50);
+}
+
+.aic-harness-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aic-harness-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-800);
+}
+
+.aic-harness-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--rounded-pill);
+  border: 1px solid var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.aic-harness-thinking-field {
+  justify-content: flex-start;
+}
+
 /* ---- Segmented Group Filter for Image Pool ---- */
 .aic-seg {
   display: inline-flex;

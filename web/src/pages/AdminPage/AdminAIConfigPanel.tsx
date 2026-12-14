@@ -12,6 +12,7 @@ import {
   Loader2,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
   User,
   XCircle,
@@ -25,6 +26,11 @@ import {
   inspectLegacyBrowserAiConfig,
   type LegacyBrowserAiSnapshot,
 } from "../../utils/migrateLegacyBrowserAiConfig"
+import {
+  DEEPSEEK_MODEL_PRESETS,
+  resolveModelCapabilities,
+  type AgentHarnessMode,
+} from "../../../shared/modelCapabilities"
 import {
   IMAGE_PROVIDER_CATALOG,
   type PlatformAIConfigUpdateInput,
@@ -541,13 +547,47 @@ export default function AdminAIConfigPanel() {
                     <h4 className="aic-subhead">主力写作模型与当前凭据</h4>
                     <span className="aic-subhead-note">当前主力：{ARTICLE_PROVIDER_SHORT_LABELS[view.writing.articleProvider]}</span>
                   </div>
+                  {view.writing.articleProvider === "deepseek" && (
+                    <div className="aic-rag-presets">
+                      <span className="aic-rag-presets-label">DeepSeek 官方模型：</span>
+                      {DEEPSEEK_MODEL_PRESETS.map(preset => (
+                        <Button
+                          key={preset.id}
+                          variant="plain"
+                          type="button"
+                          className={`aic-rag-preset-pill${view.writing.articleModel === preset.id ? " is-active" : ""}`}
+                          title={preset.tagline}
+                          onClick={() => patchView(v => ({
+                            ...v,
+                            writing: {
+                              ...v.writing,
+                              articleModel: preset.id,
+                              articleBaseUrl: "https://api.deepseek.com",
+                            },
+                          }))}
+                        >
+                          {preset.label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                   <div className="aic-grid">
                     <div className="aic-field">
                       <label>主力文章服务商</label>
                       <Select
                         label="主力文章服务商"
                         value={view.writing.articleProvider}
-                        onValueChange={val => patchView(v => ({ ...v, writing: { ...v.writing, articleProvider: val as PlatformArticleProvider } }))}
+                        onValueChange={val => {
+                          const nextProvider = val as PlatformArticleProvider
+                          patchView(v => ({
+                            ...v,
+                            writing: {
+                              ...v.writing,
+                              articleProvider: nextProvider,
+                              ...(nextProvider === "deepseek" ? { articleModel: "deepseek-flash", articleBaseUrl: "https://api.deepseek.com" } : {}),
+                            },
+                          }))
+                        }}
                         options={ARTICLE_PROVIDER_OPTIONS}
                       />
                     </div>
@@ -557,9 +597,9 @@ export default function AdminAIConfigPanel() {
                         id="aic-article-model"
                         value={view.writing.articleModel}
                         onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, articleModel: e.target.value } }))}
-                        placeholder="deepseek-chat / claude-sonnet / gpt-4o"
+                        placeholder="deepseek-flash / claude-sonnet-4 / gpt-5"
                       />
-                      <small className="aic-field-hint">负责提纲策划与正文生成</small>
+                      <small className="aic-field-hint">负责提纲策划、多模态视觉自检与正文生成</small>
                     </div>
                     <div className="aic-field">
                       <label htmlFor="aic-article-base-url">API Base URL</label>
@@ -567,7 +607,7 @@ export default function AdminAIConfigPanel() {
                         id="aic-article-base-url"
                         value={view.writing.articleBaseUrl}
                         onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, articleBaseUrl: e.target.value } }))}
-                        placeholder="https://api.deepseek.com/v1"
+                        placeholder="https://api.deepseek.com"
                       />
                     </div>
                     {renderSecretField(
@@ -589,6 +629,70 @@ export default function AdminAIConfigPanel() {
                     )}
                   </div>
                 </div>
+
+                {/* ── 前沿模型能力与 DeepSeek Harness 执行策略 ── */}
+                {(() => {
+                  const caps = resolveModelCapabilities(
+                    view.writing.articleProvider,
+                    view.writing.articleModel,
+                    view.writing.articleBaseUrl,
+                  )
+                  return (
+                    <div className="aic-subsection aic-subsection--divided">
+                      <div className="aic-subhead-row">
+                        <h4 className="aic-subhead">Agent Harness 引擎与多模态适配</h4>
+                        <span className="aic-subhead-note">已识别：{caps.displayLabel}</span>
+                      </div>
+                      <div className="aic-harness-card">
+                        <div className="aic-harness-badges" aria-label="模型前沿能力">
+                          <span className="aic-harness-lead">
+                            <Sparkles size={13} aria-hidden="true" />
+                            自动激活能力
+                          </span>
+                          {caps.badges.map(badge => (
+                            <span key={badge} className="aic-harness-badge">{badge}</span>
+                          ))}
+                        </div>
+                        <div className="aic-grid">
+                          <div className="aic-field">
+                            <label>调研与工具调度引擎</label>
+                            <Select
+                              label="调研与工具调度引擎"
+                              value={view.writing.harnessMode || "auto"}
+                              onValueChange={val => patchView(v => ({
+                                ...v,
+                                writing: { ...v.writing, harnessMode: val as AgentHarnessMode },
+                              }))}
+                              options={[
+                                { value: "auto", label: "自动适配（前沿模型启用原生并行工具调用）" },
+                                { value: "parallel", label: "强制原生并行工具调用（DeepSeek Harness）" },
+                                { value: "classic", label: "经典 JSON 单步模式（兼容旧中转站）" },
+                              ]}
+                            />
+                            <small className="aic-field-hint">
+                              同轮只读搜索/读页/看图并发执行，并采用追加式日志提升 KV-Cache 命中率
+                            </small>
+                          </div>
+                          <div className="aic-field aic-harness-thinking-field">
+                            <label>深度思考（Thinking Mode）</label>
+                            <Checkbox
+                              checked={view.writing.enableThinking !== false}
+                              onCheckedChange={checked => patchView(v => ({
+                                ...v,
+                                writing: { ...v.writing, enableThinking: Boolean(checked) },
+                              }))}
+                            >
+                              在多轮调研、视觉自检、提纲与事实核查启用深度思考
+                            </Checkbox>
+                            <small className="aic-field-hint">
+                              自动保留并回传 assistant.reasoning_content，兼容 DeepSeek V4.1-Flash 多轮工具链
+                            </small>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })()}
 
                 <div className="aic-subsection aic-subsection--divided">
                   <h4 className="aic-subhead">分阶段模型路由（可选）</h4>

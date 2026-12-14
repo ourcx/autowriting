@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import sharp from "sharp"
 import { z } from "zod"
 import type { Frame, Page } from "playwright"
 import { WRITING_TERMINAL_IMAGE } from "./config.ts"
@@ -274,12 +275,100 @@ export class WritingToolSession {
     return this.snapshot()
   }
 
-  async scroll(direction: "down" | "up"): Promise<WritingPageSnapshot> {
+  async scroll(direction: "down" | "up", amount = 800): Promise<WritingPageSnapshot> {
     this.available()
     if (!this.page) throw new WritingToolError("请先打开网页")
-    await this.page.evaluate(value => window.scrollBy(0, value === "down" ? 800 : -800), direction)
+    const distance = Math.max(250, Math.min(1400, Math.round(amount || 800)))
+    await this.page.evaluate(delta => window.scrollBy(0, delta), direction === "down" ? distance : -distance)
+    await this.page.waitForTimeout(250)
     await this.handleVerification()
     return this.snapshot()
+  }
+
+  /**
+   * CUA 风格视觉坐标点击（仅限公开非表单交互区域：图表标签页、折叠面板、画布按钮等）
+   */
+  async clickCoordinates(x: number, y: number): Promise<WritingPageSnapshot> {
+    this.available()
+    if (!this.page) throw new WritingToolError("请先打开网页")
+    const safeX = Math.max(1, Math.min(1278, Math.round(x)))
+    const safeY = Math.max(1, Math.min(898, Math.round(y)))
+    const blocked = await this.page.evaluate(({ px, py }) => {
+      const target = document.elementFromPoint(px, py) as HTMLElement | null
+      if (!target) return false
+      return Boolean(target.closest("form, input[type='password'], input[type='email'], input[type='tel'], button[type='submit']"))
+    }, { px: safeX, py: safeY }).catch(() => false)
+    if (blocked) {
+      throw new WritingToolError("该坐标位于表单提交或登录输入区域，已跳过点击")
+    }
+    await this.page.mouse.click(safeX, safeY, { delay: 60 })
+    await this.page.waitForLoadState("networkidle", { timeout: 2500 }).catch(() => {})
+    await this.page.waitForTimeout(200)
+    await this.handleVerification()
+    return this.snapshot()
+  }
+
+  /**
+   * CUA 风格视觉坐标悬停并返回最新视口画面（用于读取交互图表 Tooltip / 动态浮层数值）
+   */
+  async hoverCoordinates(x: number, y: number): Promise<{ dataUrl: string; url: string; title: string }> {
+    this.available()
+    if (!this.page) throw new WritingToolError("请先打开网页")
+    const safeX = Math.max(1, Math.min(1278, Math.round(x)))
+    const safeY = Math.max(1, Math.min(898, Math.round(y)))
+    await this.page.mouse.move(safeX, safeY, { steps: 8 })
+    await this.page.waitForTimeout(280)
+    return this.viewViewport()
+  }
+
+  /**
+   * 捕获当前浏览器视口压缩帧（不占用文章配图配额），直接送入多模态视觉模型观察图表、排版与交互坐标
+   */
+  async viewViewport(): Promise<{ dataUrl: string; url: string; title: string }> {
+    this.available()
+    if (!this.page) throw new WritingToolError("请先打开网页")
+    if (await this.verificationVisible()) throw new WritingToolError("当前页面存在验证遮罩，无法作为有效视觉观察")
+    const url = publicSourceUrl(this.page.url()) || this.browser?.sourceUrl || ""
+    const title = (await this.page.title()).slice(0, 180)
+    const raw = await this.page.screenshot({ type: "jpeg", quality: 80, animations: "disabled", timeout: 8000 })
+    const compressed = await sharp(raw)
+      .resize({ width: 1024, height: 720, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 76 })
+      .toBuffer()
+    return {
+      dataUrl: `data:image/jpeg;base64,${compressed.toString("base64")}`,
+      url,
+      title,
+    }
+  }
+
+  /**
+   * 调研期多模态看图：按候选图片编号 I1..In 拉取并压缩为 768px 视觉帧，供 DeepSeek V4.1-Flash 读取图中数字、图表与画面信息
+   */
+  async inspectImageById(id: string): Promise<{ image: WritingPageImage; dataUrl: string; width: number; height: number }> {
+    this.available()
+    const image = this.images.find(item => item.id === id)
+    if (!image) throw new WritingToolError(`未找到编号为 ${id} 的候选图片`)
+    const buffer = image.screenshot || await readPublicBytes(await fetchPublicUrl(image.url, {
+      signal: AbortSignal.any([this.signal, AbortSignal.timeout(15_000)]),
+      headers: { Accept: "image/*", Referer: image.sourceUrl, "User-Agent": "Mozilla/5.0" },
+    }), 8 * 1024 * 1024)
+    const decoded = sharp(buffer, { limitInputPixels: 40_000_000 })
+    const metadata = await decoded.metadata()
+    if (!metadata.width || !metadata.height || metadata.width < 120 || metadata.height < 80) {
+      throw new WritingToolError(`图片 ${id} 尺寸过小，无有效视觉信息`)
+    }
+    const resized = await decoded
+      .rotate()
+      .resize({ width: 768, height: 768, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 75 })
+      .toBuffer()
+    return {
+      image,
+      dataUrl: `data:image/jpeg;base64,${resized.toString("base64")}`,
+      width: metadata.width,
+      height: metadata.height,
+    }
   }
 
   async snapshot(): Promise<WritingPageSnapshot> {

@@ -312,15 +312,14 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
               options={[2, 3, 4, 5, 6, 7, 8].map(value => ({ value: String(value), label: `${value} 张` }))} />
           </fieldset>}
           <div className="gc-tool-options">
-            <Checkbox checked={browserTools} onCheckedChange={setBrowserTools}>浏览器查资料及处理验证码</Checkbox>
-            <Checkbox checked={terminalTools} onCheckedChange={setTerminalTools}>终端整理资料</Checkbox>
+            <Checkbox checked={browserTools} onCheckedChange={setBrowserTools}>浏览器操控与多模态视觉看图</Checkbox>
+            <Checkbox checked={terminalTools} onCheckedChange={setTerminalTools}>离线终端整理数据（按需加载）</Checkbox>
           </div>
         </div>
         <div className="gc-settings-notes">
           <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "真实图片不足时将自动调用平台已配置的生图模型（通义万相 / 豆包 / 智谱 / SiliconFlow 等）补图，并在图注明示 AI 生成。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
           {writingMode === "image_story" && <p>默认目标 6 张图，要求模型至少配 2 张；正文以 300–600 字为目标。缺图不会中断正文生成。</p>}
-          <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。生成开始时，AI 会按实际内容场景建立 Markdown 目录和文件；写作时只读取当前任务需要的文件，原素材不会被修改。</p>
-          <p>先查历史文章和公开网页，再写作、审稿和优化。浏览器验证码处理需要当前模型支持看图。</p>
+          <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。前沿模型（如 DeepSeek V4.1 Flash）将自动启用并行工具波次、多模态看图读表与深度思考，显著缩短调研等待时间。</p>
         </div>
       </div>}
             {view === "trace" && active && <CandidateTrajectory key={active.id} candidate={active} now={now} />}

@@ -15,7 +15,8 @@ import { logger } from "../logger.ts"
 import { buildWritingContext } from "../writingContext.ts"
 import { hasArticleApiKey } from "./providerKeys.ts"
 import { prepareArticleWriting, taskRestrictsWebResearch, WritingAgentModelError, type StartWritingStep, type WritingAgentMessage } from "../articleWritingAgent.ts"
-import { DEFAULT_WRITING_BUDGET } from "../writing/contextBudget.ts"
+import { resolveWritingBudget } from "../writing/contextBudget.ts"
+import type { HarnessModelTurnRequest, HarnessModelTurnResponse } from "../agentHarness/types.ts"
 import { HUMAN_VOICE_DRAFT_DIRECTIVE } from "../writing/humanVoicePolicy.ts"
 import { buildCandidateQualityReport } from "../writing/qualityEvaluator.ts"
 import { buildCandidateSearchQuery, findWritingExamples } from "../rag.ts"
@@ -133,12 +134,22 @@ export async function streamCandidate(userId: string, articleId: string, id: str
       temperature = 0.2,
       stage: "research" | "draft" | "polish" = "draft",
       metricStage: CandidateStageMetric["stage"] = "research",
+      thinkingOverride?: boolean,
     ) {
       const client = stage === "research" ? researchClient : stage === "polish" ? polishClient : draftClient
       const startedAt = Date.now()
+      const useThinking =
+        thinkingOverride !== undefined
+          ? thinkingOverride && client.capabilities.thinkingProtocol === "deepseek"
+          : false
       try {
         // 由上游决定输出额度。这里设置的是连接等待时间，不给各阶段另加输出长度限制。
-        const { data } = await client.complete({ messages, temperature }, 1, timeout, controller.signal)
+        const { data } = await client.complete(
+          { messages, temperature, ...(useThinking ? { thinking: true } : {}) },
+          1,
+          timeout,
+          controller.signal,
+        )
         const usage = data.usage
         if (usage) {
           try {
@@ -165,6 +176,60 @@ export async function streamCandidate(userId: string, articleId: string, id: str
       } catch (error) {
         controller.signal.throwIfAborted()
         // 只向轨迹透露安全的错误类别，不保存上游请求、响应体或密钥。
+        if (error instanceof DeepSeekError || error instanceof BrowserModelError) throw new WritingAgentModelError(error.message)
+        if (axios.isAxiosError(error)) {
+          if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") throw new WritingAgentModelError("模型请求超时。")
+          const status = error.response?.status
+          if (status) throw new WritingAgentModelError(`模型请求失败（HTTP ${status}）。`)
+        }
+        throw error
+      }
+    }
+
+    async function completeHarnessTurn(req: HarnessModelTurnRequest): Promise<HarnessModelTurnResponse> {
+      const client = researchClient
+      const startedAt = Date.now()
+      try {
+        const { data } = await client.complete(
+          {
+            messages: req.messages,
+            tools: req.tools,
+            parallel_tool_calls: req.parallelToolCalls,
+            thinking: req.thinking,
+            temperature: 0.2,
+          },
+          1,
+          req.thinking ? 120_000 : 75_000,
+          req.signal,
+        )
+        const usage = data.usage
+        if (usage) {
+          try {
+            recordTokenUsage({
+              articleId, userId, model: client.model, operation: "generate",
+              inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens, totalTokens: usage.total_tokens,
+            })
+          } catch { logger.warn("GENERATION", "并行调研模型用量记录失败", { articleId, candidateId: id }) }
+        }
+        pushStageMetric({
+          stage: "research",
+          model: client.model,
+          durationMs: Date.now() - startedAt,
+          inputTokens: usage?.prompt_tokens,
+          outputTokens: usage?.completion_tokens,
+        })
+        const choice = data.choices?.[0]
+        if (choice?.finish_reason === "length") throw new WritingAgentModelError("上游模型返回了长度截断，可能达到输出额度或上下文限制。")
+        if (choice?.finish_reason === "content_filter") throw new WritingAgentModelError("模型未通过内容审核。")
+        const msg = choice?.message
+        return {
+          content: typeof msg?.content === "string" ? msg.content : "",
+          reasoningContent: typeof msg?.reasoning_content === "string" ? msg.reasoning_content : undefined,
+          toolCalls: Array.isArray(msg?.tool_calls) ? msg.tool_calls : [],
+          finishReason: choice?.finish_reason,
+        }
+      } catch (error) {
+        req.signal.throwIfAborted()
         if (error instanceof DeepSeekError || error instanceof BrowserModelError) throw new WritingAgentModelError(error.message)
         if (axios.isAxiosError(error)) {
           if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") throw new WritingAgentModelError("模型请求超时。")
@@ -252,21 +317,28 @@ export async function streamCandidate(userId: string, articleId: string, id: str
         sources: examples.map(row => ({ title: row.title, articleId: row.id })),
       })
       const web = createWritingWebResearch(config)
+      const dynamicBudget = resolveWritingBudget(draftClient.capabilities)
+      const enableThinking = config.enableThinking !== false
       const prepared = await prepareArticleWriting({
         task: input.task, materials: materialLibrary?.index || input.materials, sourceArticle: hasSourceArticle ? sourceArticle : "",
         materialSections: materialLibrary?.sections,
         materialsOriginalLength: input.materialsOriginalLength,
         platform: candidate.platform, examples, writingContext: context, web, progress, startStep, signal: controller.signal,
         explorationPreset: candidate.explorationPreset,
-        contextBudget: DEFAULT_WRITING_BUDGET,
+        contextBudget: dynamicBudget,
+        capabilities: researchClient.capabilities,
+        harnessMode: config.harnessMode ?? "auto",
+        enableThinking,
+        completeWithTools: completeHarnessTurn,
         tools, imageCount: !restrictWeb && input.imageMode !== "none" && input.imageMode ? input.imageCount : undefined,
         complete: (messages, phase) => completeStep(
           messages,
           "generate",
-          60_000,
+          phase === "outline" && enableThinking ? 100_000 : 60_000,
           phase === "outline" ? 0.55 : 0.2,
           phase === "outline" ? "draft" : "research",
           phase === "outline" ? "outline" : "research",
+          phase === "outline" ? enableThinking : false,
         ),
       })
       controller.signal.throwIfAborted()
@@ -275,6 +347,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
       candidate.quoteSourceRanges = prepared.quoteSourceRanges
       candidate.referenceArticleIds = prepared.referenceArticleIds
       candidate.researchSources = prepared.sources
+      candidate.harnessMetrics = prepared.harnessMetrics
       checkpoint()
       send("candidate", { candidate: publicCandidate(candidate) })
     } else if (input.writingAgent) {
@@ -311,7 +384,15 @@ ${hasSourceArticle ? `# 公众号事实与观点母稿\n${sourceArticle}` : ""}`
         candidate.imageMessage = await prepareArticleImages({
         articleId, task: input.task, writingContext, mode: imageMode, count: missingImages,
         sources: imageSources, tools, config, signal: controller.signal, existingImages: candidate.images,
-        complete: (messages) => completeStep(messages, "generate", 60_000, 0.2, "research", "image"), startStep, progress,
+        complete: (messages) => completeStep(
+          messages,
+          "generate",
+          config.enableThinking !== false ? 90_000 : 60_000,
+          0.2,
+          "research",
+          "image",
+          config.enableThinking !== false,
+        ), startStep, progress,
         onImage(image) {
           candidate.images = [...(candidate.images || []), image]
           checkpoint()
@@ -387,6 +468,7 @@ ${input.writingAgent ? "直接写给本篇读者，写成说人话、有画面�
             isReview ? 0.2 : 0.55,
             "polish",
             isReview ? "review" : "edit",
+            isReview && config.enableThinking !== false,
           )
         },
       }
@@ -400,6 +482,7 @@ ${input.writingAgent ? "直接写给本篇读者，写成说人话、有画面�
             0.2,
             "research",
             "fact_check",
+            config.enableThinking !== false,
           )
         },
       }

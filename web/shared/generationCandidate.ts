@@ -45,13 +45,26 @@ export interface CandidateTraceStep {
   id: string
   attempt: number
   title: string
-  kind: "context" | "history" | "decision" | "search" | "read" | "find" | "browser" | "terminal" | "image" | "outline" | "write" | "review" | "edit" | "verify"
+  kind: "context" | "history" | "decision" | "search" | "read" | "find" | "browser" | "vision" | "terminal" | "image" | "outline" | "write" | "review" | "edit" | "verify"
   status: CandidateTraceStatus
   startedAt: string
   finishedAt?: string
   input?: string
   output?: string
   sources?: CandidateTraceSource[]
+}
+
+export interface CandidateHarnessMetrics {
+  engine: "native-parallel" | "json-fallback"
+  modelProfile: string
+  rounds: number
+  toolCallsTotal: number
+  parallelBatches: number
+  maxBatchSize: number
+  visualObservations: number
+  thinkingTurns: number
+  deferredGroupsLoaded: string[]
+  compactionCount: number
 }
 
 export interface GenerationCandidate {
@@ -83,6 +96,8 @@ export interface GenerationCandidate {
   qualityReport?: CandidateQualityReport
   /** 各写作阶段耗时与模型指标（供性能监控与后续 UI 展示） */
   stageMetrics?: CandidateStageMetric[]
+  /** DeepSeek Harness 并行工具调用 / 多模态视觉 / 深度思考运行指标 */
+  harnessMetrics?: CandidateHarnessMetrics
 }
 
 export interface CandidateInput {
