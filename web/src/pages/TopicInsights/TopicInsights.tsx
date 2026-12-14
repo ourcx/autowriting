@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import {
   BarChart3,
   ChevronRight,
   Clock3,
+  Compass,
   ExternalLink,
+  Layers,
   Link2,
   RefreshCw,
   Search,
@@ -35,12 +37,16 @@ import {
 import {
   collectWechatAnalytics,
   extractErrorMessage,
+  fetchArticle,
   fetchArticleList,
   fetchWechatAnalytics,
   importWechatAnalytics,
   saveArticle,
   type WechatAnalyticsState,
 } from "../../utils/apiHelpers"
+import TopicRadarPanel from "../../components/TopicRadar/TopicRadarPanel"
+import { EvergreenWorkshopPanel, WinningRulesCard } from "../../components/GrowthWorkshop/GrowthWorkshopPanel"
+import type { EvergreenCandidate, RadarPitchCard } from "../../../shared/growthEngine"
 import { articleEditorUrl } from "../../utils/articleNavigation"
 import {
   analyzeTopic,
@@ -122,8 +128,19 @@ function DailyChartTooltip({ active, payload }: DailyTooltipProps) {
 
 export default function TopicInsights() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const userId = user?.id || ""
+
+  const initialTab = searchParams.get("tab")
+  const [workspaceTab, setWorkspaceTab] = useState<"analytics" | "radar" | "evergreen">(
+    initialTab === "radar" || initialTab === "evergreen" ? initialTab : "analytics",
+  )
+
+  const switchWorkspaceTab = (next: "analytics" | "radar" | "evergreen") => {
+    setWorkspaceTab(next)
+    setSearchParams(next === "analytics" ? {} : { tab: next }, { replace: true })
+  }
 
   const [snapshots, setSnapshots] = useState<WechatAnalyticsSnapshot[]>([])
   const [index, setIndex] = useState(0)
@@ -338,6 +355,55 @@ export default function TopicInsights() {
     }
   }
 
+  const handleCreateArticleFromPitch = async (pitch: RadarPitchCard) => {
+    const today = new Date().toLocaleDateString("sv-SE").replace(/-/g, "")
+    const id = `${today}-雷达-${crypto.randomUUID().slice(0, 8)}`
+    await saveArticle(id, {
+      title: pitch.title,
+      task: pitch.suggestedTask,
+      materials: pitch.rawMaterials,
+      article: "",
+    })
+    toast.success("已按雷达选题建立稿件，已自动载入原始素材")
+    navigate(`${articleEditorUrl(id, { title: pitch.title })}?tab=materials`)
+  }
+
+  const handleRefreshEvergreen = async (candidate: EvergreenCandidate) => {
+    let originalBody = candidate.excerpt
+    try {
+      const fetched = await fetchArticle(candidate.id)
+      if (fetched.article?.trim()) originalBody = fetched.article.trim()
+    } catch {
+      // 若读取原文失败则使用摘要兜底
+    }
+    const today = new Date().toLocaleDateString("sv-SE").replace(/-/g, "")
+    const id = `${today}-翻新-${crypto.randomUUID().slice(0, 8)}`
+    const nextTitle = `${candidate.title.replace(/（\d{4}.*?版）$/, "")}（2026 升级版）`
+    const task = [
+      `对高潜常青旧文《${candidate.title}》发起 2026 新版翻新重写：`,
+      `- 翻新理由：${candidate.refreshReason}`,
+      "- 保留原稿经验证的核心论点与高完读小节骨架，剔除过时年份与旧案例。",
+      "- 补充 2026 年最新变化、数据指标卡（[!METRICS]）与 1 个对比图或流程图，打造更耐读的深度升级版。",
+    ].join("\n")
+    const materials = `## 原始常青稿件：《${candidate.title}》（原约 ${candidate.wordCount} 字）\n\n${originalBody.slice(0, 12000)}`
+    await saveArticle(id, { title: nextTitle, task, materials, article: "" })
+    toast.success("已创建常青翻新草稿并载入原稿素材")
+    navigate(`${articleEditorUrl(id, { title: nextTitle })}?tab=materials`)
+  }
+
+  const handleCreateSeriesArticle = async (draft: {
+    title: string
+    task: string
+    materials: string
+    article: string
+  }) => {
+    const today = new Date().toLocaleDateString("sv-SE").replace(/-/g, "")
+    const id = `${today}-合集-${crypto.randomUUID().slice(0, 8)}`
+    await saveArticle(id, draft)
+    toast.success("已生成系列专题导读草稿，可立即微调并排版发布")
+    navigate(articleEditorUrl(id, { title: draft.title }))
+  }
+
   const syncCaption =
     state.status === "collecting"
       ? "正在同步微信数据…"
@@ -353,8 +419,8 @@ export default function TopicInsights() {
         <div className="ws-page topic-content">
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
-              <h1 className="ws-page-title">数据看板</h1>
-              <p className="ws-page-sub">查看微信公众号内容表现，按历史文章线索建选题。</p>
+              <h1 className="ws-page-title">数据看板与增长飞轮</h1>
+              <p className="ws-page-sub">数据表现反哺写作资产、每日对标选题巡航与常青爆文翻新合集。</p>
             </div>
             <div className="ws-page-actions">
               <Button variant="secondary" onClick={() => setImportOpen(open => !open)}>
@@ -366,6 +432,39 @@ export default function TopicInsights() {
               </Button>
             </div>
           </header>
+
+          <nav className="topic-growth-tabs" role="tablist" aria-label="增长飞轮模块">
+            <Button
+              variant="plain"
+              role="tab"
+              aria-selected={workspaceTab === "analytics"}
+              className={`topic-growth-tab${workspaceTab === "analytics" ? " is-active" : ""}`}
+              onClick={() => switchWorkspaceTab("analytics")}
+            >
+              <BarChart3 size={14} />
+              <span>数据表现与基因反哺</span>
+            </Button>
+            <Button
+              variant="plain"
+              role="tab"
+              aria-selected={workspaceTab === "radar"}
+              className={`topic-growth-tab${workspaceTab === "radar" ? " is-active" : ""}`}
+              onClick={() => switchWorkspaceTab("radar")}
+            >
+              <Compass size={14} />
+              <span>每日选题雷达</span>
+            </Button>
+            <Button
+              variant="plain"
+              role="tab"
+              aria-selected={workspaceTab === "evergreen"}
+              className={`topic-growth-tab${workspaceTab === "evergreen" ? " is-active" : ""}`}
+              onClick={() => switchWorkspaceTab("evergreen")}
+            >
+              <Layers size={14} />
+              <span>爆文翻新与专题合集</span>
+            </Button>
+          </nav>
 
           {error && (
             <div role="alert" className="topic-error">
@@ -478,8 +577,16 @@ export default function TopicInsights() {
             </section>
           )}
 
-          {snapshot && analysis ? (
+          {workspaceTab === "radar" ? (
+            <TopicRadarPanel onCreateArticleFromPitch={handleCreateArticleFromPitch} />
+          ) : workspaceTab === "evergreen" ? (
+            <EvergreenWorkshopPanel
+              onRefreshArticle={handleRefreshEvergreen}
+              onCreateSeriesArticle={handleCreateSeriesArticle}
+            />
+          ) : snapshot && analysis ? (
             <div className="topic-stack">
+              <WinningRulesCard onNavigateToProfile={() => navigate("/account")} />
               {/* ── Top Row: Unified Single White 3-Column KPI Bar ── */}
               <section className="topic-kpi-bar" aria-label="核心表现指标">
                 <div className="topic-kpi-cell">
@@ -927,28 +1034,31 @@ export default function TopicInsights() {
               </section>
             </div>
           ) : (
-            <section className="topic-empty">
-              <img
-                className="topic-empty-img"
-                src="/assets/ui/empty-desk.webp"
-                alt=""
-                aria-hidden="true"
-              />
-              <h2>暂无公众号数据</h2>
-              <p>同步微信公众号数据或导入离线快照，即可查看每日表现并按历史文章线索创建选题任务。</p>
-              <div className="topic-empty-actions">
-                <Button variant="secondary" onClick={() => setImportOpen(true)}>
-                  导入快照
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={busy}
-                  onClick={() => (cookieBound ? void collect() : navigate("/account"))}
-                >
-                  {cookieBound ? "同步微信数据" : "绑定微信数据 Cookie"}
-                </Button>
-              </div>
-            </section>
+            <div className="topic-stack">
+              <WinningRulesCard onNavigateToProfile={() => navigate("/account")} />
+              <section className="topic-empty">
+                <img
+                  className="topic-empty-img"
+                  src="/assets/ui/empty-desk.webp"
+                  alt=""
+                  aria-hidden="true"
+                />
+                <h2>暂无公众号数据</h2>
+                <p>同步微信公众号数据或导入离线快照，即可查看每日表现并按历史文章线索创建选题任务。</p>
+                <div className="topic-empty-actions">
+                  <Button variant="secondary" onClick={() => setImportOpen(true)}>
+                    导入快照
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() => (cookieBound ? void collect() : navigate("/account"))}
+                  >
+                    {cookieBound ? "同步微信数据" : "绑定微信数据 Cookie"}
+                  </Button>
+                </div>
+              </section>
+            </div>
           )}
         </div>
       </main>

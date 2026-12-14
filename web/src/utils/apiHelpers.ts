@@ -8,6 +8,12 @@ import { AIConfig, aiRequestConfig, deepSeekKeyHeaders, loadGenCliPairingCode } 
 import type { ArticleWorkflow, ArticleWorkflowEvent, ArticleWorkflowStage } from '../../shared/articleWorkflow'
 import type { CandidateInput, CandidateEvent, GenerationCandidate } from '../../shared/generationCandidate'
 import type { WechatAnalyticsSnapshot } from '../../shared/wechatAnalytics'
+import type {
+  DistilledRulesResult,
+  EvergreenCandidate,
+  RadarPitchCard,
+  RadarSource,
+} from '../../shared/growthEngine'
 import type { WechatBrowserPublishOptions } from '../../shared/wechatPublish'
 import type { YuanbaoSearchResult } from '../../shared/yuanbaoSearch'
 import type { ImageProviderCatalogItem, PlatformImageProvider } from '../../shared/platformAiConfig'
@@ -1112,4 +1118,93 @@ export async function deepSeekRequest(operation: DeepSeekOperation | "status", b
     throw new Error(error.error || `请求失败 (${response.status})`)
   }
   return operation === "tts" ? response.blob() : response.json()
+}
+
+// ── 增长飞轮：数据反哺写作资产 / 每日选题雷达 / 常青爆文翻新与合集 ─────────────────
+
+export async function distillWechatWinningRules(applyToProfile = false): Promise<DistilledRulesResult> {
+  const response = await axios.post<DistilledRulesResult>("/api/wechat-analytics/distill-rules", {
+    applyToProfile,
+  })
+  return response.data
+}
+
+export async function fetchRadarSources(): Promise<{
+  sources: RadarSource[]
+  presets: Array<Omit<RadarSource, "id" | "addedAt" | "enabled">>
+}> {
+  const response = await axios.get("/api/radar/sources")
+  return response.data as {
+    sources: RadarSource[]
+    presets: Array<Omit<RadarSource, "id" | "addedAt" | "enabled">>
+  }
+}
+
+export async function addRadarSource(input: {
+  kind: "rss" | "benchmark"
+  name: string
+  url?: string
+  keywords?: string
+}): Promise<RadarSource> {
+  const response = await axios.post<RadarSource>("/api/radar/sources", input)
+  return response.data
+}
+
+export async function deleteRadarSource(id: string): Promise<{ success: boolean; remaining: number }> {
+  const response = await axios.delete(`/api/radar/sources/${encodeURIComponent(id)}`)
+  return response.data as { success: boolean; remaining: number }
+}
+
+export async function fetchRadarPitches(): Promise<{
+  pitches: RadarPitchCard[]
+  scannedAt: string | null
+  fetchedCount: number
+}> {
+  const response = await axios.get("/api/radar/pitches")
+  return response.data as {
+    pitches: RadarPitchCard[]
+    scannedAt: string | null
+    fetchedCount: number
+  }
+}
+
+export async function scanRadarTopics(aiConfig?: Record<string, unknown>): Promise<{
+  pitches: RadarPitchCard[]
+  scannedAt: string
+  fetchedCount: number
+  sourceCount: number
+}> {
+  const response = await axios.post(
+    "/api/radar/scan",
+    { aiConfig },
+    { timeout: 60000 },
+  )
+  return response.data as {
+    pitches: RadarPitchCard[]
+    scannedAt: string
+    fetchedCount: number
+    sourceCount: number
+  }
+}
+
+export async function fetchEvergreenCandidates(): Promise<{
+  candidates: EvergreenCandidate[]
+  totalArticles: number
+}> {
+  const response = await axios.get("/api/radar/evergreen")
+  return response.data as {
+    candidates: EvergreenCandidate[]
+    totalArticles: number
+  }
+}
+
+export async function buildSeriesOutlineDraft(
+  articleIds: string[],
+  seriesTitle?: string,
+): Promise<{ title: string; task: string; materials: string; article: string }> {
+  const response = await axios.post("/api/radar/series-outline", {
+    articleIds,
+    seriesTitle,
+  })
+  return response.data as { title: string; task: string; materials: string; article: string }
 }

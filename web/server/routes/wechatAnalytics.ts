@@ -6,6 +6,11 @@ import {
   getWechatAnalyticsState,
   saveWechatAnalyticsSnapshot,
 } from "../wechatAnalyticsStore.ts"
+import { listUserArticleDigests } from "../articleStorage.ts"
+import { getSetting, setSetting } from "../db.ts"
+import { logger } from "../logger.ts"
+import { normalizeCreatorWritingProfile } from "../../shared/contentProduction.ts"
+import { distillWinningRules, mergeDistilledRulesIntoProfile } from "../../shared/growthEngine.ts"
 import { wechatAnalyticsSchema } from "../../shared/wechatAnalytics.ts"
 import { parseWechatCookieJson } from "../utils/platformCookies.ts"
 
@@ -50,6 +55,41 @@ router.post("/collect", async (req, res) => {
       error: error instanceof Error ? error.message : "微信数据采集失败",
       state: getWechatAnalyticsState(req.user.id),
     })
+  }
+})
+
+/**
+ * POST /api/wechat-analytics/distill-rules
+ * 分析 Top 20% 爆文/代表稿件共同基因，可选一键写回账号「写作资产」（creator_writing_profile）。
+ */
+router.post("/distill-rules", (req, res) => {
+  try {
+    const userId = req.user.id
+    const applyToProfile = req.body?.applyToProfile === true
+    const snapshots = getWechatAnalyticsSnapshots(userId)
+    const localArticles = listUserArticleDigests(userId)
+    const result = distillWinningRules(snapshots, localArticles)
+
+    if (applyToProfile) {
+      const key = `creator_writing_profile:${userId}`
+      const currentProfile = normalizeCreatorWritingProfile(getSetting(key))
+      const merged = mergeDistilledRulesIntoProfile(currentProfile, result)
+      setSetting(key, merged)
+      result.appliedToProfile = true
+      logger.info("WECHAT_ANALYTICS", "高转化写作规则已写回账号写作档案", {
+        userId,
+        sampleSize: result.sampleSize,
+        ruleCount: result.rules.length,
+      })
+    }
+
+    res.json(result)
+  } catch (error: unknown) {
+    logger.error("WECHAT_ANALYTICS", "提炼高转化写作规则失败", {
+      userId: req.user.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    res.status(500).json({ error: "提炼高转化规则失败，请稍后重试" })
   }
 })
 

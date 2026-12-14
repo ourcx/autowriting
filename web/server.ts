@@ -29,6 +29,7 @@ import xiaohongshuRouter from "./server/routes/xiaohongshu.ts"
 import agentRouter from "./server/routes/agent.ts"
 import creatorProfileRouter from "./server/routes/creatorProfile.ts"
 import wechatAnalyticsRouter from "./server/routes/wechatAnalytics.ts"
+import radarRouter from "./server/routes/radar.ts"
 import { validateArticleId } from "./server/articleIdMiddleware.ts"
 import { upsertTemplate, db } from "./server/db.ts"
 import { BUILTIN_TEMPLATES_DATA } from "./server/builtinTemplates.ts"
@@ -129,6 +130,7 @@ app.use("/api/browser-model", browserModelRouter)
 app.use("/api/agent", agentRouter)
 app.use("/api/creator-profile", creatorProfileRouter)
 app.use("/api/wechat-analytics", wechatAnalyticsRouter)
+app.use("/api/radar", radarRouter)
 app.use("/api/admin", adminRouter)
 app.use("/api/articles/:articleId", validateArticleId)
 app.use("/api/articles", articlesRouter)

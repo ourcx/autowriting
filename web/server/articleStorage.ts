@@ -8,6 +8,7 @@ import {
   type ArticleWorkflowContent,
   type ArticleWorkflowEvent,
 } from "../shared/articleWorkflow.ts"
+import type { UserArticleDigest } from "../shared/growthEngine.ts"
 
 export class ArticleContentConflictError extends Error {
   readonly statusCode = 409
@@ -208,4 +209,98 @@ export function writeArticleSafely(input: {
   } finally {
     if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath)
   }
+}
+
+function extractDigestExcerpt(markdown: string): { excerpt: string; firstParagraph: string } {
+  const cleaned = markdown.replace(/```[\s\S]*?```/g, "").trim()
+  const blocks = cleaned
+    .split(/\n{2,}/)
+    .map(b => b.trim())
+    .filter(b => b && !/^(#|!\[|---|===|\|)/.test(b))
+    .map(b =>
+      b
+        .replace(/^>\s*(\[![A-Z]+\])?\s*/gim, "")
+        .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[*_`~==]/g, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter(b => b.length >= 10)
+  const firstParagraph = (blocks[0] || "").slice(0, 140)
+  const excerpt = blocks.slice(0, 2).join(" ").slice(0, 220)
+  return { excerpt, firstParagraph }
+}
+
+/** 扫描当前用户草稿目录下所有文章的摘要元数据（供数据反哺、常青翻新与排期日历复用） */
+export function listUserArticleDigests(userId: string): UserArticleDigest[] {
+  const userDir = path.join(DRAFTS_DIR, userId)
+  if (!fs.existsSync(userDir)) return []
+  const map = new Map<string, UserArticleDigest>()
+
+  const entries = fs.readdirSync(userDir).filter(name => {
+    const full = path.join(userDir, name)
+    return fs.statSync(full).isDirectory()
+  })
+
+  for (const dirName of entries) {
+    const dirPath = path.join(userDir, dirName)
+    const promptDir = path.join(dirPath, "prompt")
+    const rawDir = path.join(dirPath, "raw")
+    if (!fs.existsSync(promptDir) && !fs.existsSync(rawDir)) continue
+
+    const rawFiles = fs.existsSync(rawDir)
+      ? fs.readdirSync(rawDir).filter(f => f.startsWith("article_raw") && f.endsWith(".md"))
+      : []
+    const taskFiles = fs.existsSync(promptDir)
+      ? fs.readdirSync(promptDir).filter(f => f.startsWith("task") && f.endsWith(".md"))
+      : []
+
+    const suffixes = new Set<string>()
+    for (const f of rawFiles) suffixes.add(f.slice("article_raw".length, -".md".length))
+    for (const f of taskFiles) suffixes.add(f.slice("task".length, -".md".length))
+    if (suffixes.size === 0) suffixes.add("")
+
+    for (const suffix of suffixes) {
+      const articleId = suffix ? `${dirName}${suffix}` : dirName
+      if (map.has(articleId)) continue
+      const articlePath = path.join(rawDir, `article_raw${suffix}.md`)
+      const titlePath = path.join(dirPath, `title${suffix}.txt`)
+      const taskPath = path.join(promptDir, `task${suffix}.md`)
+
+      const content = fs.existsSync(articlePath) ? fs.readFileSync(articlePath, "utf8") : ""
+      let title = fs.existsSync(titlePath) ? fs.readFileSync(titlePath, "utf8").trim() : ""
+      if (!title && content) {
+        title = content.split("\n")[0]?.replace(/^#+\s*/, "").trim() || ""
+      }
+      if (!title && fs.existsSync(taskPath)) {
+        const match = fs.readFileSync(taskPath, "utf8").match(/文章主题[：:]\s*(.+)/i)
+        if (match) title = match[1].trim()
+      }
+      if (!title) title = `文章 ${articleId}`
+
+      const statSource = fs.existsSync(articlePath)
+        ? articlePath
+        : fs.existsSync(taskPath)
+          ? taskPath
+          : dirPath
+      const stat = fs.statSync(statSource)
+      const wordCount = content.replace(/```[\s\S]*?```/g, "").replace(/\s+/g, "").length
+      const h2Count = (content.match(/^##\s+.+$/gm) || []).length
+      const { excerpt, firstParagraph } = extractDigestExcerpt(content)
+
+      map.set(articleId, {
+        id: articleId,
+        title,
+        wordCount,
+        h2Count,
+        updatedAt: stat.mtime.toISOString(),
+        createdAt: (stat.birthtimeMs > 0 ? stat.birthtime : stat.mtime).toISOString(),
+        excerpt,
+        firstParagraph,
+      })
+    }
+  }
+
+  return [...map.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }

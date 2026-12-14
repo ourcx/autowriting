@@ -15,6 +15,48 @@
   width: 100%;
 }
 
+/* ── 增长飞轮 3 模块切换栏 ── */
+.topic-growth-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 20px;
+  background: var(--neutral-150);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-md);
+}
+
+.topic-growth-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-sm);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+
+.topic-growth-tab:hover {
+  color: var(--color-ink);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.topic-growth-tab.is-active {
+  background: var(--color-surface);
+  border-color: var(--border-subtle);
+  color: var(--brand-800);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
 .topic-stack {
   display: flex;
   flex-direction: column;

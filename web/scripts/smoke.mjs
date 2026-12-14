@@ -1364,6 +1364,78 @@ cases.push({
 })
 
 cases.push({
+  name: '增长飞轮：数据反哺写作资产、选题雷达 SSRF 防护与常青扫描',
+  run: async () => {
+    for (const ep of ['/api/radar/sources', '/api/radar/evergreen']) {
+      const unauth = await fetch(`${BASE}${ep}`)
+      if (unauth.status !== 401) throw new Error(`未登录 ${ep} 期望 401，实际 ${unauth.status}`)
+    }
+    const unauthDistill = await fetch(`${BASE}/api/wechat-analytics/distill-rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ applyToProfile: false }),
+    })
+    if (unauthDistill.status !== 401) throw new Error(`未登录 distill-rules 期望 401，实际 ${unauthDistill.status}`)
+
+    const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+    // SSRF 防护：拒绝内网 RSS 地址
+    const ssrfResp = await fetch(`${BASE}/api/radar/sources`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ kind: 'rss', name: '内网探测', url: 'http://127.0.0.1:8080/feed.xml' }),
+    })
+    if (ssrfResp.status !== 400) throw new Error(`内网 RSS 应返回 400，实际 ${ssrfResp.status}`)
+
+    // 添加对标方向 -> 扫描生成 3 张选题卡 -> 删除
+    const addResp = await fetch(`${BASE}/api/radar/sources`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ kind: 'benchmark', name: 'Smoke 深度专栏对标', keywords: 'AI工作流,深度复盘' }),
+    })
+    if (addResp.status !== 201) throw new Error(`添加对标源失败 status=${addResp.status}`)
+    const createdSource = await addResp.json()
+
+    const scanResp = await fetch(`${BASE}/api/radar/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({}),
+    })
+    if (!scanResp.ok) throw new Error(`选题雷达扫描失败 status=${scanResp.status}`)
+    const scanData = await scanResp.json()
+    if (!Array.isArray(scanData.pitches) || scanData.pitches.length !== 3) {
+      throw new Error(`选题雷达应返回 3 张选题卡，实际 ${scanData.pitches?.length}`)
+    }
+
+    const delResp = await fetch(`${BASE}/api/radar/sources/${encodeURIComponent(createdSource.id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!delResp.ok) throw new Error(`删除对标源失败 status=${delResp.status}`)
+
+    // 数据反哺写作资产：提炼并写回账号写作档案
+    const distillResp = await fetch(`${BASE}/api/wechat-analytics/distill-rules`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ applyToProfile: true }),
+    })
+    if (!distillResp.ok) throw new Error(`distill-rules 失败 status=${distillResp.status}`)
+    const distilled = await distillResp.json()
+    if (!distilled.appliedToProfile || !Array.isArray(distilled.rules) || distilled.rules.length === 0) {
+      throw new Error('distill-rules 返回结构不完整')
+    }
+
+    // 常青文章扫描
+    const everResp = await fetch(`${BASE}/api/radar/evergreen`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!everResp.ok) throw new Error(`evergreen 失败 status=${everResp.status}`)
+    const everData = await everResp.json()
+    if (!Array.isArray(everData.candidates)) throw new Error('evergreen candidates 应为数组')
+  },
+})
+
+cases.push({
   name: '登出后原 Token 应立即失效',
   run: async () => {
     const logoutResponse = await fetch(`${BASE}/api/auth/logout`, {
