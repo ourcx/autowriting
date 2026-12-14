@@ -30,12 +30,12 @@ interface VisualCraftModalProps {
   onClose: () => void
 }
 
-const VISUAL_KINDS: ReadonlyArray<{ id: VisualCraftKind; label: string; hint: string }> = [
-  { id: "infographic", label: "刊物信息图", hint: "核心观点 + 数据拆解全景卡片" },
-  { id: "architecture", label: "架构 / 流程图", hint: "系统层级、数据流与模块关系" },
-  { id: "comparison", label: "方案对比卡", hint: "左右双栏维度对照与结论高亮" },
-  { id: "timeline", label: "演进时间轴", hint: "版本节点、关键里程碑与演进" },
-  { id: "data_card", label: "核心数据卡", hint: "3–4 项关键大字指标与柱状对比" },
+const VISUAL_KINDS: ReadonlyArray<{ id: VisualCraftKind; label: string }> = [
+  { id: "infographic", label: "刊物信息图" },
+  { id: "architecture", label: "架构 / 流程图" },
+  { id: "comparison", label: "方案对比卡" },
+  { id: "timeline", label: "演进时间轴" },
+  { id: "data_card", label: "核心数据卡" },
 ]
 
 export default function VisualCraftModal({
@@ -106,10 +106,7 @@ export default function VisualCraftModal({
     >
       <section className="vcm-modal" role="dialog" aria-modal="true" aria-label="AI 定制信息图工坊">
         <header className="vcm-head">
-          <div>
-            <h2>AI 定制信息图工坊</h2>
-            <p>DeepSeek V4.1 静态 HTML+SVG 制图 · 离线 2× 高清渲染 · 多模态视觉自检自动修复</p>
-          </div>
+          <h2>AI 定制信息图工坊</h2>
           <Button
             variant="plain"
             className="vcm-close"
@@ -135,16 +132,12 @@ export default function VisualCraftModal({
                   disabled={generating}
                 >
                   <strong>{item.label}</strong>
-                  <span>{item.hint}</span>
                 </Button>
               ))}
             </div>
 
             <label className="vcm-field">
-              <span className="vcm-field-label">
-                制图说明与重点数据
-                <small>自动附带当前文章正文摘录，严禁编造数据</small>
-              </span>
+              <span className="vcm-field-label">制图说明</span>
               <Textarea
                 rows={3}
                 value={brief}
@@ -229,9 +222,9 @@ export default function VisualCraftModal({
               </div>
             ) : (
               <div className="vcm-empty">
-                <Sparkles size={24} aria-hidden="true" />
-                <strong>生成微信原生兼容的高清信息图</strong>
-                <span>输出为 2× PNG 图片直入图库，彻底绕过微信公众号不支持复杂 SVG/CSS Grid 的限制。</span>
+                <Sparkles size={22} aria-hidden="true" />
+                <strong>生成 2× 高清信息图</strong>
+                <span>自动渲染为微信原生兼容 PNG 并完成视觉自检</span>
               </div>
             )}
           </div>

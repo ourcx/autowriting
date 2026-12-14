@@ -19,7 +19,7 @@ import { Link } from 'react-router-dom'
 import {
   Database, RefreshCw, Search,
   FileText, Layers, BookOpen, AlertCircle, CheckCircle,
-  ExternalLink, Zap, Cloud, Info, SlidersHorizontal,
+  ExternalLink, Zap, Cloud, SlidersHorizontal,
   KeyRound, Trash2, Check, Loader2, ShieldCheck, XCircle,
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
@@ -82,21 +82,12 @@ const REMOTE_PRESETS = [
   },
   {
     id: 'openai-small',
-    label: 'text-embedding-3-small',
+    label: 'OpenAI text-embedding-3-small',
     url: 'https://api.openai.com/v1',
     model: 'text-embedding-3-small',
     dims: '',
   },
-  {
-    id: 'qwen3',
-    label: 'qwen3-embedding',
-    url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'text-embedding-v4',
-    dims: '1024',
-  },
 ] as const
-
-const SAMPLE_QUERIES = ['写作结构与选题思路', '复盘与经验总结', '个人成长与方法论']
 
 function fmtSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
@@ -360,15 +351,12 @@ export default function RagPage() {
           <header className="ws-page-head rp-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">知识库</h1>
-              <p className="ws-page-sub">
-                统一使用远端 Embedding API 与智谱云知识库（本地模型已下线），配置与「AI 平台配置中心」双向实时同步。
-              </p>
             </div>
             {canEdit && (
               <div className="ws-page-actions">
                 <Link to="/admin?tab=ai" className="rp-sync-link">
                   <ShieldCheck size={14} aria-hidden="true" />
-                  已与 AI 平台配置同步
+                  AI 平台配置
                   <ExternalLink size={12} aria-hidden="true" />
                 </Link>
               </div>
@@ -461,14 +449,9 @@ export default function RagPage() {
               </div>
             </div>
 
-            <div className="rp-hero-foot">
-              <Info size={13} aria-hidden="true" />
-              <span>知识库只索引<strong>服务端存储</strong>的文章（本地草稿不在范围内）；为降低服务器内存负载，已全面下线本地 HuggingFace 模型。</span>
-            </div>
-
             {status?.indexed && status?.legacyLocalIndex && !isBuilding && (
               <div className="rp-build-log rp-build-log--warn">
-                当前索引文件由已下线的本地模型生成，系统已自动降级为关键词检索以保护服务器内存。配置下方远端 Embedding 后点击「重新构建」即可恢复完整语义检索。
+                当前为旧本地索引（已降级为关键词检索），配置下方远端 Embedding 后点击「重新构建」恢复语义检索。
               </div>
             )}
 
@@ -489,15 +472,8 @@ export default function RagPage() {
           <div className="rp-workbench">
             <section className="rp-panel rp-config-panel" aria-label="向量与召回配置">
               <div className="rp-panel-head">
-                <div>
-                  <h2 className="rp-panel-title">向量与召回配置</h2>
-                  <p className="rp-panel-desc">
-                    {canEdit
-                      ? '直接读写平台级 RAG 配置，与「AI 平台配置 → 向量知识库 RAG」实时同步。'
-                      : '由管理员在「AI 平台配置」统一托管，当前账号可直接重建索引与搜索调试。'}
-                  </p>
-                </div>
-                {embDirty && canEdit && <span className="rp-badge-dirty">有未保存修改</span>}
+                <h2 className="rp-panel-title">向量与召回配置</h2>
+                {embDirty && canEdit && <span className="rp-badge-dirty">未保存</span>}
                 {!canEdit && <span className="rp-topk-pill">平台托管</span>}
               </div>
 
@@ -617,10 +593,7 @@ export default function RagPage() {
                       </div>
 
                       <div className="rp-field">
-                        <label className="rp-field-label" htmlFor="rp-emb-url">
-                          Base URL
-                          <span className="rp-field-hint">OpenAI 兼容接口</span>
-                        </label>
+                        <label className="rp-field-label" htmlFor="rp-emb-url">Base URL</label>
                         <Input
                           id="rp-emb-url"
                           className="rp-input rp-input-mono"
@@ -632,63 +605,51 @@ export default function RagPage() {
                       </div>
 
                       <div className="rp-field">
-                        <label className="rp-field-label" htmlFor="rp-emb-model">
-                          模型
-                          <span className="rp-field-hint">如 embedding-3 / BAAI/bge-m3</span>
-                        </label>
+                        <label className="rp-field-label" htmlFor="rp-emb-model">模型</label>
                         <Input
                           id="rp-emb-model"
                           className="rp-input rp-input-mono"
                           disabled={!canEdit}
-                          placeholder="embedding-3"
+                          placeholder="embedding-3 / BAAI/bge-m3"
                           value={embModel}
                           onChange={e => { setEmbModel(e.target.value); mark() }}
-                        />
-                      </div>
-
-                      <div className="rp-field">
-                        <label className="rp-field-label" htmlFor="rp-emb-dims">
-                          输出维度（可选）
-                          <span className="rp-field-hint">留空使用模型默认维度</span>
-                        </label>
-                        <Input
-                          id="rp-emb-dims"
-                          className="rp-input rp-input-mono"
-                          type="number"
-                          disabled={!canEdit}
-                          placeholder="如 1024 或 2048"
-                          value={embDims}
-                          onChange={e => { setEmbDims(e.target.value); mark() }}
-                        />
-                      </div>
-
-                      <div className="rp-field">
-                        <label className="rp-field-label" htmlFor="rp-emb-instr">
-                          Instruction（可选）
-                          <span className="rp-field-hint">Qwen3 等模型支持任务指令</span>
-                        </label>
-                        <Input
-                          id="rp-emb-instr"
-                          className="rp-input"
-                          disabled={!canEdit}
-                          placeholder="如：检索与以下内容相关的往期文章"
-                          value={embInstr}
-                          onChange={e => { setEmbInstr(e.target.value); mark() }}
                         />
                       </div>
                     </div>
 
                     <Collapse
                       className="rp-advanced-collapse"
-                      label={<><SlidersHorizontal size={13} aria-hidden="true" /> 限流与批处理参数（遇到 429 时调整）</>}
+                      label={<><SlidersHorizontal size={13} aria-hidden="true" /> 高级参数（维度、Instruction 与限流）</>}
                     >
                       <div className="rp-advanced-body">
-                        <div className="rp-rate-limit-fields">
+                        <div className="rp-field-grid">
                           <div className="rp-field">
-                            <label className="rp-field-label">
-                              批并发数
-                              <span className="rp-field-hint">默认 8</span>
-                            </label>
+                            <label className="rp-field-label" htmlFor="rp-emb-dims">输出维度（可选）</label>
+                            <Input
+                              id="rp-emb-dims"
+                              className="rp-input rp-input-mono"
+                              type="number"
+                              disabled={!canEdit}
+                              placeholder="如 1024 或 2048"
+                              value={embDims}
+                              onChange={e => { setEmbDims(e.target.value); mark() }}
+                            />
+                          </div>
+
+                          <div className="rp-field">
+                            <label className="rp-field-label" htmlFor="rp-emb-instr">Instruction（可选）</label>
+                            <Input
+                              id="rp-emb-instr"
+                              className="rp-input"
+                              disabled={!canEdit}
+                              placeholder="如：检索相关往期文章"
+                              value={embInstr}
+                              onChange={e => { setEmbInstr(e.target.value); mark() }}
+                            />
+                          </div>
+
+                          <div className="rp-field">
+                            <label className="rp-field-label">批并发数</label>
                             <Input
                               className="rp-input rp-input-mono"
                               type="number"
@@ -699,11 +660,9 @@ export default function RagPage() {
                               onChange={e => { setEmbBatchSize(e.target.value); mark() }}
                             />
                           </div>
+
                           <div className="rp-field">
-                            <label className="rp-field-label">
-                              批次延迟 (ms)
-                              <span className="rp-field-hint">默认 300</span>
-                            </label>
+                            <label className="rp-field-label">批次延迟 (ms)</label>
                             <Input
                               className="rp-input rp-input-mono"
                               type="number"
@@ -828,10 +787,7 @@ export default function RagPage() {
             {/* ── 右栏：语义召回调试台 ── */}
             <aside className="rp-panel rp-search-panel" aria-label="相似度搜索测试">
               <div className="rp-panel-head">
-                <div>
-                  <h2 className="rp-panel-title">相似度搜索测试</h2>
-                  <p className="rp-panel-desc">输入一句主题或观点，检验写稿时的语义召回精度。</p>
-                </div>
+                <h2 className="rp-panel-title">相似度搜索测试</h2>
                 <span className="rp-topk-pill">Top 6</span>
               </div>
 
@@ -854,24 +810,6 @@ export default function RagPage() {
                   {searching ? '检索中…' : '搜索'}
                 </Button>
               </div>
-
-              {canSearch && (
-                <div className="rp-sample-row">
-                  <span className="rp-sample-label">试试检索：</span>
-                  {SAMPLE_QUERIES.map(sample => (
-                    <Button
-                      variant="plain"
-                      type="button"
-                      key={sample}
-                      className="rp-sample-chip"
-                      disabled={searching}
-                      onClick={() => void handleSearch(sample)}
-                    >
-                      {sample}
-                    </Button>
-                  ))}
-                </div>
-              )}
 
               {results !== null ? (
                 <div className="rp-results">
@@ -904,30 +842,8 @@ export default function RagPage() {
                 </div>
               ) : (
                 <div className="rp-search-empty">
-                  <div className="rp-search-empty-title">向量召回工作流</div>
-                  <ol className="rp-guide-steps">
-                    <li>
-                      <span className="rp-step-num">1</span>
-                      <div>
-                        <strong>配置远端 Embedding API</strong>
-                        <p>推荐智谱 <code>embedding-3</code> 或 SiliconFlow <code>BAAI/bge-m3</code>，与平台 AI 配置双向同步。</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span className="rp-step-num">2</span>
-                      <div>
-                        <strong>构建 HNSWLib 索引</strong>
-                        <p>自动切片 <code>article_raw.md</code> / <code>task.md</code> / <code>materials.md</code> 并生成高精向量索引。</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span className="rp-step-num">3</span>
-                      <div>
-                        <strong>写作时自动语义召回</strong>
-                        <p>生成新文章时自动匹配最相关历史观点与素材注入上下文。</p>
-                      </div>
-                    </li>
-                  </ol>
+                  <Search size={18} aria-hidden="true" />
+                  <span>输入主题或观点，检验写稿时的语义召回结果</span>
                 </div>
               )}
             </aside>

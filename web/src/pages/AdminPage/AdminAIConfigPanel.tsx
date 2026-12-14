@@ -1,24 +1,19 @@
 import { useEffect, useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
 import axios from "axios"
 import {
-  ArrowUpRight,
-  BarChart3,
   Check,
   CheckCircle2,
-  Database,
   Download,
   KeyRound,
   Loader2,
   Save,
-  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
-  User,
   XCircle,
 } from "lucide-react"
 import Button from "../../components/Button/Button"
-import { Checkbox, Input, Select } from "../../components/FormControls/FormControls"
+import { Checkbox, Collapse, Input, Select } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
 import { fetchServerStatus } from "../../store/useConfigStore"
 import {
@@ -50,7 +45,6 @@ type PillTone = "ready" | "unconfigured" | "neutral"
 interface ServiceMeta {
   id: ConfigSection
   title: string
-  subtitle: string
   badgeLabel: string
   badgeTone: PillTone
 }
@@ -59,7 +53,7 @@ const ARTICLE_PROVIDER_OPTIONS: Array<{ value: PlatformArticleProvider; label: s
   { value: "deepseek", label: "DeepSeek 官方" },
   { value: "zhipu", label: "智谱 GLM" },
   { value: "openai", label: "OpenAI 官方" },
-  { value: "openai-compat", label: "OpenAI 兼容（Claude/中转/自定义）" },
+  { value: "openai-compat", label: "OpenAI 兼容" },
   { value: "maas", label: "MaaS（内部）" },
 ]
 
@@ -72,24 +66,23 @@ const ARTICLE_PROVIDER_SHORT_LABELS: Record<PlatformArticleProvider, string> = {
 }
 
 const SEARCH_PROVIDER_OPTIONS: Array<{ value: PlatformSearchProvider; label: string }> = [
-  { value: "zhipu", label: "智谱联网搜索（国内推荐，可复用智谱 Key）" },
-  { value: "serper", label: "Serper（Google/Bing/Baidu）" },
+  { value: "zhipu", label: "智谱联网搜索" },
+  { value: "serper", label: "Serper" },
   { value: "deepseek", label: "DeepSeek 联网搜索" },
-  { value: "searxng", label: "SearXNG 自建实例" },
+  { value: "searxng", label: "SearXNG 自建" },
 ]
 
 interface WritingSecretDescriptor {
   key: PlatformSecretKey
   label: string
   placeholder: string
-  hint?: string
 }
 
 const WRITING_SECRET_LIST: WritingSecretDescriptor[] = [
   { key: "deepseekApiKey", label: "DeepSeek API Key", placeholder: "sk-..." },
-  { key: "zhipuApiKey", label: "智谱公共 API Key", placeholder: "id.secret", hint: "文本、生图、搜索与向量可共用" },
+  { key: "zhipuApiKey", label: "智谱公共 API Key", placeholder: "id.secret（多模块共用）" },
   { key: "articleApiKey", label: "OpenAI / 自定义兼容 API Key", placeholder: "sk-..." },
-  { key: "maasApiKey", label: "MaaS API Key", placeholder: "仅内部 MaaS 使用", hint: "仅内部 MaaS 服务使用" },
+  { key: "maasApiKey", label: "MaaS API Key", placeholder: "仅内部 MaaS 使用" },
 ]
 
 function primarySecretKeyForProvider(provider: PlatformArticleProvider): PlatformSecretKey {
@@ -154,35 +147,30 @@ function buildServiceMetaList(view: PlatformAIConfigView): ServiceMeta[] {
     {
       id: "writing",
       title: "文章生成",
-      subtitle: "主力写作服务商、分阶段模型路由与文本 API 凭据统一在此管理。",
       badgeLabel: writingReady ? ARTICLE_PROVIDER_SHORT_LABELS[view.writing.articleProvider] : "未配置",
       badgeTone: writingReady ? "ready" : "unconfigured",
     },
     {
       id: "image",
       title: "生图引擎池",
-      subtitle: "按国内推荐与海外模型分组管理封面及正文配图引擎，默认路由即时生效。",
       badgeLabel: readyImageCount > 0 ? `${readyImageCount} 个就绪` : "未配置",
       badgeTone: readyImageCount > 0 ? "ready" : "unconfigured",
     },
     {
       id: "rag",
-      title: "向量知识库 RAG",
-      subtitle: "配置远端 Embedding 向量接口（推荐智谱 embedding-3 或 SiliconFlow BAAI/bge-m3）。",
+      title: "向量知识库",
       badgeLabel: ragReady ? "已配置" : "未配置",
       badgeTone: ragReady ? "ready" : "unconfigured",
     },
     {
       id: "search",
-      title: "联网与来源核查",
-      subtitle: "默认优先使用国内直连的智谱联网搜索，并管理网页正文与公众号采集凭据。",
+      title: "联网与采集",
       badgeLabel: searchReady ? "已配置" : "未配置",
       badgeTone: searchReady ? "ready" : "unconfigured",
     },
     {
       id: "quota",
-      title: "免费试用额度",
-      subtitle: "注册即赠免费生成篇数，仅在文章成功生成时扣减；管理员账号不限额。",
+      title: "试用额度",
       badgeLabel: trialEnabled
         ? (view.quota.defaultTrialArticles > 0 ? `${view.quota.defaultTrialArticles} 篇/人` : "已启用")
         : "已关闭",
@@ -192,7 +180,6 @@ function buildServiceMetaList(view: PlatformAIConfigView): ServiceMeta[] {
 }
 
 export default function AdminAIConfigPanel() {
-  const navigate = useNavigate()
   const [section, setSection] = useState<ConfigSection>("writing")
   const [imageFilter, setImageFilter] = useState<ImagePoolFilter>("domestic")
   const [view, setView] = useState<PlatformAIConfigView | null>(null)
@@ -432,12 +419,8 @@ export default function AdminAIConfigPanel() {
       )}
 
       <div className="aic-layout">
-        {/* ── 左侧固定导航栏（服务目录 + 快捷关联 + 加密说明） ── */}
-        <aside className="aic-sidebar" aria-label="创作服务目录">
-          <div className="aic-sidebar-head">
-            <h2>服务设置</h2>
-          </div>
-
+        {/* ── 左侧固定导航栏 ── */}
+        <aside className="aic-sidebar" aria-label="服务目录">
           <div className="aic-nav" role="tablist" aria-label="AI 平台配置分区" aria-orientation="vertical">
             {services.map(item => (
               <Button
@@ -456,38 +439,9 @@ export default function AdminAIConfigPanel() {
               </Button>
             ))}
           </div>
-
-          <div className="aic-sidebar-links" aria-label="相关设置快捷入口">
-            <div className="aic-sidebar-group-title">快捷关联</div>
-            <Button
-              variant="plain"
-              type="button"
-              className="aic-quick-link"
-              onClick={() => navigate("/account")}
-            >
-              <User size={14} aria-hidden="true" />
-              <span>平台发布账号</span>
-              <ArrowUpRight size={13} className="aic-quick-link-arrow" aria-hidden="true" />
-            </Button>
-            <Link to="/token-usage" className="aic-quick-link">
-              <BarChart3 size={14} aria-hidden="true" />
-              <span>调用与 Token 用量</span>
-              <ArrowUpRight size={13} className="aic-quick-link-arrow" aria-hidden="true" />
-            </Link>
-            <Link to="/rag" className="aic-quick-link">
-              <Database size={14} aria-hidden="true" />
-              <span>知识库索引调试</span>
-              <ArrowUpRight size={13} className="aic-quick-link-arrow" aria-hidden="true" />
-            </Link>
-          </div>
-
-          <div className="aic-sidebar-note">
-            <ShieldCheck size={13} aria-hidden="true" />
-            <span>凭据 AES-256-GCM 服务端加密托管，普通用户免配即用</span>
-          </div>
         </aside>
 
-        {/* ── 右侧配置主工作区（吸顶操作栏 + 紧凑两栏表单） ── */}
+        {/* ── 右侧配置主工作区 ── */}
         <section
           className="aic-detail"
           role="tabpanel"
@@ -495,15 +449,12 @@ export default function AdminAIConfigPanel() {
           aria-labelledby={`aic-tab-${section}`}
         >
           <header className="aic-detail-head">
-            <div className="aic-detail-head-copy">
-              <div className="aic-detail-title-row">
-                <h3>{activeService.title}</h3>
-                <span className={`aic-pill aic-pill--${activeService.badgeTone}`}>
-                  {activeService.badgeLabel}
-                </span>
-                {dirty && <span className="aic-dirty-pill">有未保存修改</span>}
-              </div>
-              <p className="aic-detail-subtitle">{activeService.subtitle}</p>
+            <div className="aic-detail-title-row">
+              <h3>{activeService.title}</h3>
+              <span className={`aic-pill aic-pill--${activeService.badgeTone}`}>
+                {activeService.badgeLabel}
+              </span>
+              {dirty && <span className="aic-dirty-pill">未保存</span>}
             </div>
 
             <div className="aic-head-actions">
@@ -539,17 +490,17 @@ export default function AdminAIConfigPanel() {
           )}
 
           <div className="aic-detail-body">
-            {/* ══ 1. 文章生成（当前主力凭据置顶 + 紧凑两栏） ══ */}
-            {section === "writing" && (
-              <div className="aic-section">
-                <div className="aic-subsection">
-                  <div className="aic-subhead-row">
-                    <h4 className="aic-subhead">主力写作模型与当前凭据</h4>
-                    <span className="aic-subhead-note">当前主力：{ARTICLE_PROVIDER_SHORT_LABELS[view.writing.articleProvider]}</span>
-                  </div>
+            {/* ══ 1. 文章生成 ══ */}
+            {section === "writing" && (() => {
+              const caps = resolveModelCapabilities(
+                view.writing.articleProvider,
+                view.writing.articleModel,
+                view.writing.articleBaseUrl,
+              )
+              return (
+                <div className="aic-section">
                   {view.writing.articleProvider === "deepseek" && (
-                    <div className="aic-rag-presets">
-                      <span className="aic-rag-presets-label">DeepSeek 官方模型：</span>
+                    <div className="aic-rag-presets" role="group" aria-label="DeepSeek 模型预设">
                       {DEEPSEEK_MODEL_PRESETS.map(preset => (
                         <Button
                           key={preset.id}
@@ -566,11 +517,12 @@ export default function AdminAIConfigPanel() {
                             },
                           }))}
                         >
-                          {preset.label}
+                          {preset.id}
                         </Button>
                       ))}
                     </div>
                   )}
+
                   <div className="aic-grid">
                     <div className="aic-field">
                       <label>主力文章服务商</label>
@@ -599,7 +551,6 @@ export default function AdminAIConfigPanel() {
                         onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, articleModel: e.target.value } }))}
                         placeholder="deepseek-flash / claude-sonnet-4 / gpt-5"
                       />
-                      <small className="aic-field-hint">负责提纲策划、多模态视觉自检与正文生成</small>
                     </div>
                     <div className="aic-field">
                       <label htmlFor="aic-article-base-url">API Base URL</label>
@@ -614,7 +565,6 @@ export default function AdminAIConfigPanel() {
                       activeWritingSecret.key,
                       activeWritingSecret.label,
                       activeWritingSecret.placeholder,
-                      activeWritingSecret.hint,
                     )}
                     {isMaas && (
                       <div className="aic-field aic-field--span2">
@@ -628,109 +578,81 @@ export default function AdminAIConfigPanel() {
                       </div>
                     )}
                   </div>
-                </div>
 
-                {/* ── 前沿模型能力与 DeepSeek Harness 执行策略 ── */}
-                {(() => {
-                  const caps = resolveModelCapabilities(
-                    view.writing.articleProvider,
-                    view.writing.articleModel,
-                    view.writing.articleBaseUrl,
-                  )
-                  return (
-                    <div className="aic-subsection aic-subsection--divided">
-                      <div className="aic-subhead-row">
-                        <h4 className="aic-subhead">Agent Harness 引擎与多模态适配</h4>
-                        <span className="aic-subhead-note">已识别：{caps.displayLabel}</span>
-                      </div>
-                      <div className="aic-harness-card">
-                        <div className="aic-harness-badges" aria-label="模型前沿能力">
-                          <span className="aic-harness-lead">
-                            <Sparkles size={13} aria-hidden="true" />
-                            自动激活能力
-                          </span>
-                          {caps.badges.map(badge => (
-                            <span key={badge} className="aic-harness-badge">{badge}</span>
-                          ))}
+                  {/* ── 一行能力识别与深度思考开关 ── */}
+                  <div className="aic-harness-strip" aria-label="模型能力与思考模式">
+                    <div className="aic-harness-badges">
+                      <span className="aic-harness-lead">
+                        <Sparkles size={13} aria-hidden="true" />
+                        {caps.displayLabel}
+                      </span>
+                      {caps.badges.slice(0, 4).map(badge => (
+                        <span key={badge} className="aic-harness-badge">{badge}</span>
+                      ))}
+                    </div>
+                    <div className="aic-harness-toggle">
+                      <Checkbox
+                        checked={view.writing.enableThinking !== false}
+                        onCheckedChange={checked => patchView(v => ({
+                          ...v,
+                          writing: { ...v.writing, enableThinking: Boolean(checked) },
+                        }))}
+                      >
+                        深度思考
+                      </Checkbox>
+                    </div>
+                  </div>
+
+                  {/* ── 低频配置折叠区（分阶段模型、调度模式与备用密钥） ── */}
+                  <Collapse
+                    className="aic-advanced-collapse"
+                    label={<><SlidersHorizontal size={13} aria-hidden="true" /> 高级选项（分阶段模型、调度引擎与备用密钥）</>}
+                  >
+                    <div className="aic-advanced-body">
+                      <div className="aic-grid">
+                        <div className="aic-field aic-field--span2">
+                          <label>工具调度引擎</label>
+                          <Select
+                            label="工具调度引擎"
+                            value={view.writing.harnessMode || "auto"}
+                            onValueChange={val => patchView(v => ({
+                              ...v,
+                              writing: { ...v.writing, harnessMode: val as AgentHarnessMode },
+                            }))}
+                            options={[
+                              { value: "auto", label: "自动适配（推荐）" },
+                              { value: "parallel", label: "强制原生并行工具调用" },
+                              { value: "classic", label: "经典 JSON 单步模式" },
+                            ]}
+                          />
                         </div>
-                        <div className="aic-grid">
-                          <div className="aic-field">
-                            <label>调研与工具调度引擎</label>
-                            <Select
-                              label="调研与工具调度引擎"
-                              value={view.writing.harnessMode || "auto"}
-                              onValueChange={val => patchView(v => ({
-                                ...v,
-                                writing: { ...v.writing, harnessMode: val as AgentHarnessMode },
-                              }))}
-                              options={[
-                                { value: "auto", label: "自动适配（前沿模型启用原生并行工具调用）" },
-                                { value: "parallel", label: "强制原生并行工具调用（DeepSeek Harness）" },
-                                { value: "classic", label: "经典 JSON 单步模式（兼容旧中转站）" },
-                              ]}
-                            />
-                            <small className="aic-field-hint">
-                              同轮只读搜索/读页/看图并发执行，并采用追加式日志提升 KV-Cache 命中率
-                            </small>
-                          </div>
-                          <div className="aic-field aic-harness-thinking-field">
-                            <label>深度思考（Thinking Mode）</label>
-                            <Checkbox
-                              checked={view.writing.enableThinking !== false}
-                              onCheckedChange={checked => patchView(v => ({
-                                ...v,
-                                writing: { ...v.writing, enableThinking: Boolean(checked) },
-                              }))}
-                            >
-                              在多轮调研、视觉自检、提纲与事实核查启用深度思考
-                            </Checkbox>
-                            <small className="aic-field-hint">
-                              自动保留并回传 assistant.reasoning_content，兼容 DeepSeek V4.1-Flash 多轮工具链
-                            </small>
-                          </div>
+                        <div className="aic-field">
+                          <label htmlFor="aic-research-model">调研 / 核查模型</label>
+                          <Input
+                            id="aic-research-model"
+                            value={view.writing.researchModel}
+                            onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, researchModel: e.target.value } }))}
+                            placeholder="留空跟随主力模型"
+                          />
                         </div>
+                        <div className="aic-field">
+                          <label htmlFor="aic-polish-model">独立审稿 / 精修模型</label>
+                          <Input
+                            id="aic-polish-model"
+                            value={view.writing.polishModel}
+                            onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, polishModel: e.target.value } }))}
+                            placeholder="留空跟随主力模型"
+                          />
+                        </div>
+                        {secondaryWritingSecrets.map(item =>
+                          renderSecretField(item.key, item.label, item.placeholder),
+                        )}
                       </div>
                     </div>
-                  )
-                })()}
-
-                <div className="aic-subsection aic-subsection--divided">
-                  <h4 className="aic-subhead">分阶段模型路由（可选）</h4>
-                  <div className="aic-grid">
-                    <div className="aic-field">
-                      <label htmlFor="aic-research-model">调研 / 分类 / 事实核查模型</label>
-                      <Input
-                        id="aic-research-model"
-                        value={view.writing.researchModel}
-                        onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, researchModel: e.target.value } }))}
-                        placeholder="留空则跟随主力模型，推荐轻量快模型降本"
-                      />
-                    </div>
-                    <div className="aic-field">
-                      <label htmlFor="aic-polish-model">独立审稿 / 说人话精修模型</label>
-                      <Input
-                        id="aic-polish-model"
-                        value={view.writing.polishModel}
-                        onChange={e => patchView(v => ({ ...v, writing: { ...v.writing, polishModel: e.target.value } }))}
-                        placeholder="留空则跟随主力模型"
-                      />
-                    </div>
-                  </div>
+                  </Collapse>
                 </div>
-
-                <div className="aic-subsection aic-subsection--divided">
-                  <div className="aic-subhead-row">
-                    <h4 className="aic-subhead">其他服务商与公共密钥</h4>
-                    <span className="aic-subhead-note">切换服务商或跨模块复用时生效</span>
-                  </div>
-                  <div className="aic-grid">
-                    {secondaryWritingSecrets.map(item =>
-                      renderSecretField(item.key, item.label, item.placeholder, item.hint),
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+              )
+            })()}
 
             {/* ══ 2. 生图引擎池（分组过滤 + 2×2 服务商独立卡片） ══ */}
             {section === "image" && (
@@ -840,7 +762,7 @@ export default function AdminAIConfigPanel() {
                           <span className={`aic-provider-dot ${(view.secrets.zhipuImageApiKey?.configured || view.secrets.zhipuApiKey?.configured) ? "is-ready" : ""}`} aria-hidden="true" />
                           <strong>智谱 GLM-Image</strong>
                         </div>
-                        {renderSecretField("zhipuImageApiKey", "智谱生图 Key", "留空复用智谱公共 Key", "留空自动复用智谱公共 Key")}
+                        {renderSecretField("zhipuImageApiKey", "智谱生图 Key", "留空复用智谱公共 Key")}
                         <div className="aic-field">
                           <label htmlFor="aic-zhipu-image-model">默认模型</label>
                           <Input
@@ -946,11 +868,10 @@ export default function AdminAIConfigPanel() {
               </div>
             )}
 
-            {/* ══ 3. 向量知识库 RAG（与 /rag 双向同步，已下线本地模型） ══ */}
+            {/* ══ 3. 向量知识库 RAG ══ */}
             {section === "rag" && (
               <div className="aic-section">
-                <div className="aic-rag-presets">
-                  <span className="aic-rag-presets-label">快捷填充国内直连模型：</span>
+                <div className="aic-rag-presets" role="group" aria-label="快捷向量模型预设">
                   <Button
                     variant="plain"
                     type="button"
@@ -970,7 +891,7 @@ export default function AdminAIConfigPanel() {
                       },
                     }))}
                   >
-                    智谱 Embedding-3（可复用智谱公共 Key）
+                    智谱 Embedding-3
                   </Button>
                   <Button
                     variant="plain"
@@ -1035,72 +956,62 @@ export default function AdminAIConfigPanel() {
                       placeholder="embedding-3 / BAAI/bge-m3"
                     />
                   </div>
-                  {renderSecretField("embeddingApiKey", "Embedding API Key", "sk-...", "智谱地址留空自动复用智谱公共 Key")}
+                  {renderSecretField("embeddingApiKey", "Embedding API Key", "sk-...（智谱可留空复用）")}
                   <div className="aic-field">
                     <label htmlFor="aic-embedding-dim">输出维度（可选）</label>
                     <Input
                       id="aic-embedding-dim"
                       value={view.rag.embeddingDimensions}
                       onChange={e => patchView(v => ({ ...v, rag: { ...v.rag, embeddingDimensions: e.target.value } }))}
-                      placeholder="如 1024 或 2048，留空使用默认维度"
+                      placeholder="留空使用默认维度"
                     />
                   </div>
                 </div>
-
-                <div className="aic-rag-sync-note">
-                  <ShieldCheck size={14} aria-hidden="true" />
-                  <span>
-                    本地 HuggingFace 向量模型已下线以保护服务器内存；本页与
-                    {" "}
-                    <Link to="/rag" className="aic-inline-link">知识库工作台</Link>
-                    {" "}
-                    双向实时同步，保存后全站立即生效。
-                  </span>
-                </div>
               </div>
             )}
 
-            {/* ══ 4. 联网与来源核查 ══ */}
+            {/* ══ 4. 联网与采集 ══ */}
             {section === "search" && (
               <div className="aic-section">
-                <div className="aic-subsection">
-                  <h4 className="aic-subhead">搜索引擎路由与凭据</h4>
-                  <div className="aic-grid">
-                    <div className="aic-field">
-                      <label>主搜索引擎</label>
-                      <Select
-                        label="主搜索引擎"
-                        value={view.search.searchProvider}
-                        onValueChange={val => patchView(v => ({ ...v, search: { ...v.search, searchProvider: val as PlatformSearchProvider } }))}
-                        options={SEARCH_PROVIDER_OPTIONS}
-                      />
-                    </div>
-                    <div className="aic-field">
-                      <label htmlFor="aic-searxng-url">SearXNG 实例地址（可选）</label>
-                      <Input
-                        id="aic-searxng-url"
-                        value={view.search.searxngUrl}
-                        onChange={e => patchView(v => ({ ...v, search: { ...v.search, searxngUrl: e.target.value } }))}
-                        placeholder="https://searx.example.com"
-                      />
-                    </div>
-                    {renderSecretField("glmApiKey", "智谱搜索 Key", "留空复用公共 Key", "留空自动复用智谱公共 Key")}
-                    {renderSecretField("searchApiKey", "Serper API Key", "serper key")}
+                <div className="aic-grid">
+                  <div className="aic-field">
+                    <label>主搜索引擎</label>
+                    <Select
+                      label="主搜索引擎"
+                      value={view.search.searchProvider}
+                      onValueChange={val => patchView(v => ({ ...v, search: { ...v.search, searchProvider: val as PlatformSearchProvider } }))}
+                      options={SEARCH_PROVIDER_OPTIONS}
+                    />
                   </div>
+                  <div className="aic-field">
+                    <label htmlFor="aic-searxng-url">SearXNG 实例地址</label>
+                    <Input
+                      id="aic-searxng-url"
+                      value={view.search.searxngUrl}
+                      onChange={e => patchView(v => ({ ...v, search: { ...v.search, searxngUrl: e.target.value } }))}
+                      placeholder="https://searx.example.com"
+                    />
+                  </div>
+                  {renderSecretField("glmApiKey", "智谱搜索 Key", "留空复用智谱公共 Key")}
+                  {renderSecretField("searchApiKey", "Serper API Key", "serper key")}
                 </div>
 
-                <div className="aic-subsection aic-subsection--divided">
-                  <h4 className="aic-subhead">网页正文与公众号采集凭据</h4>
-                  <div className="aic-grid">
-                    {renderSecretField("tikhubApiKey", "TikHub API Key", "tikhub key", "可选，用于公众号文章采集")}
-                    {renderSecretField("dajialaApiKey", "极致了 API Key", "dajiala key", "可选，用于公众号文章采集")}
-                    {renderSecretField("jinaApiKey", "Jina Reader API Key", "jina_...", "可选，增强网页正文提取")}
+                <Collapse
+                  className="aic-advanced-collapse"
+                  label={<><SlidersHorizontal size={13} aria-hidden="true" /> 网页与公众号采集凭据（可选）</>}
+                >
+                  <div className="aic-advanced-body">
+                    <div className="aic-grid">
+                      {renderSecretField("tikhubApiKey", "TikHub API Key", "tikhub key")}
+                      {renderSecretField("dajialaApiKey", "极致了 API Key", "dajiala key")}
+                      {renderSecretField("jinaApiKey", "Jina Reader API Key", "jina_...")}
+                    </div>
                   </div>
-                </div>
+                </Collapse>
               </div>
             )}
 
-            {/* ══ 5. 免费试用额度 ══ */}
+            {/* ══ 5. 试用额度 ══ */}
             {section === "quota" && (
               <div className="aic-section">
                 <div className="aic-grid">
@@ -1125,19 +1036,19 @@ export default function AdminAIConfigPanel() {
                         quota: { ...v.quota, defaultTrialArticles: Math.max(0, Number.parseInt(e.target.value || "0", 10) || 0) },
                       }))}
                     />
-                    <small className="aic-field-hint">新注册普通用户的初始可生成文章篇数，仅在文章成功生成后扣减</small>
                   </div>
                 </div>
               </div>
             )}
           </div>
 
-          <footer className="aic-detail-footer">
-            <span className="aic-updated">
-              {view.updatedAt ? `上次保存：${new Date(view.updatedAt).toLocaleString("zh-CN")}` : "当前使用初始默认 / 环境变量配置"}
-            </span>
-            <span className="aic-footer-tip">所有选项卡改动会一并保存并即时生效</span>
-          </footer>
+          {view.updatedAt && (
+            <footer className="aic-detail-footer">
+              <span className="aic-updated">
+                上次保存：{new Date(view.updatedAt).toLocaleString("zh-CN")}
+              </span>
+            </footer>
+          )}
         </section>
       </div>
     </div>

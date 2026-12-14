@@ -513,14 +513,12 @@ export default function AccountPage() {
     <WorkspaceLayout
       activePath="/account"
       breadcrumb="账号连接"
-      headerActions={<div className="ap-header-note"><ShieldCheck size={14} aria-hidden="true" /> 凭据仅保存在当前浏览器</div>}
     >
       <main className="ap-root">
         <section className="ws-page ap-content">
           <div className="ap-heading">
             <div>
               <h1>账号与资产</h1>
-              <p>管理发布连接和写作参考。</p>
             </div>
             <div className="ap-heading-action">
               {activeTab === "connections" ? (
@@ -558,11 +556,9 @@ export default function AccountPage() {
                 写作资产
               </Button>
             </div>
-            <span className="ap-tabs-hint">
-              {activeTab === "connections"
-                ? `已连接 ${connectedPlatformCount} / 3 个发布平台`
-                : "先确认 1–3 项定位、风格与背景；4–5 项由系统自动积累"}
-            </span>
+            {activeTab === "connections" && (
+              <span className="ap-tabs-hint">已连接 {connectedPlatformCount} / 3</span>
+            )}
           </div>
 
           {activeTab === "connections" ? (
@@ -988,12 +984,12 @@ export default function AccountPage() {
             <section className="ap-writing-profile" aria-label="写作资产">
               <div className="ap-writing-nav" role="tablist" aria-label="写作资产配置">
                 {([
-                  ["persona", "1", "账号定位", "告诉 AI 你是谁", <Brain size={17} />],
-                  ["dna", "2", "写作风格", "告诉 AI 文章怎么写", <Sparkles size={17} />],
-                  ["memory", "3", "长期背景", "保存稳定事实", <FileText size={17} />],
-                  ["sources", "自动", "资产来源", "提示词、素材与候选", <Database size={17} />],
-                  ["decisions", "自动", "确认取舍", "沉淀人工修改", <CheckCircle2 size={17} />],
-                ] as Array<[WritingSection, string, string, string, ReactNode]>).map(([id, step, label, description, icon]) => (
+                  ["persona", "账号定位", <Brain size={15} />],
+                  ["dna", "写作风格", <Sparkles size={15} />],
+                  ["memory", "长期背景", <FileText size={15} />],
+                  ["sources", "资产来源", <Database size={15} />],
+                  ["decisions", "确认取舍", <CheckCircle2 size={15} />],
+                ] as Array<[WritingSection, string, ReactNode]>).map(([id, label, icon]) => (
                   <Button variant="plain"
                     type="button"
                     role="tab"
@@ -1002,13 +998,7 @@ export default function AccountPage() {
                     onClick={() => setWritingSection(id)}
                   >
                     <span className="ap-writing-nav-icon">{icon}</span>
-                    <span className="ap-writing-nav-copy">
-                      <span className="ap-writing-nav-top">
-                        <b>{label}</b>
-                        <em className="ap-writing-nav-step">{step}</em>
-                      </span>
-                      <small>{description}</small>
-                    </span>
+                    <b>{label}</b>
                   </Button>
                 ))}
               </div>
@@ -1016,7 +1006,7 @@ export default function AccountPage() {
               {writingSection === "persona" && (
                 <section className="ap-asset-section" aria-labelledby="ap-persona-title">
                   <div className="ap-asset-section-head ap-persona-head">
-                    <div><span>作者身份</span><h3 id="ap-persona-title">账号人设</h3></div>
+                    <h3 id="ap-persona-title">账号人设</h3>
                     <Button variant="plain"
                       type="button"
                       className="ap-btn ap-btn--dark"
@@ -1044,7 +1034,7 @@ export default function AccountPage() {
                     </small>
                   </div>
                   <div className="ap-persona-grid">
-                    <label>
+                    <label className="ap-persona-wide">
                       <span>账号名称</span>
                       <Input
                         value={writingProfile.persona.accountName}
@@ -1052,7 +1042,7 @@ export default function AccountPage() {
                         placeholder="作者或账号对外使用的名称"
                       />
                     </label>
-                    <label>
+                    <label className="ap-persona-wide">
                       <span>账号信息与定位</span>
                       <Textarea
                         value={writingProfile.persona.accountInfo}
@@ -1136,15 +1126,13 @@ export default function AccountPage() {
                       </ul>
                     </Collapse>
                   ) : null}
-                  <p className="ap-asset-note">人设说明“作者是谁”，六层 DNA 说明“文章怎么写”。AI 分析只生成候选，保存后才进入文章提示词。</p>
                 </section>
               )}
 
               {writingSection === "dna" && (
                 <section className="ap-asset-section" aria-labelledby="ap-dna-title">
                   <div className="ap-asset-section-head">
-                    <div><span>长期表达规则</span><h3 id="ap-dna-title">六层写作 DNA</h3></div>
-                    <p>情境决定规则是否适用，字段留空不会阻塞生成。</p>
+                    <h3 id="ap-dna-title">六层写作 DNA</h3>
                   </div>
                   <div className="ap-writing-context">
                     <label><span>主要读者</span><Input value={writingProfile.audience} onChange={event => updateProfile("audience", event.target.value)} placeholder="稳定的核心读者，不写本篇临时受众" /></label>

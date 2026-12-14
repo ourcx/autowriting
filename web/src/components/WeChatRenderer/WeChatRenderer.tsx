@@ -1045,7 +1045,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                     )}
                     <div className="wr-visual-qa-box">
                       <div className="wr-visual-qa-head">
-                        <span>DeepSeek 多模态看图视觉体检</span>
+                        <span>多模态视觉体检</span>
                         <Button
                           variant="secondary"
                           className="wr-dry-fill-btn"

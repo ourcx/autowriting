@@ -897,13 +897,6 @@ export default function EditorialCalendar() {
     ? formatMonthTitle(viewYear, viewMonth)
     : formatWeekRangeTitle(weekCells)
 
-  const currentWeekRangeLabel = useMemo(() => {
-    const first = currentWeekCells[0]?.date
-    const last = currentWeekCells[currentWeekCells.length - 1]?.date
-    if (!first || !last) return "周一至周日"
-    return `${first.slice(5).replace("-", "/")} – ${last.slice(5).replace("-", "/")}`
-  }, [currentWeekCells])
-
   return (
     <WorkspaceLayout activePath="/calendar" breadcrumb="编辑部日历">
       <main className="ecal-root">
@@ -912,9 +905,6 @@ export default function EditorialCalendar() {
           <header className="ws-page-head">
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">编辑部排期日历</h1>
-              <p className="ws-page-sub">
-                把选题、草稿与待推送排进周 / 月节奏，一眼看清更新频率与跨平台状态
-              </p>
             </div>
             <div className="ws-page-actions">
               <Button
@@ -966,13 +956,11 @@ export default function EditorialCalendar() {
             <div className="ecal-kpi-cell">
               <span className="ecal-kpi-label">本周排期</span>
               <strong className="ecal-kpi-value">{kpiMetrics.thisWeekCount}</strong>
-              <span className="ecal-kpi-sub">本周 {currentWeekRangeLabel}</span>
             </div>
 
             <div className="ecal-kpi-cell">
               <span className="ecal-kpi-label">本月排期</span>
               <strong className="ecal-kpi-value">{kpiMetrics.thisMonthCount}</strong>
-              <span className="ecal-kpi-sub">{formatMonthTitle(viewYear, viewMonth)}节奏</span>
             </div>
 
             <div className="ecal-kpi-cell">
@@ -980,21 +968,11 @@ export default function EditorialCalendar() {
               <strong className="ecal-kpi-value ecal-kpi-value--brand">
                 {kpiMetrics.publishedCount}
               </strong>
-              <span className="ecal-kpi-sub">
-                {kpiMetrics.readyCount > 0
-                  ? `另有 ${kpiMetrics.readyCount} 篇待推送就绪`
-                  : "推送草稿或发布后自动记入"}
-              </span>
             </div>
 
             <div className="ecal-kpi-cell">
               <span className="ecal-kpi-label">未排期草稿</span>
               <strong className="ecal-kpi-value">{kpiMetrics.unscheduledCount}</strong>
-              <span className="ecal-kpi-sub">
-                {kpiMetrics.unscheduledCount > 0
-                  ? "点选左侧日期后一键排入或拖入"
-                  : "全部稿件均已进入排期"}
-              </span>
             </div>
           </section>
 
@@ -1438,15 +1416,14 @@ export default function EditorialCalendar() {
             <aside className="ecal-backlog" aria-label="未排期草稿池">
               <div className="ecal-backlog-head">
                 <div className="ecal-backlog-title-row">
-                  <h2>未排期草稿池</h2>
+                  <h2>未排期草稿</h2>
                   <span className="ecal-backlog-count">{unscheduledArticles.length}</span>
                 </div>
-                <div className="ecal-backlog-target-row">
-                  <span className="ecal-backlog-target">
-                    目标日：<strong>{selectedDate === todayIso ? "今日" : formatShortCnDate(selectedDate)}</strong>
-                    <span className="ecal-backlog-drag-hint">· 可拖拽排期</span>
-                  </span>
-                  {selectedDate !== todayIso && (
+                {selectedDate !== todayIso && (
+                  <div className="ecal-backlog-target-row">
+                    <span className="ecal-backlog-target">
+                      目标日：<strong>{formatShortCnDate(selectedDate)}</strong>
+                    </span>
                     <Button
                       variant="plain"
                       className="ecal-backlog-reset-day"
@@ -1454,8 +1431,8 @@ export default function EditorialCalendar() {
                     >
                       回今日
                     </Button>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 <div className="ecal-backlog-search">
                   <Search size={14} aria-hidden="true" />

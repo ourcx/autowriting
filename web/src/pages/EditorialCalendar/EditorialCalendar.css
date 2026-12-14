@@ -61,7 +61,7 @@
 
 .ecal-kpi-cell {
   min-width: 0;
-  padding: 18px 22px;
+  padding: 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -244,7 +244,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 304px;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 /* ── Calendar Board ── */
@@ -1121,7 +1121,8 @@
 }
 
 .ecal-backlog-body {
-  max-height: 640px;
+  flex: 1;
+  max-height: 572px;
   overflow-y: auto;
 }
 

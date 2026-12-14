@@ -38,7 +38,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  min-height: 60px;
+  min-height: 40px;
   margin-bottom: 20px;
 }
 
@@ -836,19 +836,21 @@
 }
 
 .ap-writing-nav button {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 7px;
   min-width: 0;
-  height: 62px;
-  padding: 10px 12px;
+  height: 40px;
+  padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--rounded-md);
   background: transparent;
   color: var(--color-body);
   font: inherit;
-  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 140ms var(--ease-out),
@@ -870,15 +872,12 @@
 }
 
 .ap-writing-nav-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--rounded-sm);
-  background: rgba(22, 22, 20, 0.045);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--color-muted);
   flex-shrink: 0;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: color 140ms ease;
 }
 
 .ap-writing-nav button:hover .ap-writing-nav-icon {
@@ -886,8 +885,7 @@
 }
 
 .ap-writing-nav button[aria-selected="true"] .ap-writing-nav-icon {
-  background: var(--brand-50);
-  color: var(--brand-800);
+  color: var(--brand-700);
 }
 
 .ap-writing-nav-copy {

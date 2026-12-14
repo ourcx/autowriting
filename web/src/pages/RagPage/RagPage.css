@@ -1183,12 +1183,16 @@ select.rp-input {
   flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding: 18px;
+  gap: 8px;
+  padding: 28px 18px;
   border-radius: var(--rounded-md);
-  border: 1px solid var(--neutral-200);
+  border: 1px dashed var(--neutral-200);
   background: var(--color-canvas);
+  color: var(--color-muted);
+  font-size: 13px;
+  text-align: center;
 }
 
 .rp-search-empty-title {
