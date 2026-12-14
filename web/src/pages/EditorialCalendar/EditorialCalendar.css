@@ -1,0 +1,1414 @@
+/* ==========================================================================
+ * EditorialCalendar (/calendar) — Dashy Warm-Stone & Editorial Emerald
+ * Unified 4-col KPI bar · Month/Week Editorial Grid · Unscheduled Backlog
+ * ========================================================================== */
+
+.ecal-root {
+  width: 100%;
+  min-height: 100%;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+}
+
+.ecal-page {
+  max-width: 1280px;
+}
+
+.ecal-spin {
+  animation: ecal-rotate 0.8s linear infinite;
+}
+
+@keyframes ecal-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Error Alert ── */
+.ecal-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--rose-200);
+  border-left: 3px solid var(--rose-600);
+  border-radius: var(--rounded-md);
+  background: var(--rose-50);
+  color: var(--rose-800);
+  font-size: 13px;
+}
+
+.ecal-error-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Unified 4-Column KPI Strip ── */
+.ecal-kpi-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.ecal-kpi-cell {
+  min-width: 0;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ecal-kpi-cell + .ecal-kpi-cell {
+  border-left: 1px solid var(--neutral-150);
+}
+
+.ecal-kpi-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-muted);
+  line-height: 1.4;
+}
+
+.ecal-kpi-value {
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  color: var(--color-ink);
+  line-height: 1.15;
+}
+
+.ecal-kpi-value--brand {
+  color: var(--brand-800);
+}
+
+.ecal-kpi-sub {
+  font-size: 12px;
+  color: var(--color-muted);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Calendar Toolbar ── */
+.ecal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.ecal-toolbar-left,
+.ecal-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ecal-nav-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-sm);
+  box-shadow: var(--shadow-btn-secondary);
+  overflow: hidden;
+}
+
+.ecal-nav-btn,
+.ecal-today-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--color-body-strong);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.ecal-nav-btn {
+  width: 34px;
+  color: var(--color-muted);
+}
+
+.ecal-today-btn {
+  padding: 0 12px;
+  border-left: 1px solid var(--neutral-150);
+  border-right: 1px solid var(--neutral-150);
+}
+
+.ecal-nav-btn:hover,
+.ecal-today-btn:hover {
+  background: var(--neutral-50);
+  color: var(--color-ink);
+}
+
+.ecal-period-title {
+  margin: 0 2px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--rounded-pill);
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-800);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-filter-reset {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: var(--rounded-full);
+  background: transparent;
+  color: var(--brand-800);
+  cursor: pointer;
+}
+
+.ecal-filter-reset:hover {
+  background: var(--brand-100);
+}
+
+.ecal-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--neutral-150);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-sm);
+}
+
+.ecal-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.ecal-seg-btn:hover {
+  color: var(--color-ink);
+}
+
+.ecal-seg-btn.is-active {
+  background: var(--color-surface);
+  border-color: var(--border-subtle);
+  color: var(--brand-800);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+/* ── Main 2-Column Workspace (1fr 310px) ── */
+.ecal-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* ── Calendar Board ── */
+.ecal-board {
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.ecal-board-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 16px;
+  background: var(--neutral-50);
+  border-bottom: 1px solid var(--neutral-150);
+}
+
+.ecal-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ecal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.ecal-selected-hint {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--rounded-full);
+  flex-shrink: 0;
+}
+
+.ecal-status-dot--neutral {
+  background: var(--neutral-400);
+}
+
+.ecal-status-dot--amber {
+  background: var(--amber-500);
+}
+
+.ecal-status-dot--emerald {
+  background: var(--brand-600);
+}
+
+.ecal-status-dot--ink {
+  background: var(--neutral-900);
+}
+
+/* ── Month View ── */
+.ecal-month-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ecal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(88px, 1fr));
+  border-bottom: 1px solid var(--neutral-150);
+  background: var(--color-surface);
+}
+
+.ecal-weekday {
+  padding: 9px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+  text-align: left;
+}
+
+.ecal-weekday.is-weekend {
+  color: var(--color-muted-soft);
+}
+
+.ecal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(88px, 1fr));
+  background: var(--neutral-150);
+  gap: 1px;
+}
+
+.ecal-day-cell {
+  min-width: 0;
+  min-height: 120px;
+  padding: 8px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: background-color 140ms var(--ease-out);
+  cursor: pointer;
+}
+
+.ecal-day-cell:hover {
+  background: var(--neutral-50);
+}
+
+.ecal-day-cell.is-outside {
+  background: var(--neutral-50);
+}
+
+.ecal-day-cell.is-outside .ecal-day-num {
+  color: var(--color-muted-soft);
+}
+
+.ecal-day-cell.is-today {
+  background: var(--brand-50);
+}
+
+.ecal-day-cell.is-selected {
+  box-shadow: inset 0 0 0 1.5px var(--brand-600);
+}
+
+.ecal-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ecal-day-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ecal-day-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--rounded-full);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-body-strong);
+}
+
+.ecal-day-num.is-today {
+  background: var(--brand-800);
+  color: var(--color-on-primary);
+  font-weight: 700;
+}
+
+.ecal-day-month-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-muted-soft);
+}
+
+.ecal-day-add {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+
+.ecal-day-cell:hover .ecal-day-add,
+.ecal-day-cell:focus-within .ecal-day-add,
+.ecal-day-cell.is-selected .ecal-day-add,
+.ecal-day-add--visible {
+  opacity: 1;
+}
+
+.ecal-day-add:hover {
+  background: var(--color-surface);
+  border-color: var(--neutral-300);
+  color: var(--brand-800);
+}
+
+.ecal-day-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* ── Month Schedule Chip ── */
+.ecal-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: var(--rounded-xs);
+  border: 1px solid var(--neutral-200);
+  background: var(--neutral-50);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), transform 120ms ease, box-shadow 140ms var(--ease-out);
+}
+
+.ecal-chip:hover {
+  transform: translateY(-0.5px);
+  box-shadow: var(--shadow-xs);
+}
+
+.ecal-chip--neutral {
+  background: var(--neutral-50);
+  border-color: var(--neutral-200);
+}
+
+.ecal-chip--neutral:hover {
+  border-color: var(--neutral-300);
+  background: var(--neutral-100);
+}
+
+.ecal-chip--amber {
+  background: var(--amber-50);
+  border-color: var(--amber-200);
+}
+
+.ecal-chip--amber:hover {
+  border-color: var(--amber-500);
+}
+
+.ecal-chip--emerald {
+  background: var(--brand-50);
+  border-color: var(--brand-200);
+}
+
+.ecal-chip--emerald:hover {
+  border-color: var(--brand-500);
+}
+
+.ecal-chip--ink {
+  background: var(--color-surface);
+  border-color: var(--neutral-300);
+  border-left: 2.5px solid var(--neutral-800);
+}
+
+.ecal-chip--ink:hover {
+  border-color: var(--neutral-500);
+}
+
+.ecal-chip-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ecal-chip-top .ecal-status-dot {
+  margin-top: 5px;
+}
+
+.ecal-chip-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--color-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.ecal-chip-platforms {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  padding-left: 12px;
+}
+
+.ecal-plat-mini {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ecal-plat-mini--wechat,
+.ecal-plat-badge--wechat {
+  background: var(--brand-100);
+  color: var(--brand-800);
+}
+
+.ecal-plat-mini--toutiao,
+.ecal-plat-badge--toutiao {
+  background: var(--indigo-100);
+  color: var(--indigo-800);
+}
+
+.ecal-plat-mini--xiaohongshu,
+.ecal-plat-badge--xiaohongshu {
+  background: var(--rose-100);
+  color: var(--rose-700);
+}
+
+.ecal-more-btn {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--brand-800);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ecal-more-btn:hover {
+  background: var(--brand-50);
+}
+
+/* ── Week Agenda View ── */
+.ecal-week-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ecal-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(146px, 1fr));
+  background: var(--neutral-150);
+  gap: 1px;
+}
+
+.ecal-week-col {
+  min-width: 0;
+  min-height: 440px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+
+.ecal-week-col.is-weekend {
+  background: var(--neutral-50);
+}
+
+.ecal-week-col.is-today {
+  background: var(--brand-50);
+}
+
+.ecal-week-col.is-selected {
+  box-shadow: inset 0 2px 0 var(--brand-700);
+}
+
+.ecal-week-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 10px 10px;
+  border-bottom: 1px solid var(--neutral-150);
+}
+
+.ecal-week-day-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ecal-week-weekday {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.ecal-week-date-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ecal-week-month {
+  font-size: 11.5px;
+  color: var(--color-muted-soft);
+}
+
+.ecal-week-cards {
+  flex: 1;
+  padding: 10px 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ecal-week-empty {
+  flex: 1;
+  min-height: 96px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  color: var(--color-muted-soft);
+  font-size: 12px;
+}
+
+.ecal-agenda-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.ecal-agenda-card:hover {
+  border-color: var(--neutral-300);
+  box-shadow: var(--shadow-sm);
+}
+
+.ecal-agenda-card--amber {
+  border-top: 2.5px solid var(--amber-500);
+}
+
+.ecal-agenda-card--emerald {
+  border-top: 2.5px solid var(--brand-600);
+}
+
+.ecal-agenda-card--ink {
+  border-top: 2.5px solid var(--neutral-900);
+}
+
+.ecal-agenda-card--neutral {
+  border-top: 2.5px solid var(--neutral-400);
+}
+
+.ecal-agenda-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 10px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ecal-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--rounded-pill);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ecal-status-badge--neutral {
+  background: var(--neutral-100);
+  color: var(--neutral-700);
+}
+
+.ecal-status-badge--amber {
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+
+.ecal-status-badge--emerald {
+  background: var(--brand-100);
+  color: var(--brand-800);
+}
+
+.ecal-status-badge--ink {
+  background: var(--neutral-900);
+  color: var(--color-on-dark);
+}
+
+.ecal-status-badge--ink .ecal-status-dot {
+  background: var(--neutral-0);
+}
+
+.ecal-agenda-title {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.42;
+  color: var(--color-ink);
+  word-break: break-word;
+}
+
+.ecal-agenda-meta {
+  font-size: 11.5px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-agenda-platforms {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ecal-plat-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ecal-agenda-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-body);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.ecal-agenda-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--neutral-150);
+  background: var(--neutral-50);
+}
+
+.ecal-agenda-edit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: var(--brand-800);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ecal-agenda-edit-link:hover {
+  color: var(--brand-700);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── Skeletons ── */
+.ecal-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--neutral-150);
+}
+
+.ecal-skeleton-cell {
+  height: 118px;
+  background: var(--neutral-50);
+}
+
+.ecal-backlog-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.ecal-skeleton-row {
+  height: 76px;
+  border-radius: var(--rounded-sm);
+  background: var(--neutral-100);
+}
+
+/* ── Right Column: Unscheduled Backlog ── */
+.ecal-backlog {
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ecal-backlog-head {
+  padding: 16px 16px 14px;
+  border-bottom: 1px solid var(--neutral-150);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ecal-backlog-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ecal-backlog-title-row h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-ink);
+  letter-spacing: -0.015em;
+}
+
+.ecal-backlog-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--rounded-pill);
+  background: var(--neutral-150);
+  color: var(--color-body-strong);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-backlog-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+.ecal-backlog-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.ecal-backlog-search:focus-within {
+  border-color: var(--brand-600);
+  box-shadow: var(--shadow-focus-ring);
+}
+
+.ecal-backlog-search .ui-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12.5px;
+}
+
+.ecal-backlog-search .ui-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.ecal-search-clear {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.ecal-search-clear:hover {
+  background: var(--neutral-100);
+  color: var(--color-ink);
+}
+
+.ecal-backlog-body {
+  max-height: 640px;
+  overflow-y: auto;
+}
+
+.ecal-backlog-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.ecal-backlog-item {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--neutral-150);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: background-color 140ms var(--ease-out);
+}
+
+.ecal-backlog-item:last-child {
+  border-bottom: 0;
+}
+
+.ecal-backlog-item:hover {
+  background: var(--neutral-50);
+}
+
+.ecal-backlog-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ecal-backlog-item-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.42;
+  text-align: left;
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.ecal-backlog-item-title:hover {
+  color: var(--brand-800);
+}
+
+.ecal-backlog-open-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.ecal-backlog-open-icon:hover {
+  background: var(--neutral-150);
+  color: var(--brand-800);
+}
+
+.ecal-backlog-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-backlog-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ecal-backlog-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ecal-backlog-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ecal-backlog-btn--today {
+  border-color: var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.ecal-backlog-btn--today:hover:not(:disabled) {
+  background: var(--brand-100);
+  border-color: var(--brand-300);
+  color: var(--brand-900);
+}
+
+.ecal-backlog-empty {
+  padding: 32px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.ecal-backlog-empty svg {
+  color: var(--brand-700);
+}
+
+.ecal-backlog-empty strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
+.ecal-backlog-empty p {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--color-muted);
+}
+
+/* ── Schedule Inspector / Quick-Create Modal ── */
+.ecal-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(22, 22, 20, 0.38);
+  backdrop-filter: blur(2px);
+  animation: ui-fade-in 150ms ease;
+}
+
+.ecal-modal {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: ui-fade-up 180ms var(--ease-out);
+}
+
+.ecal-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--neutral-150);
+}
+
+.ecal-modal-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+}
+
+.ecal-modal-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
+
+.ecal-modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.ecal-modal-close:hover {
+  background: var(--neutral-100);
+  color: var(--color-ink);
+}
+
+.ecal-modal-body {
+  padding: 18px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ecal-inspector-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--rounded-md);
+  background: var(--neutral-50);
+  border: 1px solid var(--neutral-200);
+}
+
+.ecal-inspector-banner-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ecal-inspector-banner-copy strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecal-inspector-banner-copy span {
+  font-size: 12px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-inspector-open {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.ecal-modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--rounded-sm);
+  background: var(--neutral-100);
+}
+
+.ecal-modal-tab {
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.ecal-modal-tab.is-active {
+  background: var(--color-surface);
+  border-color: var(--border-subtle);
+  color: var(--brand-800);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.ecal-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ecal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ecal-field-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-body-strong);
+}
+
+.ecal-field-label small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ecal-required {
+  font-style: normal;
+  color: var(--rose-600);
+}
+
+.ecal-platform-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ecal-plat-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-pill);
+  background: var(--color-surface);
+  color: var(--color-body);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.ecal-plat-toggle:hover {
+  border-color: var(--neutral-300);
+  color: var(--color-ink);
+}
+
+.ecal-plat-toggle--wechat.is-selected {
+  background: var(--brand-50);
+  border-color: var(--brand-600);
+  color: var(--brand-800);
+  font-weight: 600;
+}
+
+.ecal-plat-toggle--toutiao.is-selected {
+  background: var(--indigo-50);
+  border-color: var(--indigo-600);
+  color: var(--indigo-800);
+  font-weight: 600;
+}
+
+.ecal-plat-toggle--xiaohongshu.is-selected {
+  background: var(--rose-50);
+  border-color: var(--rose-600);
+  color: var(--rose-700);
+  font-weight: 600;
+}
+
+.ecal-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 22px;
+  border-top: 1px solid var(--neutral-150);
+  background: var(--neutral-50);
+}
+
+.ecal-modal-foot-left,
+.ecal-modal-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── Responsive Breakpoints ── */
+@media (max-width: 1080px) {
+  .ecal-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ecal-backlog-body {
+    max-height: 420px;
+  }
+}
+
+@media (max-width: 820px) {
+  .ecal-kpi-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ecal-kpi-cell:nth-child(3) {
+    border-left: 0;
+  }
+
+  .ecal-kpi-cell:nth-child(3),
+  .ecal-kpi-cell:nth-child(4) {
+    border-top: 1px solid var(--neutral-150);
+  }
+}
+
+@media (max-width: 600px) {
+  .ecal-kpi-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ecal-kpi-cell + .ecal-kpi-cell {
+    border-left: 0;
+    border-top: 1px solid var(--neutral-150);
+  }
+
+  .ecal-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ecal-day-add {
+    opacity: 1;
+  }
+
+  .ecal-inspector-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ecal-spin,
+  .ecal-modal-backdrop,
+  .ecal-modal {
+    animation: none;
+  }
+
+  .ecal-day-cell,
+  .ecal-chip,
+  .ecal-agenda-card,
+  .ecal-seg-btn {
+    transition: none;
+  }
+}

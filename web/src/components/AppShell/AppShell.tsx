@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  CalendarDays,
   ChevronRight,
   Coins,
   Database,
@@ -92,6 +93,7 @@ export default function AppShell({
       title: "运营",
       items: [
         { path: "/insights", label: "数据看板", icon: BarChart3 },
+        { path: "/calendar", label: "编辑部日历", icon: CalendarDays },
         { path: "/token-usage", label: "Token 用量", icon: Coins },
       ],
     },

@@ -27,6 +27,7 @@ const MonitoringPage = lazy(() => import('./pages/MonitoringPage/MonitoringPage'
 const PromptsPage = lazy(() => import('./pages/PromptsPage/PromptsPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage/AccountPage'))
 const TopicInsights = lazy(() => import('./pages/TopicInsights/TopicInsights'))
+const EditorialCalendar = lazy(() => import('./pages/EditorialCalendar/EditorialCalendar'))
 
 function SettingsRedirect() {
   const { initialized, isAdmin } = useAuth()
@@ -101,6 +102,7 @@ export default function App() {
         <Route path="/cron" element={<Navigate to="/" replace />} />
         <Route path="/scores" element={<Navigate to="/insights" replace />} />
         <Route path="/insights" element={<PrivateRoute><TopicInsights /></PrivateRoute>} />
+        <Route path="/calendar" element={<PrivateRoute><EditorialCalendar /></PrivateRoute>} />
         <Route path="/account" element={<PrivateRoute><AccountPage /></PrivateRoute>} />
         <Route path="/canvas" element={<Navigate to="/" replace />} />
 

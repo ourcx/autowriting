@@ -30,6 +30,7 @@ import agentRouter from "./server/routes/agent.ts"
 import creatorProfileRouter from "./server/routes/creatorProfile.ts"
 import wechatAnalyticsRouter from "./server/routes/wechatAnalytics.ts"
 import radarRouter from "./server/routes/radar.ts"
+import calendarRouter from "./server/routes/calendar.ts"
 import { validateArticleId } from "./server/articleIdMiddleware.ts"
 import { upsertTemplate, db } from "./server/db.ts"
 import { BUILTIN_TEMPLATES_DATA } from "./server/builtinTemplates.ts"
@@ -53,7 +54,7 @@ app.disable("x-powered-by")
 app.set("trust proxy", "loopback")
 
 const PRIVATE_SPA_ROUTE_PATTERNS = [
-  /^\/(?:login|register|setup|drafts|styles|settings|rag|token-usage|prompts|scores|insights|account|admin|monitoring)\/?$/,
+  /^\/(?:login|register|setup|drafts|styles|settings|rag|token-usage|prompts|scores|insights|calendar|account|admin|monitoring)\/?$/,
   /^\/(?:articles|previews)\/[^/]+\/[^/]+\/?$/,
   /^\/(?:editor|preview)\/[^/]+\/?$/,
   /^\/wechat\/materials\/?$/,
@@ -131,6 +132,7 @@ app.use("/api/agent", agentRouter)
 app.use("/api/creator-profile", creatorProfileRouter)
 app.use("/api/wechat-analytics", wechatAnalyticsRouter)
 app.use("/api/radar", radarRouter)
+app.use("/api/calendar", calendarRouter)
 app.use("/api/admin", adminRouter)
 app.use("/api/articles/:articleId", validateArticleId)
 app.use("/api/articles", articlesRouter)

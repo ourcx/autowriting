@@ -41,6 +41,7 @@ import {
 } from '../db.js'
 import { ARTICLE_WRITING_BASELINE, stripEmoji } from '../../shared/contentProduction.ts'
 import { buildDeterministicVoiceOutput, cleanSpokenFillerWords, type VoiceOutputMode } from '../../shared/voiceTranscript.ts'
+import { buildDeterministicPodcastScript, estimateSpeechSeconds, type PodcastMode, type PodcastTurn } from '../../shared/editorialStudio.ts'
 import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
 import { startSseHeartbeat } from '../sseHeartbeat.js'
@@ -1512,6 +1513,109 @@ router.post('/:articleId/voice-to-draft', async (req, res) => {
       error: error instanceof Error ? error.message : String(error),
     })
     res.status(500).json({ error: '语音口述整理失败，请稍后重试' })
+  }
+})
+
+router.post('/:articleId/podcast-script', async (req, res) => {
+  try {
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+    const mode: PodcastMode = req.body?.mode === 'podcast' ? 'podcast' : 'guide'
+
+    if (content.length < 30) {
+      return res.status(400).json({ error: '正文内容不足，请至少先撰写 30 字再生成音频/播客脚本' })
+    }
+
+    const fallback = buildDeterministicPodcastScript({ title, content, mode })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: req.body?.aiConfig })
+    if (!hasArticleApiKey(cfg)) {
+      return res.json(fallback)
+    }
+
+    try {
+      const model = createArticleModel(cfg, { temperature: 0.65, maxTokens: 2400 })
+      const prompt = mode === 'guide'
+        ? [
+            '你是中文播客制作人，请将这篇公众号文章改写成一段 60–90 秒的单人口播「文首音频导读」脚本（适合读者点开文章先听 1 分钟抓重点）。',
+            '要求：自然口语、有画面感和停顿、无任何 emoji 或 markdown 符号、总字数 240–360 字，拆成 3–4 段。',
+            '严格输出 JSON 数组（不要代码块包裹），每项形如 {"speaker":"host","text":"..."}。',
+            `标题：${title || '本期专栏'}`,
+            `正文摘要：\n${content.slice(0, 6000)}`,
+          ].join('\n')
+        : [
+            '你是头部中文对谈播客制作人（类似小宇宙高质量双人对谈），请把这篇文章改写成 6–8 轮自然、有来有往的双人播客台本。',
+            '角色设定：host=主播林晚（负责提问、替听众追问痛点与总结），guest=主笔周明（负责拆解文章核心观点、举例与反常识判断）。',
+            '要求：像两个真实聪明人在咖啡馆聊天，不要念稿腔、不要用“综上所述/总而言之”、不要任何 emoji 或 markdown 符号；每轮 45–95 字。',
+            '严格输出 JSON 数组（不要代码块包裹），每项形如 {"speaker":"host"|"guest","text":"..."}。',
+            `标题：${title || '本期专栏'}`,
+            `正文：\n${content.slice(0, 6500)}`,
+          ].join('\n')
+
+      const reply = await model.invoke(prompt)
+      const rawText = typeof reply.content === 'string'
+        ? reply.content
+        : Array.isArray(reply.content)
+          ? reply.content.map(part => (typeof part === 'string' ? part : 'text' in part ? String(part.text) : '')).join('')
+          : ''
+
+      const usage = (reply as { response_metadata?: { tokenUsage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number } } }).response_metadata?.tokenUsage
+      if (usage) {
+        recordTokenUsage({
+          userId: req.user.id,
+          articleId: String(req.params.articleId || ''),
+          operation: 'generate',
+          provider: cfg.articleProvider,
+          model: cfg.articleModel,
+          promptTokens: usage.promptTokens || 0,
+          completionTokens: usage.completionTokens || 0,
+          totalTokens: usage.totalTokens || 0,
+        })
+      }
+
+      const match = rawText.match(/\[[\s\S]*\]/)
+      if (match) {
+        const parsed = JSON.parse(match[0]) as Array<Record<string, unknown>>
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+          const turns: PodcastTurn[] = parsed
+            .slice(0, 12)
+            .map((item, idx) => {
+              const speaker = mode === 'guide' ? 'host' : item.speaker === 'guest' ? 'guest' : 'host'
+              const text = stripEmoji(String(item.text || '')).replace(/[*_`#]/g, '').trim()
+              return {
+                id: `turn-${idx + 1}`,
+                speaker,
+                speakerName: mode === 'guide' ? '专栏导读 · 林晚' : speaker === 'host' ? '主播 · 林晚' : '主笔 · 周明',
+                voice: speaker === 'host' ? 'stella' : 'tide',
+                text,
+              }
+            })
+            .filter(t => t.text.length >= 6)
+
+          if (turns.length >= 2) {
+            return res.json({
+              mode,
+              title: mode === 'guide' ? `${title || '本期专栏'} · 音频导读` : `${title || '本期专栏'} · 双人播客对谈`,
+              estimatedSeconds: estimateSpeechSeconds(turns),
+              turns,
+              usedAI: true,
+            })
+          }
+        }
+      }
+      return res.json(fallback)
+    } catch (aiErr: unknown) {
+      logger.warn('PODCAST_SCRIPT', 'AI 生成音频/播客脚本失败，已回退本地结构化脚本', {
+        articleId: req.params.articleId,
+        error: aiErr instanceof Error ? aiErr.message : String(aiErr),
+      })
+      return res.json(fallback)
+    }
+  } catch (error: unknown) {
+    logger.error('PODCAST_SCRIPT', '生成音频/播客脚本失败', {
+      userId: req.user.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    res.status(500).json({ error: '生成音频/播客脚本失败，请稍后重试' })
   }
 })
 

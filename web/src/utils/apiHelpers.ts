@@ -15,6 +15,14 @@ import type {
   RadarSource,
 } from '../../shared/growthEngine'
 import type { VoiceOutputMode } from '../../shared/voiceTranscript'
+import type {
+  EditorialCalendarArticle,
+  EditorialScheduleItem,
+  EditorialSchedulePlatform,
+  EditorialScheduleStatus,
+  PodcastMode,
+  PodcastScriptResult,
+} from '../../shared/editorialStudio'
 import type { WechatBrowserPublishOptions } from '../../shared/wechatPublish'
 import type { YuanbaoSearchResult } from '../../shared/yuanbaoSearch'
 import type { ImageProviderCatalogItem, PlatformImageProvider } from '../../shared/platformAiConfig'
@@ -1250,6 +1258,57 @@ export async function voiceTranscriptToDraft(
 ): Promise<VoiceToDraftResponse> {
   const response = await axios.post<VoiceToDraftResponse>(
     `/api/articles/${encodeURIComponent(articleId)}/voice-to-draft`,
+    input,
+    { timeout: 60000 },
+  )
+  return response.data
+}
+
+// ── 编辑部排期日历 & 文章转音频导读 / 双人播客工坊 ─────────────────────────────
+
+export async function fetchEditorialCalendar(): Promise<{
+  articles: EditorialCalendarArticle[]
+  schedules: EditorialScheduleItem[]
+}> {
+  const response = await axios.get("/api/calendar")
+  return response.data as {
+    articles: EditorialCalendarArticle[]
+    schedules: EditorialScheduleItem[]
+  }
+}
+
+export async function upsertEditorialSchedule(
+  articleId: string,
+  input: {
+    scheduledDate: string
+    status: EditorialScheduleStatus
+    platforms: EditorialSchedulePlatform[]
+    note?: string
+  },
+): Promise<EditorialScheduleItem> {
+  const response = await axios.put<EditorialScheduleItem>(
+    `/api/calendar/${encodeURIComponent(articleId)}`,
+    input,
+  )
+  return response.data
+}
+
+export async function deleteEditorialSchedule(articleId: string): Promise<{ success: boolean }> {
+  const response = await axios.delete(`/api/calendar/${encodeURIComponent(articleId)}`)
+  return response.data as { success: boolean }
+}
+
+export async function generatePodcastScript(
+  articleId: string,
+  input: {
+    title?: string
+    content: string
+    mode: PodcastMode
+    aiConfig?: Record<string, unknown>
+  },
+): Promise<PodcastScriptResult> {
+  const response = await axios.post<PodcastScriptResult>(
+    `/api/articles/${encodeURIComponent(articleId)}/podcast-script`,
     input,
     { timeout: 60000 },
   )

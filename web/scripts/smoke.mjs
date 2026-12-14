@@ -1482,6 +1482,75 @@ cases.push({
 })
 
 cases.push({
+  name: '排期与音频延伸：编辑部日历 CRUD、/calendar SPA 路由与播客脚本接口',
+  run: async () => {
+    // 1. /calendar 生产路由应回退到 index.html 且禁止索引
+    const calPage = await fetch(`${BASE}/calendar`)
+    if (!calPage.ok) throw new Error(`/calendar 页面期望 200，实际 ${calPage.status}`)
+    if (calPage.headers.get('x-robots-tag') !== 'noindex, nofollow, noarchive') {
+      throw new Error('/calendar 缺少 X-Robots-Tag')
+    }
+
+    // 2. 未登录访问 /api/calendar 与 /podcast-script 均应返回 401
+    const unauthCal = await fetch(`${BASE}/api/calendar`)
+    if (unauthCal.status !== 401) throw new Error(`未登录 /api/calendar 期望 401，实际 ${unauthCal.status}`)
+
+    const unauthPod = await fetch(`${BASE}/api/articles/20261214-pod-smoke/podcast-script`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '测试', content: '这是一段超过三十字的测试文章内容，用于验证未登录拦截逻辑。', mode: 'podcast' }),
+    })
+    if (unauthPod.status !== 401) throw new Error(`未登录 podcast-script 期望 401，实际 ${unauthPod.status}`)
+
+    const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+    // 3. 排期日期格式校验 & 读写删闭环
+    const badDate = await fetch(`${BASE}/api/calendar/20261214-cal-smoke`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({ scheduledDate: '2026/12/14', status: 'ready', platforms: ['wechat'] }),
+    })
+    if (badDate.status !== 400) throw new Error(`非法日期应返回 400，实际 ${badDate.status}`)
+
+    const putCal = await fetch(`${BASE}/api/calendar/20261214-cal-smoke`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({ scheduledDate: '2026-12-20', status: 'ready', platforms: ['wechat', 'xiaohongshu'], note: '周日晚推送' }),
+    })
+    if (!putCal.ok) throw new Error(`保存排期失败 status=${putCal.status}`)
+
+    const listCal = await fetch(`${BASE}/api/calendar`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!listCal.ok) throw new Error(`查询日历失败 status=${listCal.status}`)
+    const calData = await listCal.json()
+    if (!calData.schedules?.some(s => s.articleId === '20261214-cal-smoke' && s.scheduledDate === '2026-12-20')) {
+      throw new Error('日历列表未包含刚保存的排期记录')
+    }
+
+    const delCal = await fetch(`${BASE}/api/calendar/20261214-cal-smoke`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!delCal.ok) throw new Error(`移除排期失败 status=${delCal.status}`)
+
+    // 4. 双人播客脚本接口（确定性回退或 AI 生成均应返回含 stella & tide 的双声线对话）
+    const podResp = await fetch(`${BASE}/api/articles/20261214-pod-smoke/podcast-script`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        title: '用双人播客延长长文生命周期',
+        content: '## 第一章：为什么听文章有效\n\n通勤时间很适合先听两分钟音频导读，再决定要不要收藏精读完整图文版。\n\n## 第二章：双人对谈更像聊天\n\n比起单人念稿，两位主持一问一答能自然把核心观点和反常识案例讲透。',
+        mode: 'podcast',
+      }),
+    })
+    if (!podResp.ok) throw new Error(`podcast-script 失败 status=${podResp.status}`)
+    const podData = await podResp.json()
+    if (!Array.isArray(podData.turns) || podData.turns.length < 4 || !podData.turns.some(t => t.voice === 'tide')) {
+      throw new Error(`podcast-script 返回不符合预期: ${JSON.stringify(podData)}`)
+    }
+  },
+})
+
+cases.push({
   name: '登出后原 Token 应立即失效',
   run: async () => {
     const logoutResponse = await fetch(`${BASE}/api/auth/logout`, {

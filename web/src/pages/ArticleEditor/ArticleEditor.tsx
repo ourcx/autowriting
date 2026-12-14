@@ -13,6 +13,7 @@ import {
   Edit3,
   FileText,
   GripVertical,
+  Headphones,
   HelpCircle,
   Image,
   LayoutList,
@@ -68,6 +69,7 @@ import DeepSeekReadAloud from './DeepSeekReadAloud'
 import MaterialsCollector from '../../components/MaterialsCollector/MaterialsCollector'
 import TaskTemplateModal from '../../components/TaskTemplateModal/TaskTemplateModal'
 import VoiceDictationModal from '../../components/VoiceDictation/VoiceDictationModal'
+import AudioPodcastStudio from '../../components/AudioPodcastStudio/AudioPodcastStudio'
 import ProductionGuidance, { PlatformVersionSummary } from '../../components/ProductionGuidance/ProductionGuidance'
 import {
   TaskTemplate,
@@ -301,6 +303,7 @@ export default function ArticleEditor() {
   const [showTemplateModal, setShowTemplateModal] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<TaskTemplate | undefined>(undefined)
   const [showVoiceModal, setShowVoiceModal] = useState(false)
+  const [showPodcastStudio, setShowPodcastStudio] = useState(false)
 
   // AI 生成大纲
   const [generatingOutline, setGeneratingOutline] = useState(false)
@@ -897,6 +900,15 @@ export default function ArticleEditor() {
               aria-label="语音口述"
             >
               <Mic size={15} />
+            </Button>
+            <Button
+              variant="plain"
+              className={`editor-icon-btn ${showPodcastStudio ? 'is-active' : ''}`}
+              onClick={() => setShowPodcastStudio(true)}
+              title="文章转音频导读 / 双人对谈播客工坊"
+              aria-label="音频播客"
+            >
+              <Headphones size={15} />
             </Button>
             <Button
               variant="plain"
@@ -2051,6 +2063,23 @@ export default function ArticleEditor() {
             openArticleOnLeft('wechat')
           }}
           onClose={() => setShowVoiceModal(false)}
+        />
+      )}
+
+      {showPodcastStudio && (
+        <AudioPodcastStudio
+          articleId={articleId}
+          title={articleTitle}
+          content={data.article}
+          deepseekReady={deepseekReady}
+          onInsertIntroCard={markdownCard => {
+            setData(prev => ({
+              ...prev,
+              article: `${markdownCard}\n\n${prev.article.trimStart()}`,
+            }))
+            toast.success('已在文章开头插入音频导读摘要卡')
+          }}
+          onClose={() => setShowPodcastStudio(false)}
         />
       )}
 
