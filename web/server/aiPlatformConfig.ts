@@ -12,6 +12,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { DATA_DIR, SERVER_AI_CONFIG, YUANBAO_SEARCH_ENABLED } from "./config.ts"
+import { resolveModelCapabilities } from "../shared/modelCapabilities.ts"
 import { getSetting, setSetting } from "./db.ts"
 import { logger } from "./logger.ts"
 import type { AIConfig } from "./types.ts"
@@ -368,6 +369,8 @@ export function platformConfigToFlatAIConfig(cfg: DecryptedPlatformConfig = getP
     articleBaseUrl: cfg.writing.articleBaseUrl,
     researchModel: cfg.writing.researchModel || undefined,
     polishModel: cfg.writing.polishModel || undefined,
+    harnessMode: cfg.writing.harnessMode ?? "auto",
+    enableThinking: cfg.writing.enableThinking ?? true,
     articleApiKey: cfg.secrets.articleApiKey,
     deepseekApiKey: cfg.secrets.deepseekApiKey,
     zhipuApiKey: effectiveZhipu,
@@ -512,12 +515,20 @@ export function getPublicPlatformStatus() {
   const coverProvider = decrypted.image.coverProvider
   const inlineProvider = decrypted.image.inlineProvider || coverProvider
   const anyPaidImageReady = imageProviders.some(item => item.id !== "local" && item.ready)
+  const articleCapabilities = resolveModelCapabilities(
+    decrypted.writing.articleProvider,
+    decrypted.writing.articleModel,
+    decrypted.writing.articleBaseUrl,
+  )
 
   return {
     managedByAdmin: true,
     articleProvider: decrypted.writing.articleProvider,
     articleModel: decrypted.writing.articleModel,
     articleReady,
+    harnessMode: decrypted.writing.harnessMode ?? "auto",
+    enableThinking: decrypted.writing.enableThinking ?? true,
+    articleCapabilities,
     deepseekReady: Boolean(decrypted.secrets.deepseekApiKey),
     maasReady: Boolean(decrypted.secrets.maasApiKey),
     maasEmail: decrypted.secrets.maasApiKey ? decrypted.writing.maasUserEmail || null : null,

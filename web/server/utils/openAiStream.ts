@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 interface OpenAiStreamChunk {
   error?: { message?: string }
   choices?: Array<{
-    delta?: { content?: string }
+    delta?: { content?: string; reasoning_content?: string }
     finish_reason?: string | null
   }>
 }
@@ -18,7 +18,7 @@ export class OpenAiOutputLengthError extends Error {}
 export function consumeOpenAiContentStream(
   stream: Readable,
   onContent: (_content: string) => void,
-  options: { requireCompletion?: boolean; idleMs?: number } = {},
+  options: { requireCompletion?: boolean; idleMs?: number; onReasoning?: (_delta: string) => void } = {},
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const decoder = new StringDecoder('utf8')
@@ -57,6 +57,10 @@ export function consumeOpenAiContentStream(
       }
       if (payload.error) { finish(new Error('模型服务返回错误，请检查模型配置后重试')); return }
       const choice = payload.choices?.[0]
+      const reasoning = choice?.delta?.reasoning_content
+      if (typeof reasoning === 'string' && reasoning && options.onReasoning) {
+        try { options.onReasoning(reasoning) } catch { /* 思考增量仅用于状态提示 */ }
+      }
       const content = choice?.delta?.content
       if (typeof content === 'string' && content) {
         fullContent += content

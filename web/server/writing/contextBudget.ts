@@ -5,6 +5,8 @@
  * 同时保持核心事实、数字、直接引语和作者真实语感不失真。
  */
 
+import type { ModelCapabilities } from "../../shared/modelCapabilities.ts"
+
 export interface WritingContextBudget {
   /** 单篇历史风格参考文章最大保留字符数（抽取开头 + 中段 + 收尾） */
   maxStyleExampleChars: number
@@ -30,6 +32,27 @@ export const DEFAULT_WRITING_BUDGET: WritingContextBudget = {
   maxFinalEvidencePerSource: 12000,
   maxFinalEvidenceTotal: 28000,
   maxFactCheckContextChars: 18000,
+}
+
+/**
+ * 1M 上下文前沿模型（如 DeepSeek V4.1-Flash-1214 / Gemini 2.5+ / GPT-5）专用预算：
+ * 充分利用 CED 架构极低 KV-Cache 成本与超大窗口，完整保留财报表格、长报告与多源对照细节。
+ */
+export const FRONTIER_1M_WRITING_BUDGET: WritingContextBudget = {
+  maxStyleExampleChars: 2200,
+  maxStyleExamplesTotal: 5600,
+  maxDecisionEvidencePerSource: 6400,
+  maxDecisionMaterialsChars: 18000,
+  maxFinalEvidencePerSource: 24000,
+  maxFinalEvidenceTotal: 64000,
+  maxFactCheckContextChars: 36000,
+}
+
+export function resolveWritingBudget(capabilities?: ModelCapabilities): WritingContextBudget {
+  if (capabilities && capabilities.contextWindowTokens >= 500_000) {
+    return FRONTIER_1M_WRITING_BUDGET
+  }
+  return DEFAULT_WRITING_BUDGET
 }
 
 export interface StyleExampleInput {

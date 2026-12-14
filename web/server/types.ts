@@ -41,6 +41,8 @@ export interface AIConfig {
   articleModel?: string
   researchModel?: string
   polishModel?: string
+  harnessMode?: "auto" | "parallel" | "classic"
+  enableThinking?: boolean
   zhipuApiKey?: string
   glmApiKey?: string
   maasApiKey?: string

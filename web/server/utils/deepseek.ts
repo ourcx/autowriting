@@ -11,9 +11,26 @@ export interface DeepSeekFile {
   bytes: Uint8Array
   mimeType?: string
 }
+export type DeepSeekContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'file'; file_id: string }
+  | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } }
+
+export interface DeepSeekToolCall {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
 export interface DeepSeekMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string | Array<{ type: 'text'; text: string } | { type: 'file'; file_id: string }>
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | DeepSeekContentPart[]
+  reasoning_content?: string
+  tool_calls?: DeepSeekToolCall[]
+  tool_call_id?: string
   server_tool_calls?: unknown[]
 }
 export interface DeepSeekChatOptions {
@@ -160,11 +177,15 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
     return data
   }
   async function complete(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number) {
-    // 审核在模型生成结束后才完成，调用方只接收审核通过的完整正文。
+    // 审核在模型生成结束后才完成，调用方只接收审核通过的完整正文或合法工具调用。
+    const hasTools = Array.isArray(body.tools) && body.tools.length > 0
+    const hasFunctionTools = hasTools && (body.tools as Array<Record<string, unknown>>).some(tool => tool?.type === 'function')
     const data = await json('/chat/completions', {
       messages: body.messages,
       temperature: body.temperature,
-      ...(Array.isArray(body.tools) && body.tools.length ? { tools: body.tools } : {}),
+      ...(hasTools ? { tools: body.tools } : {}),
+      ...(hasFunctionTools && body.parallel_tool_calls !== false ? { parallel_tool_calls: true } : {}),
+      ...(hasFunctionTools && body.tool_choice !== undefined ? { tool_choice: body.tool_choice } : {}),
       model: DEEPSEEK_MODEL,
       thinking: { type: body.thinking === true ? 'enabled' : 'disabled' },
       safety_check: { level: 'high' },
@@ -173,10 +194,38 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
     const choice = object(Array.isArray(data.choices) ? data.choices[0] : undefined)
     if (choice.finish_reason === 'content_filter') throw new DeepSeekError('内容未通过 DeepSeek 安全检查', 422)
     if (choice.finish_reason === 'length') throw new DeepSeekOutputLengthError('DeepSeek 返回了长度截断，可能达到输出额度或上下文限制。')
-    if (choice.finish_reason !== 'stop') throw new DeepSeekError('DeepSeek 未返回完整结果。')
     const message = object(choice.message)
+    const reasoningContent = string(message.reasoning_content)
+    const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    const toolCalls: DeepSeekToolCall[] = rawToolCalls.flatMap((entry: unknown) => {
+      const item = object(entry)
+      const fn = object(item.function)
+      const id = string(item.id)
+      const name = string(fn.name)
+      const args = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {})
+      return id && name ? [{ id, type: 'function' as const, function: { name, arguments: args } }] : []
+    })
+    if (choice.finish_reason === 'tool_calls' || (toolCalls.length > 0 && hasFunctionTools)) {
+      if (!toolCalls.length) throw new DeepSeekError('DeepSeek 返回了空的工具调用。')
+      return {
+        message,
+        content: string(message.content),
+        reasoningContent,
+        toolCalls,
+        finishReason: 'tool_calls' as const,
+        usage: object(data.usage),
+      }
+    }
+    if (choice.finish_reason !== 'stop') throw new DeepSeekError('DeepSeek 未返回完整结果。')
     if (typeof message.content !== 'string' || !message.content.trim()) throw new DeepSeekError('DeepSeek 未返回文本回答')
-    return { message, content: message.content, usage: object(data.usage) }
+    return {
+      message,
+      content: message.content,
+      reasoningContent,
+      toolCalls: [] as DeepSeekToolCall[],
+      finishReason: 'stop' as const,
+      usage: object(data.usage),
+    }
   }
 
   return {
@@ -186,11 +235,19 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
       let fileCount = 0
       let textBytes = 0
       for (const message of options.messages) {
-        if (!['system', 'user', 'assistant'].includes(message.role)) throw new DeepSeekError('消息角色不合法', 400)
+        if (!['system', 'user', 'assistant', 'tool'].includes(message.role)) throw new DeepSeekError('消息角色不合法', 400)
         if (typeof message.content === 'string') textBytes += Buffer.byteLength(message.content)
         else for (const part of message.content) {
           if (part.type === 'file') {
             if (message.role !== 'user' || !/^file-[\w-]+$/.test(part.file_id)) throw new DeepSeekError('文件引用不合法', 400)
+            fileCount++
+          } else if (part.type === 'image_url') {
+            const imgUrl = part.image_url?.url || ''
+            const validDataImage = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(imgUrl)
+            const validHttps = /^https:\/\//i.test(imgUrl) && imgUrl.length <= 2048
+            if (message.role !== 'user' || (!validDataImage && !validHttps) || imgUrl.length > 16 * MiB) {
+              throw new DeepSeekError('图片引用不合法或体积过大', 400)
+            }
             fileCount++
           } else if (part.type === 'text') textBytes += Buffer.byteLength(part.text)
           else throw new DeepSeekError('消息内容类型不合法', 400)

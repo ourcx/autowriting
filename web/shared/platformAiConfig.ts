@@ -3,6 +3,8 @@
  * 供服务端配置中心、管理后台 UI 及前端能力发现共享。
  */
 
+import type { AgentHarnessMode, ModelCapabilities } from "./modelCapabilities.ts"
+
 export type PlatformArticleProvider = "deepseek" | "zhipu" | "openai" | "openai-compat" | "maas"
 
 export type PlatformImageProvider =
@@ -37,6 +39,10 @@ export interface PlatformWritingConfig {
   researchModel: string
   /** 独立审稿 / 说人话精修阶段模型（留空则跟随主力模型） */
   polishModel: string
+  /** Agent Harness 执行引擎：auto（前沿模型默认原生并行工具调用）/ parallel / classic（旧 JSON 单步模式） */
+  harnessMode?: AgentHarnessMode
+  /** 是否在调研、视觉自检与复杂审稿阶段启用模型深度思考（DeepSeek thinking） */
+  enableThinking?: boolean
   maasBaseUrl: string
   maasUserEmail: string
 }
@@ -355,13 +361,17 @@ export interface UserQuotaSnapshot {
 
 export const DEFAULT_PLATFORM_WRITING: PlatformWritingConfig = {
   articleProvider: "deepseek",
-  articleModel: "deepseek-chat",
-  articleBaseUrl: "https://api.deepseek.com/v1",
+  articleModel: "deepseek-flash",
+  articleBaseUrl: "https://api.deepseek.com",
   researchModel: "",
   polishModel: "",
+  harnessMode: "auto",
+  enableThinking: true,
   maasBaseUrl: "https://maas.devops.xiaohongshu.com/v1",
   maasUserEmail: "",
 }
+
+export type { AgentHarnessMode, ModelCapabilities }
 
 export const DEFAULT_PLATFORM_IMAGE: PlatformImageConfig = {
   coverProvider: "local",

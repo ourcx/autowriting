@@ -27,8 +27,9 @@ import {
 import type { AIConfig } from "../types.ts"
 import { logger } from "../logger.ts"
 import { resolveArticleApiKey } from "./providerKeys.ts"
-import { createDeepSeekClient, DEEPSEEK_MODEL, DEEPSEEK_ORIGIN } from "./deepseek.ts"
+import { createDeepSeekClient, DEEPSEEK_MODEL, DEEPSEEK_ORIGIN, type DeepSeekToolCall } from "./deepseek.ts"
 import { resolveDeepSeekConfig } from "../deepseekCredentials.ts"
+import { resolveModelCapabilities } from "../../shared/modelCapabilities.ts"
 
 // ── LLM 请求构建（统一入口）────────────────────────────────────────────────────
 
@@ -66,13 +67,29 @@ export function buildLLMRequest(cfg: AIConfig): LLMRequest {
   return { url, model, headers }
 }
 
-interface ArticleCompletion {
-  choices: Array<{ message: { content: string }; finish_reason?: string }>
+export type OpenAiToolCall = DeepSeekToolCall
+
+export interface ArticleCompletionMessage {
+  content: string | null
+  reasoning_content?: string
+  tool_calls?: OpenAiToolCall[]
+}
+
+export interface ArticleCompletion {
+  choices: Array<{ message: ArticleCompletionMessage; finish_reason?: string }>
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
 }
 
 function articleCompletionBody(body: Record<string, unknown>, model: string, url: string): Record<string, unknown> {
   const request: Record<string, unknown> = { ...body, model }
+  // 非 DeepSeek 端点不透传布尔 thinking 字段（DeepSeek 官方在 deepseekClient 内部处理）
+  if (typeof request.thinking === "boolean") {
+    if (url.includes("api.deepseek.com")) {
+      request.thinking = { type: request.thinking ? "enabled" : "disabled" }
+    } else {
+      delete request.thinking
+    }
+  }
   if (url !== "https://api.openai.com/v1/chat/completions" || !/^gpt-6(?:[.-]|$)/i.test(model) || body.reasoning_effort === "none") return request
   // GPT-6 推理模型拒绝非默认采样参数，测试连接的短请求没有带这些字段。
   for (const key of ["temperature", "top_p", "top_logprobs", "logprobs"]) delete request[key]
@@ -84,12 +101,25 @@ export function createArticleModel(config: AIConfig, deepseek?: ReturnType<typeo
   const { url, model, headers } = buildLLMRequest(config)
   const browserUrl = inBrowserModelSession() ? browserArticleEndpoint(config.articleProvider, config.articleBaseUrl) : undefined
   const isDeepSeek = config.articleProvider === "deepseek"
+  const capabilities = resolveModelCapabilities(config.articleProvider, model, url)
   const deepseekClient = isDeepSeek ? deepseek ?? createDeepSeekClient(resolveDeepSeekConfig(config.deepseekApiKey)) : undefined
   async function complete(body: Record<string, unknown>, maxRetries = 3, timeoutMs = 90000, signal?: AbortSignal): Promise<{ data: ArticleCompletion }> {
     if (browserUrl) return { data: await browserModelJson<ArticleCompletion>(browserUrl, articleCompletionBody(body, model, browserUrl), timeoutMs, signal) }
     if (!deepseekClient) return callLLMWithRetry(url, articleCompletionBody(body, model, url), headers, maxRetries, timeoutMs, signal)
-    const { content, usage } = await deepseekClient.complete(body, signal, timeoutMs)
-    return { data: { choices: [{ message: { content }, finish_reason: "stop" }], usage } }
+    const { content, reasoningContent, toolCalls, finishReason, usage } = await deepseekClient.complete(body, signal, timeoutMs)
+    return {
+      data: {
+        choices: [{
+          message: {
+            content,
+            ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
+            ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+          },
+          finish_reason: finishReason,
+        }],
+        usage,
+      },
+    }
   }
 
   async function stream(body: Record<string, unknown>, options: { timeout?: number; signal?: AbortSignal } = {}): Promise<{ data: Readable }> {
@@ -98,14 +128,22 @@ export function createArticleModel(config: AIConfig, deepseek?: ReturnType<typeo
     const { data } = await complete(body, 1, options.timeout ?? 120000, options.signal)
     options.signal?.throwIfAborted()
     const chunks = [
-      { choices: [{ delta: { content: data.choices[0].message.content }, finish_reason: "stop" }] },
+      {
+        choices: [{
+          delta: {
+            content: data.choices[0].message.content || "",
+            ...(data.choices[0].message.reasoning_content ? { reasoning_content: data.choices[0].message.reasoning_content } : {}),
+          },
+          finish_reason: "stop",
+        }],
+      },
       { choices: [], usage: data.usage },
     ]
     // 沿用工作流的 SSE 事件，审核通过后才发送正文，拒答不会写入候选稿。
     return { data: Readable.from([...chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`), "data: [DONE]\n\n"]) }
   }
 
-  return { model, complete, stream, isDeepSeek }
+  return { model, complete, stream, isDeepSeek, capabilities }
 }
 
 /**
