@@ -19,6 +19,7 @@ import {
   Link2,
   Link2Off,
   MessageCircle,
+  Mic,
   Newspaper,
   Palette,
   Pencil,
@@ -66,6 +67,7 @@ import { isExplorationPresetChoice, type ExplorationPresetChoice } from '../../.
 import DeepSeekReadAloud from './DeepSeekReadAloud'
 import MaterialsCollector from '../../components/MaterialsCollector/MaterialsCollector'
 import TaskTemplateModal from '../../components/TaskTemplateModal/TaskTemplateModal'
+import VoiceDictationModal from '../../components/VoiceDictation/VoiceDictationModal'
 import ProductionGuidance, { PlatformVersionSummary } from '../../components/ProductionGuidance/ProductionGuidance'
 import {
   TaskTemplate,
@@ -298,6 +300,7 @@ export default function ArticleEditor() {
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(() => loadAllTaskTemplates())
   const [showTemplateModal, setShowTemplateModal] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<TaskTemplate | undefined>(undefined)
+  const [showVoiceModal, setShowVoiceModal] = useState(false)
 
   // AI 生成大纲
   const [generatingOutline, setGeneratingOutline] = useState(false)
@@ -886,6 +889,15 @@ export default function ArticleEditor() {
           )}
 
           <div className="editor-icon-actions">
+            <Button
+              variant="plain"
+              className={`editor-icon-btn ${showVoiceModal ? 'is-active' : ''}`}
+              onClick={() => setShowVoiceModal(true)}
+              title="语音口述 · 去口水话直出素材或初稿（0 AI 味）"
+              aria-label="语音口述"
+            >
+              <Mic size={15} />
+            </Button>
             <Button
               variant="plain"
               className="editor-icon-btn"
@@ -2012,6 +2024,33 @@ export default function ArticleEditor() {
           initial={editingTemplate}
           onClose={() => setShowTemplateModal(false)}
           onSaved={() => reloadTemplates()}
+        />
+      )}
+
+      {showVoiceModal && (
+        <VoiceDictationModal
+          articleId={articleId}
+          title={articleTitle}
+          deepseekReady={deepseekReady}
+          onApplyToMaterials={markdown => {
+            setData(prev => ({
+              ...prev,
+              materials: prev.materials.trimEnd()
+                ? `${prev.materials.trimEnd()}\n\n---\n\n${markdown}`
+                : markdown,
+            }))
+            selectRightTab('materials')
+          }}
+          onApplyToArticle={markdown => {
+            setData(prev => ({
+              ...prev,
+              article: prev.article.trimEnd()
+                ? `${prev.article.trimEnd()}\n\n${markdown}`
+                : markdown,
+            }))
+            openArticleOnLeft('wechat')
+          }}
+          onClose={() => setShowVoiceModal(false)}
         />
       )}
 

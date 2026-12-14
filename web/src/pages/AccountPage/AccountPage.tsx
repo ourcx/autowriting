@@ -3,8 +3,8 @@ import Button from "../../components/Button/Button"
 import { ClipboardEvent, FormEvent, useCallback, useEffect, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import {
-  BarChart3, BookOpen, Brain, CheckCircle2, ClipboardPaste, Database, Eye, EyeOff,
-  ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, ShieldCheck, Sparkles, Zap,
+  BarChart3, BookOpen, Brain, Check, CheckCircle2, ClipboardPaste, Copy, Database, Eye, EyeOff,
+  ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, ShieldCheck, Sparkles, Terminal, Zap,
 } from "lucide-react"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import {
@@ -41,7 +41,7 @@ import {
 import "./AccountPage.css"
 
 type Platform = "wechat" | "toutiao" | "xiaohongshu"
-type ConnectionDrawer = "wechat-draft" | "wechat-analytics" | "toutiao" | "xiaohongshu" | null
+type ConnectionDrawer = "wechat-draft" | "wechat-analytics" | "toutiao" | "xiaohongshu" | "mcp" | null
 type WritingSection = "persona" | "dna" | "memory" | "sources" | "decisions"
 type WritingProfileTextField =
   | "preferredStructure"
@@ -181,6 +181,36 @@ export default function AccountPage() {
   const [bindingToutiao, setBindingToutiao] = useState(false)
   const [xiaohongshuCookies, setXiaohongshuCookies] = useState("")
   const [xiaohongshuError, setXiaohongshuError] = useState("")
+  const [mcpCopied, setMcpCopied] = useState(false)
+
+  const mcpServerOrigin = typeof window !== "undefined" ? window.location.origin : "https://0oq8he.site"
+  const mcpConfigJson = JSON.stringify(
+    {
+      mcpServers: {
+        dashy: {
+          command: "node",
+          args: ["/path/to/autowriting/mcp-server/index.mjs"],
+          env: {
+            DASHY_URL: mcpServerOrigin,
+            DASHY_AGENT_KEY: "<替换为服务端 AGENT_API_KEY>",
+          },
+        },
+      },
+    },
+    null,
+    2,
+  )
+
+  async function copyMcpConfig() {
+    try {
+      await navigator.clipboard.writeText(mcpConfigJson)
+      setMcpCopied(true)
+      toast.success("已复制 Dashy MCP 配置 JSON，粘贴到 Cursor / Claude / Antigravity 即可接入")
+      window.setTimeout(() => setMcpCopied(false), 2200)
+    } catch {
+      toast.warn("复制失败，请手动选中下方 JSON 复制")
+    }
+  }
   const [wechatAnalyticsCookies, setWechatAnalyticsCookies] = useState("")
   const [wechatAnalyticsError, setWechatAnalyticsError] = useState("")
   const [bindingWechatAnalytics, setBindingWechatAnalytics] = useState(false)
@@ -872,6 +902,59 @@ export default function AccountPage() {
                             </div>
                           </form>
                         )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 3: MCP 外部接入（Cursor / Claude / Antigravity） */}
+              <section className="ap-conn-card" aria-labelledby="ap-card-mcp">
+                <header className="ap-conn-card-head">
+                  <h2 id="ap-card-mcp">外部 AI 工具接入（MCP Server）</h2>
+                </header>
+
+                <div className="ap-conn-list">
+                  <div className="ap-conn-item">
+                    <div className="ap-conn-row">
+                      <div className="ap-conn-copy">
+                        <h3>Dashy MCP Server</h3>
+                        <p>
+                          复用安全白名单 Agent API，在 Cursor / Claude Desktop / Antigravity 里聊完一段思考后，一句话直接建稿、查模板、做刊物级排版。
+                        </p>
+                      </div>
+                      <div className="ap-conn-controls">
+                        <span className="ap-conn-pill is-connected">6 个工具就绪</span>
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          className="ap-conn-trigger"
+                          aria-expanded={openDrawer === "mcp"}
+                          onClick={() => toggleDrawer("mcp")}
+                        >
+                          {openDrawer === "mcp" ? "收起配置" : "查看 MCP 配置"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {openDrawer === "mcp" && (
+                      <div className="ap-conn-drawer ap-mcp-drawer">
+                        <div className="ap-mcp-tools">
+                          <span className="ap-mcp-chip"><Terminal size={12} /> dashy_status</span>
+                          <span className="ap-mcp-chip">dashy_list_articles</span>
+                          <span className="ap-mcp-chip">dashy_get_article</span>
+                          <span className="ap-mcp-chip">dashy_save_article</span>
+                          <span className="ap-mcp-chip">dashy_list_templates</span>
+                          <span className="ap-mcp-chip">dashy_enhance_layout</span>
+                        </div>
+                        <pre className="ap-mcp-code"><code>{mcpConfigJson}</code></pre>
+                        <div className="ap-actions">
+                          <Button variant="brand" type="button" onClick={() => void copyMcpConfig()}>
+                            {mcpCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                            {mcpCopied ? "已复制配置 JSON" : "一键复制 MCP 配置"}
+                          </Button>
+                          <span className="ap-mcp-note">服务端通过环境变量 `AGENT_API_KEY` 启用，默认隔离管理员接口。</span>
+                        </div>
                       </div>
                     )}
                   </div>

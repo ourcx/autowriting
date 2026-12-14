@@ -40,6 +40,7 @@ import {
   consumeUserArticleQuota,
 } from '../db.js'
 import { ARTICLE_WRITING_BASELINE, stripEmoji } from '../../shared/contentProduction.ts'
+import { buildDeterministicVoiceOutput, cleanSpokenFillerWords, type VoiceOutputMode } from '../../shared/voiceTranscript.ts'
 import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
 import { startSseHeartbeat } from '../sseHeartbeat.js'
@@ -1418,6 +1419,99 @@ router.get('/:articleId/analyses', (req, res) => {
     }
   } catch (error) {
     res.status(500).json({ error: error.message })
+  }
+})
+
+router.post('/:articleId/voice-to-draft', async (req, res) => {
+  try {
+    const rawTranscript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : ''
+    const mode: VoiceOutputMode = req.body?.mode === 'draft' ? 'draft' : 'materials'
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+
+    if (rawTranscript.length < 10) {
+      return res.status(400).json({ error: '口述内容太短，请至少输入或录入 10 个字' })
+    }
+    if (rawTranscript.length > 30000) {
+      return res.status(400).json({ error: '单次口述文本不能超过 30000 字' })
+    }
+
+    const preCleaned = cleanSpokenFillerWords(rawTranscript)
+    const fallback = buildDeterministicVoiceOutput({ transcript: rawTranscript, mode, title })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: req.body?.aiConfig })
+
+    if (!hasArticleApiKey(cfg)) {
+      return res.json(fallback)
+    }
+
+    try {
+      const model = createArticleModel(cfg, { temperature: 0.45, maxTokens: 3200 })
+      const systemRule = mode === 'materials'
+        ? [
+            '你是资深专栏编辑，请把作者的口述原话整理成「结构化写作素材」。',
+            '铁律：',
+            '1. 去掉“嗯、啊、那个、就是说、然后呢”等口语卡顿和重复废话；',
+            '2. 100% 保留作者本人的第一人称视角、真实经历细节、口语金句和鲜明态度，严禁改写成四平八稳的 AI 模板腔；',
+            '3. 输出 Markdown，包含 `## 核心观点`、`## 一手案例与原话金句`、`## 可展开的写作切口` 三个部分；',
+            '4. 全文禁止 emoji，不得编造口述中没提到的数据或事实。',
+          ].join('\n')
+        : [
+            '你是资深刊物主笔，请把作者的口述原话直接整理成一篇「天然 0 AI 味」的微信公众号初稿。',
+            '铁律：',
+            '1. 只去掉口水话、卡顿与重复绕圈，最大程度保留作者本人的说话节奏、具体案例、第一人称判断与鲜明态度；',
+            '2. 严禁使用“在当今时代”“综上所述”“总而言之”“值得注意的是”等 AI 套话，禁止 emoji；',
+            '3. 用 2–4 个清晰 `##` 二级小标题组织结构，每段不超过 95 字，适合手机 375px 屏顺畅阅读，可自然保留 1–2 句作者原话作 `>` 金句引文；',
+            '4. 只输出最终 Markdown 正文，不写解释或前后缀。',
+          ].join('\n')
+
+      const prompt = [
+        systemRule,
+        title ? `\n参考标题：${title}` : '',
+        `\n以下是作者原始口述文本（已完成初步去卡顿）：\n${preCleaned.cleaned || rawTranscript}`,
+      ].join('\n')
+
+      const reply = await model.invoke(prompt)
+      const content = stripEmoji(
+        typeof reply.content === 'string'
+          ? reply.content
+          : Array.isArray(reply.content)
+            ? reply.content.map(part => (typeof part === 'string' ? part : 'text' in part ? String(part.text) : '')).join('')
+            : '',
+      ).trim()
+
+      const usage = (reply as { response_metadata?: { tokenUsage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number } } }).response_metadata?.tokenUsage
+      if (usage) {
+        recordTokenUsage({
+          userId: req.user.id,
+          articleId: String(req.params.articleId || ''),
+          operation: mode === 'materials' ? 'refine' : 'generate',
+          provider: cfg.articleProvider,
+          model: cfg.articleModel,
+          promptTokens: usage.promptTokens || 0,
+          completionTokens: usage.completionTokens || 0,
+          totalTokens: usage.totalTokens || 0,
+        })
+      }
+
+      if (!content) return res.json(fallback)
+      return res.json({
+        result: content,
+        removedFillerCount: preCleaned.removedFillerCount,
+        highlights: fallback.highlights,
+        usedAI: true,
+      })
+    } catch (aiError: unknown) {
+      logger.warn('VOICE_DRAFT', 'AI 润色口述失败，已回退本地零 AI 味清洗', {
+        articleId: req.params.articleId,
+        error: aiError instanceof Error ? aiError.message : String(aiError),
+      })
+      return res.json(fallback)
+    }
+  } catch (error: unknown) {
+    logger.error('VOICE_DRAFT', '语音口述处理失败', {
+      userId: req.user.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    res.status(500).json({ error: '语音口述整理失败，请稍后重试' })
   }
 })
 

@@ -24,6 +24,15 @@ router.get("/status", (req, res) => {
         "POST /api/toutiao/publish",
         "POST /api/xiaohongshu/publish",
       ],
+      editorial: [
+        "GET /api/templates",
+        "POST /api/enhance-layout",
+      ],
+    },
+    mcp: {
+      command: "node",
+      entry: "mcp-server/index.mjs",
+      env: ["DASHY_URL", "DASHY_AGENT_KEY"],
     },
   })
 })

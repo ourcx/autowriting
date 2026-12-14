@@ -26,6 +26,8 @@ const AGENT_ROUTE_ALLOWLIST = [
   { method: "POST", path: /^\/api\/articles\/[^/]+\/feedback$/ },
   { method: "POST", path: /^\/api\/articles\/[^/]+\/generate$/ },
   { method: "DELETE", path: /^\/api\/articles\/[^/]+$/ },
+  { method: "GET", path: /^\/api\/templates$/ },
+  { method: "POST", path: /^\/api\/enhance-layout$/ },
   { method: "POST", path: /^\/api\/toutiao\/publish$/ },
   { method: "POST", path: /^\/api\/xiaohongshu\/publish$/ },
 ]

@@ -14,6 +14,7 @@ import type {
   RadarPitchCard,
   RadarSource,
 } from '../../shared/growthEngine'
+import type { VoiceOutputMode } from '../../shared/voiceTranscript'
 import type { WechatBrowserPublishOptions } from '../../shared/wechatPublish'
 import type { YuanbaoSearchResult } from '../../shared/yuanbaoSearch'
 import type { ImageProviderCatalogItem, PlatformImageProvider } from '../../shared/platformAiConfig'
@@ -1207,4 +1208,50 @@ export async function buildSeriesOutlineDraft(
     seriesTitle,
   })
   return response.data as { title: string; task: string; materials: string; article: string }
+}
+
+// ── 外部输入生态：MCP / Agent 状态与语音口述直出 ─────────────────────────────
+
+export interface AgentMcpStatus {
+  enabled: boolean
+  user: { id: string; username: string; role: string }
+  capabilities: {
+    articles: string[]
+    publishing: string[]
+    editorial?: string[]
+  }
+  mcp?: {
+    command: string
+    entry: string
+    env: string[]
+  }
+}
+
+export async function fetchAgentStatus(): Promise<AgentMcpStatus> {
+  const response = await axios.get<AgentMcpStatus>("/api/agent/status")
+  return response.data
+}
+
+export interface VoiceToDraftResponse {
+  result: string
+  removedFillerCount: number
+  highlights: string[]
+  usedAI: boolean
+}
+
+export async function voiceTranscriptToDraft(
+  articleId: string,
+  input: {
+    transcript: string
+    mode: VoiceOutputMode
+    title?: string
+    aiConfig?: Record<string, unknown>
+  },
+): Promise<VoiceToDraftResponse> {
+  const response = await axios.post<VoiceToDraftResponse>(
+    `/api/articles/${encodeURIComponent(articleId)}/voice-to-draft`,
+    input,
+    { timeout: 60000 },
+  )
+  return response.data
 }

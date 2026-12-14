@@ -1436,6 +1436,52 @@ cases.push({
 })
 
 cases.push({
+  name: '外部输入生态：MCP Agent 模板发现能力与语音口述直出鉴权/去口水话',
+  run: async () => {
+    // 1. Agent API Key 可发现刊物模板（供 Dashy MCP Server 调用）
+    const agentTmpl = await fetch(`${BASE}/api/templates`, {
+      headers: { 'X-Agent-Api-Key': SMOKE_AGENT_API_KEY },
+    })
+    if (!agentTmpl.ok) throw new Error(`Agent 访问 /api/templates 期望 200，实际 ${agentTmpl.status}`)
+    const tmpls = await agentTmpl.json()
+    if (!Array.isArray(tmpls) || tmpls.length === 0) throw new Error('Agent /api/templates 应返回模板列表')
+
+    // 2. 语音口述转草稿：未登录 401
+    const unauthVoice = await fetch(`${BASE}/api/articles/20261214-voice-smoke/voice-to-draft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: '嗯，那个，就是说今天测试一下语音口述去口水话直出功能。', mode: 'materials' }),
+    })
+    if (unauthVoice.status !== 401) throw new Error(`未登录 voice-to-draft 期望 401，实际 ${unauthVoice.status}`)
+
+    // 3. 登录态过短文本 400
+    const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const shortVoice = await fetch(`${BASE}/api/articles/20261214-voice-smoke/voice-to-draft`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ transcript: '太短', mode: 'draft' }),
+    })
+    if (shortVoice.status !== 400) throw new Error(`过短文本 voice-to-draft 期望 400，实际 ${shortVoice.status}`)
+
+    // 4. 登录态正常去口水话整理
+    const okVoice = await fetch(`${BASE}/api/articles/20261214-voice-smoke/voice-to-draft`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        transcript: '嗯，那个，就是说今天我在书店里翻完了一本排版设计书，然后呢，怎么说呢，我发现真正耐读的长文从来不是靠堆字数，而是每隔四百字就有视觉呼吸。',
+        mode: 'draft',
+        title: '耐读长文的视觉呼吸',
+      }),
+    })
+    if (!okVoice.ok) throw new Error(`voice-to-draft 失败 status=${okVoice.status}`)
+    const voiceData = await okVoice.json()
+    if (!voiceData.result || !voiceData.result.includes('书店') || voiceData.removedFillerCount < 1) {
+      throw new Error(`voice-to-draft 返回不符合预期: ${JSON.stringify(voiceData)}`)
+    }
+  },
+})
+
+cases.push({
   name: '登出后原 Token 应立即失效',
   run: async () => {
     const logoutResponse = await fetch(`${BASE}/api/auth/logout`, {
