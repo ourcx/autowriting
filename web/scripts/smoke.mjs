@@ -1619,6 +1619,43 @@ cases.push({
     })
 
     // 4. 双人播客脚本接口（确定性回退或 AI 生成均应返回含 stella & tide 的双声线对话）
+    // 3d. DeepSeek V4.1 多模态信息图工坊与视觉体检接口鉴权 & 参数校验 + 平台模型能力发现
+    const unauthCraft = await fetch(`${BASE}/api/articles/20261214-vc-smoke/visual-craft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ brief: '测试信息图' }),
+    })
+    if (unauthCraft.status !== 401) throw new Error(`未登录 visual-craft 期望 401，实际 ${unauthCraft.status}`)
+
+    const badCraft = await fetch(`${BASE}/api/articles/20261214-vc-smoke/visual-craft`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ brief: '短' }),
+    })
+    if (badCraft.status !== 400) throw new Error(`visual-craft 过短 brief 期望 400，实际 ${badCraft.status}`)
+
+    const unauthQa = await fetch(`${BASE}/api/articles/20261214-vc-smoke/visual-qa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ html: '<p>正文内容超过二十个字符用于视觉体检</p>' }),
+    })
+    if (unauthQa.status !== 401) throw new Error(`未登录 visual-qa 期望 401，实际 ${unauthQa.status}`)
+
+    const badQa = await fetch(`${BASE}/api/articles/20261214-vc-smoke/visual-qa`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ html: '<p>短</p>' }),
+    })
+    if (badQa.status !== 400) throw new Error(`visual-qa 过短 html 期望 400，实际 ${badQa.status}`)
+
+    const statusResp = await fetch(`${BASE}/api/config/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!statusResp.ok) throw new Error(`/api/config/status 失败 status=${statusResp.status}`)
+    const statusJson = await statusResp.json()
+    if (!statusJson.articleCapabilities || typeof statusJson.articleCapabilities.contextWindowTokens !== 'number') {
+      throw new Error(`/api/config/status 缺少 articleCapabilities: ${JSON.stringify(statusJson)}`)
+    }
     const podResp = await fetch(`${BASE}/api/articles/20261214-pod-smoke/podcast-script`, {
       method: 'POST',
       headers: authHeaders,

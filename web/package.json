@@ -51,6 +51,7 @@
     "test:growth-engine": "node --import tsx scripts/test-growth-engine.ts",
     "test:mcp": "node --import tsx scripts/test-dashy-mcp.mjs",
     "test:editorial-studio": "node --import tsx scripts/test-editorial-studio.ts",
+    "test:agent-harness": "node --import tsx scripts/test-agent-harness.ts",
     "test:toutiao-publish": "node --import tsx scripts/test-toutiao-publish.ts",
     "test:doubao-cover": "node --import tsx scripts/test-doubao-cover.ts",
     "test:cover-prompt": "node --import tsx scripts/test-cover-prompt.ts",

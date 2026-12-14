@@ -10,6 +10,7 @@ import { DEEPSEEK_KEY_HEADER } from "../../shared/aiPreferences.ts"
  * DELETE /api/articles/:articleId
  */
 import { Router } from 'express'
+import { z } from 'zod'
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
@@ -42,6 +43,7 @@ import {
 import { ARTICLE_WRITING_BASELINE, stripEmoji } from '../../shared/contentProduction.ts'
 import { buildDeterministicVoiceOutput, cleanSpokenFillerWords, type VoiceOutputMode } from '../../shared/voiceTranscript.ts'
 import { buildDeterministicPodcastScript, estimateSpeechSeconds, type PodcastMode, type PodcastTurn } from '../../shared/editorialStudio.ts'
+import { craftVisualArtifact, runMultimodalVisualQA } from '../visualCraft.ts'
 import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
 import { startSseHeartbeat } from '../sseHeartbeat.js'
@@ -1616,6 +1618,98 @@ router.post('/:articleId/podcast-script', async (req, res) => {
       error: error instanceof Error ? error.message : String(error),
     })
     res.status(500).json({ error: '生成音频/播客脚本失败，请稍后重试' })
+  }
+})
+
+// ── POST /api/articles/:articleId/visual-craft (DeepSeek 多模态信息图：生成→渲染→视觉自检修复) ──
+
+const visualCraftBodySchema = z.object({
+  title: z.string().max(200).optional().default(''),
+  brief: z.string().trim().min(4, '请至少输入 4 个字的制图需求').max(1500),
+  articleExcerpt: z.string().max(12000).optional().default(''),
+  kind: z.enum(['infographic', 'architecture', 'comparison', 'timeline', 'data_card']).default('infographic'),
+  accentColor: z.string().max(20).optional(),
+  aiConfig: z.record(z.string(), z.unknown()).optional(),
+})
+
+router.post('/:articleId/visual-craft', async (req, res) => {
+  const parsed = visualCraftBodySchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || '信息图参数不正确' })
+  }
+  try {
+    const cfg = resolveEffectiveAIConfig({
+      role: req.user.role,
+      requestConfig: parsed.data.aiConfig,
+      requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+    })
+    if (!hasArticleApiKey(cfg)) {
+      return res.status(400).json({ error: '请先在「AI 平台配置」完成文章模型（推荐 DeepSeek V4.1 Flash）配置' })
+    }
+    const result = await craftVisualArtifact({
+      userId: req.user.id,
+      articleId: req.params.articleId,
+      title: parsed.data.title,
+      brief: parsed.data.brief,
+      articleExcerpt: parsed.data.articleExcerpt,
+      kind: parsed.data.kind,
+      accentColor: parsed.data.accentColor,
+      config: cfg,
+    })
+    return res.json(result)
+  } catch (error: unknown) {
+    logger.error('VISUAL_CRAFT', 'AI 定制信息图生成失败', {
+      userId: req.user.id,
+      articleId: req.params.articleId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return res.status(500).json({
+      error: error instanceof Error && error.message ? error.message : '生成信息图失败，请稍后重试',
+    })
+  }
+})
+
+// ── POST /api/articles/:articleId/visual-qa (多模态 375px 手机排版与封面视觉体检) ──
+
+const visualQaBodySchema = z.object({
+  title: z.string().max(200).optional().default(''),
+  html: z.string().trim().min(20, '正文预览内容过短，无法执行视觉体检').max(400_000),
+  coverDataUrl: z.string().max(4_000_000).optional(),
+  aiConfig: z.record(z.string(), z.unknown()).optional(),
+})
+
+router.post('/:articleId/visual-qa', async (req, res) => {
+  const parsed = visualQaBodySchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || '视觉体检参数不正确' })
+  }
+  try {
+    const cfg = resolveEffectiveAIConfig({
+      role: req.user.role,
+      requestConfig: parsed.data.aiConfig,
+      requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+    })
+    if (!hasArticleApiKey(cfg)) {
+      return res.status(400).json({ error: '请先在「AI 平台配置」完成文章模型配置' })
+    }
+    const result = await runMultimodalVisualQA({
+      userId: req.user.id,
+      articleId: req.params.articleId,
+      title: parsed.data.title,
+      html: parsed.data.html,
+      coverDataUrl: parsed.data.coverDataUrl,
+      config: cfg,
+    })
+    return res.json(result)
+  } catch (error: unknown) {
+    logger.error('VISUAL_QA', '多模态视觉体检失败', {
+      userId: req.user.id,
+      articleId: req.params.articleId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return res.status(500).json({
+      error: error instanceof Error && error.message ? error.message : '视觉体检失败，请稍后重试',
+    })
   }
 })
 

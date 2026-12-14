@@ -1372,3 +1372,82 @@ export async function generatePodcastScript(
   )
   return response.data
 }
+
+// ── DeepSeek V4.1 多模态信息图工坊（渲染+视觉自检） & 手机排版视觉体检 ─────────
+
+export type VisualCraftKind = "infographic" | "architecture" | "comparison" | "timeline" | "data_card"
+
+export interface VisualCraftResult {
+  id: string
+  url: string
+  alt: string
+  kind: VisualCraftKind
+  width: number
+  height: number
+  repaired: boolean
+  rounds: number
+  model: string
+  critique: {
+    passed: boolean
+    score: number
+    summary: string
+    defects: string[]
+    visionChecked: boolean
+  }
+}
+
+export interface MultimodalVisualQAResult {
+  overallScore: number
+  dimensions: {
+    typography: number
+    visualRhythm: number
+    mobileReadability: number
+    coverImpact: number
+  }
+  verdict: string
+  issues: Array<{
+    area: string
+    problem: string
+    suggestion: string
+    severity: "high" | "medium" | "low"
+  }>
+  highlights: string[]
+  model: string
+  visionEnabled: boolean
+}
+
+export async function craftArticleVisual(
+  articleId: string,
+  input: {
+    title?: string
+    brief: string
+    articleExcerpt?: string
+    kind: VisualCraftKind
+    accentColor?: string
+    aiConfig?: Record<string, unknown>
+  },
+): Promise<VisualCraftResult> {
+  const response = await axios.post<VisualCraftResult>(
+    `/api/articles/${encodeURIComponent(articleId)}/visual-craft`,
+    input,
+    { timeout: 180000 },
+  )
+  return response.data
+}
+
+export async function runArticleVisualQA(
+  articleId: string,
+  input: {
+    title?: string
+    html: string
+    coverDataUrl?: string
+    aiConfig?: Record<string, unknown>
+  },
+): Promise<MultimodalVisualQAResult> {
+  const response = await axios.post<MultimodalVisualQAResult>(
+    `/api/articles/${encodeURIComponent(articleId)}/visual-qa`,
+    input,
+    { timeout: 120000 },
+  )
+  return response.data
+}

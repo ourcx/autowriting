@@ -35,18 +35,22 @@ import { buildWechatExportHtml, copyWechatHtmlToClipboard } from '../../utils/we
 import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
 import WeChatFeedSimulator from '../WeChatFeedSimulator/WeChatFeedSimulator'
 import SocialCardStudio from '../SocialCardStudio/SocialCardStudio'
+import VisualCraftModal from '../VisualCraftModal/VisualCraftModal'
 import {
   enhanceWechatLayout,
+  extractErrorMessage,
   generateCoverImage,
   generateXiaohongshuArticleMetadata,
   publishToutiaoArticle,
   publishXiaohongshuNote,
   pushWechatDraft,
+  runArticleVisualQA,
   uploadBase64Image,
   uploadWechatThumb,
   fetchArticle,
   confirmWechatDraft,
   type EnhanceWechatLayoutMode,
+  type MultimodalVisualQAResult,
 } from '../../utils/apiHelpers'
 import type { ArticleWorkflow } from '../../../shared/articleWorkflow'
 import { hasXiaohongshuCookies, loadXiaohongshuCookies } from '../../utils/accountBindings'
@@ -135,6 +139,9 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   const [enhancedDraft, setEnhancedDraft] = useState<{ markdown: string; summary: string[] } | null>(null)
   const [showFeedSimulator, setShowFeedSimulator] = useState(false)
   const [showSocialStudio, setShowSocialStudio] = useState(false)
+  const [showVisualCraft, setShowVisualCraft] = useState(false)
+  const [runningVisualQa, setRunningVisualQa] = useState(false)
+  const [visualQaResult, setVisualQaResult] = useState<MultimodalVisualQAResult | null>(null)
   const [fillingDryZoneId, setFillingDryZoneId] = useState<string | null>(null)
   const [copying, setCopying] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -213,7 +220,10 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     }
   }, [articleId])
   // 正文变更时若用户未点应用，保留当前 AI 预览；文章切换时重置 AI 预览
-  useEffect(() => { setEnhancedDraft(null) }, [articleId])
+  useEffect(() => {
+    setEnhancedDraft(null)
+    setVisualQaResult(null)
+  }, [articleId])
   // 修改正文、排版或封面后，可以保存新版本；旧回执仍作为历史记录展示。
   useEffect(() => { setPushDone(false) }, [content, enhancedDraft?.markdown, title, templateId, editedCss, fontSize, typography, selectedCoverImage?.imageUrl])
 
@@ -1033,9 +1043,81 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                         ))}
                       </div>
                     )}
+                    <div className="wr-visual-qa-box">
+                      <div className="wr-visual-qa-head">
+                        <span>DeepSeek 多模态看图视觉体检</span>
+                        <Button
+                          variant="secondary"
+                          className="wr-dry-fill-btn"
+                          disabled={runningVisualQa || !html.trim()}
+                          onClick={async () => {
+                            setRunningVisualQa(true)
+                            try {
+                              const data = await runArticleVisualQA(articleId || 'draft', {
+                                title: title || '',
+                                html,
+                                aiConfig: loadAIConfig() as unknown as Record<string, unknown>,
+                              })
+                              setVisualQaResult(data)
+                              if (!data.visionEnabled) {
+                                toast.info(data.verdict)
+                              } else {
+                                toast.success(`多模态看图体检完成：${data.overallScore} 分`)
+                              }
+                            } catch (err) {
+                              toast.error(extractErrorMessage(err, '多模态视觉体检失败'))
+                            } finally {
+                              setRunningVisualQa(false)
+                            }
+                          }}
+                        >
+                          {runningVisualQa ? <Loader2 size={12} className="wr-spin" /> : <Eye size={12} />}
+                          <span>{runningVisualQa ? '看图审视中…' : visualQaResult ? '重新看图体检' : '看图体检'}</span>
+                        </Button>
+                      </div>
+                      {visualQaResult && (
+                        <div className="wr-visual-qa-report">
+                          <p className="wr-visual-qa-verdict">
+                            {visualQaResult.visionEnabled && <strong>{visualQaResult.overallScore} 分 · </strong>}
+                            {visualQaResult.verdict}
+                          </p>
+                          {visualQaResult.visionEnabled && (
+                            <div className="wr-visual-qa-dims">
+                              <span>排版呼吸 <b>{visualQaResult.dimensions.typography}</b></span>
+                              <span>图文节奏 <b>{visualQaResult.dimensions.visualRhythm}</b></span>
+                              <span>手机可读 <b>{visualQaResult.dimensions.mobileReadability}</b></span>
+                              <span>首屏抓力 <b>{visualQaResult.dimensions.coverImpact}</b></span>
+                            </div>
+                          )}
+                          {visualQaResult.issues.length > 0 && (
+                            <ul className="wr-visual-qa-issues">
+                              {visualQaResult.issues.slice(0, 4).map((issue, idx) => (
+                                <li key={idx} data-severity={issue.severity}>
+                                  <strong>{issue.area}：</strong>{issue.problem} — <em>{issue.suggestion}</em>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
+
+              {/* AI 定制信息图工坊（HTML+SVG 生成 → 2× 渲染 → DeepSeek 视觉自检修复） */}
+              <Button
+                variant="plain"
+                className="wr-tool-pill"
+                onClick={() => {
+                  setOpenPopover(null)
+                  setShowVisualCraft(true)
+                }}
+                title="DeepSeek V4.1 定制刊物级信息图、架构图与对比卡，离线 2× 渲染并自动视觉自检修复"
+              >
+                <Wand2 size={13} />
+                <span>信息图工坊</span>
+              </Button>
 
               {/* 微信 3 场景实机信息流模拟 & 标题实验室 */}
               <Button
@@ -1657,6 +1739,23 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
           accentColor={activeTemplateAccent}
           coverImageUrl={selectedCoverImage?.imageUrl ?? extractFirstImageSrc(html)}
           onClose={() => setShowSocialStudio(false)}
+        />
+      )}
+
+      {showVisualCraft && (
+        <VisualCraftModal
+          articleId={articleId || 'draft'}
+          title={title || ''}
+          markdown={activeContent}
+          accentColor={activeTemplateAccent}
+          onInsertImage={onContentChange ? (block) => {
+            const next = `${activeContent.trimEnd()}${block}`
+            if (enhancedDraft) {
+              setEnhancedDraft({ ...enhancedDraft, markdown: next })
+            }
+            onContentChange(next)
+          } : undefined}
+          onClose={() => setShowVisualCraft(false)}
         />
       )}
     </div>
