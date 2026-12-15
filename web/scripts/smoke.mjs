@@ -1366,7 +1366,7 @@ cases.push({
 cases.push({
   name: '增长飞轮：数据反哺写作资产、选题雷达 SSRF 防护与常青扫描',
   run: async () => {
-    for (const ep of ['/api/radar/sources', '/api/radar/evergreen']) {
+    for (const ep of ['/api/radar/sources', '/api/radar/evergreen', '/api/radar/hot']) {
       const unauth = await fetch(`${BASE}${ep}`)
       if (unauth.status !== 401) throw new Error(`未登录 ${ep} 期望 401，实际 ${unauth.status}`)
     }
@@ -1379,7 +1379,7 @@ cases.push({
 
     const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
-    // SSRF 防护：拒绝内网 RSS 地址
+    // SSRF 防护：拒绝内网 RSS 与内网原文读取
     const ssrfResp = await fetch(`${BASE}/api/radar/sources`, {
       method: 'POST',
       headers: authHeaders,
@@ -1387,14 +1387,38 @@ cases.push({
     })
     if (ssrfResp.status !== 400) throw new Error(`内网 RSS 应返回 400，实际 ${ssrfResp.status}`)
 
-    // 添加对标方向 -> 扫描生成 3 张选题卡 -> 删除
+    const ssrfRead = await fetch(`${BASE}/api/radar/read-source`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ url: 'http://127.0.0.1:3000/health' }),
+    })
+    if (ssrfRead.status !== 400) throw new Error(`内网 read-source 应返回 400，实际 ${ssrfRead.status}`)
+
+    // 实时热榜接口结构校验
+    const hotResp = await fetch(`${BASE}/api/radar/hot`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!hotResp.ok) throw new Error(`GET /api/radar/hot 失败 status=${hotResp.status}`)
+    const hotData = await hotResp.json()
+    if (!Array.isArray(hotData.items) || typeof hotData.updatedAt !== 'string') {
+      throw new Error(`热榜返回结构异常: ${JSON.stringify(hotData)}`)
+    }
+
+    // 添加关注词 -> 实时搜索 & 扫描抓真料（严禁产出假模板） -> 删除
     const addResp = await fetch(`${BASE}/api/radar/sources`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ kind: 'benchmark', name: 'Smoke 深度专栏对标', keywords: 'AI工作流,深度复盘' }),
+      body: JSON.stringify({ kind: 'keyword', name: '高校与AI' }),
     })
-    if (addResp.status !== 201) throw new Error(`添加对标源失败 status=${addResp.status}`)
+    if (addResp.status !== 201) throw new Error(`添加关注词失败 status=${addResp.status}`)
     const createdSource = await addResp.json()
+
+    const liveSearchResp = await fetch(`${BASE}/api/radar/search`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ query: '高校' }),
+    })
+    if (!liveSearchResp.ok) throw new Error(`POST /api/radar/search 失败 status=${liveSearchResp.status}`)
+    const liveSearchData = await liveSearchResp.json()
+    if (!Array.isArray(liveSearchData.items)) throw new Error('radar search items 应为数组')
 
     const scanResp = await fetch(`${BASE}/api/radar/scan`, {
       method: 'POST',
@@ -1403,8 +1427,11 @@ cases.push({
     })
     if (!scanResp.ok) throw new Error(`选题雷达扫描失败 status=${scanResp.status}`)
     const scanData = await scanResp.json()
-    if (!Array.isArray(scanData.pitches) || scanData.pitches.length !== 3) {
-      throw new Error(`选题雷达应返回 3 张选题卡，实际 ${scanData.pitches?.length}`)
+    if (!Array.isArray(scanData.pitches)) {
+      throw new Error(`选题雷达 pitches 应为数组`)
+    }
+    if (scanData.pitches.some(p => String(p.title || '').includes('内容增长与工作流') && !p.sourceUrl)) {
+      throw new Error('选题雷达不得再产出无来源的假模板卡片')
     }
 
     const delResp = await fetch(`${BASE}/api/radar/sources/${encodeURIComponent(createdSource.id)}`, {

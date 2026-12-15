@@ -4,29 +4,38 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Compass,
   ExternalLink,
   FileText,
-  Globe,
+  Flame,
+  Hash,
   Loader2,
   PenLine,
   Plus,
-  Radar,
   RefreshCw,
   Rss,
+  Search,
   Sparkles,
-  Tag,
   Trash2,
+  X,
 } from "lucide-react"
-import type { RadarPitchCard, RadarSource } from "../../../shared/growthEngine"
+import {
+  isLegacyFakeRadarPitch,
+  type HotTrendItem,
+  type HotTrendPlatform,
+  type RadarFeedItem,
+  type RadarPitchCard,
+  type RadarSource,
+} from "../../../shared/growthEngine"
 import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
 import {
   addRadarSource,
   deleteRadarSource,
   extractErrorMessage,
+  fetchRadarHotTrends,
   fetchRadarPitches,
   fetchRadarSources,
   scanRadarTopics,
+  searchRadarLive,
 } from "../../utils/apiHelpers"
 import Button from "../Button/Button"
 import { Input } from "../FormControls/FormControls"
@@ -38,8 +47,18 @@ export interface TopicRadarPanelProps {
 }
 
 type RadarPreset = Omit<RadarSource, "id" | "addedAt" | "enabled">
+type RightView = "hot" | "pitches"
+type PlatformFilter = "all" | HotTrendPlatform
 
 const MAX_RADAR_SOURCES = 20
+
+const PLATFORM_TABS: Array<{ id: PlatformFilter; label: string }> = [
+  { id: "all", label: "全部" },
+  { id: "baidu", label: "百度热搜" },
+  { id: "toutiao", label: "今日头条" },
+  { id: "bilibili", label: "B站热搜" },
+  { id: "thepaper", label: "澎湃热点" },
+]
 
 function normalizeUrl(raw: string | undefined): string {
   return (raw || "").trim().replace(/\/+$/, "").toLowerCase()
@@ -57,17 +76,7 @@ function safeExternalUrl(raw: string | undefined): string | null {
   }
 }
 
-function formatSourceHost(raw: string): string {
-  try {
-    const parsed = new URL(raw)
-    const path = parsed.pathname === "/" ? "" : parsed.pathname
-    return `${parsed.host}${path}`
-  } catch {
-    return raw
-  }
-}
-
-function formatScanTime(iso: string | null): string {
+function formatClockTime(iso: string | null): string {
   if (!iso) return ""
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ""
@@ -82,165 +91,237 @@ function formatScanTime(iso: string | null): string {
   return `${date.getMonth() + 1}月${date.getDate()}日 ${timeStr}`
 }
 
-function presetKey(preset: RadarPreset): string {
-  return `${preset.kind}:${normalizeUrl(preset.url) || preset.name.trim().toLowerCase()}`
-}
-
 function isPresetAlreadyAdded(preset: RadarPreset, sources: RadarSource[]): boolean {
   const targetUrl = normalizeUrl(preset.url)
   const targetName = preset.name.trim().toLowerCase()
   return sources.some(src => {
     if (targetUrl && src.url && normalizeUrl(src.url) === targetUrl) return true
-    return src.kind === preset.kind && src.name.trim().toLowerCase() === targetName
+    return src.name.trim().toLowerCase() === targetName
   })
+}
+
+function buildPitchFromHotTrend(item: HotTrendItem): RadarPitchCard {
+  const now = new Date().toISOString()
+  const rawMaterials = [
+    `## 实时热点：${item.title}`,
+    `- 来源平台：${item.platformLabel}`,
+    item.hotValue ? `- 实时热度：${item.hotValue}` : "",
+    `- 原文链接：${item.url}`,
+    "",
+    "### 新闻摘要",
+    item.summary || "点击原文链接查看最新事件进展与一手报道。",
+  ].filter(Boolean).join("\n")
+
+  const suggestedTask = [
+    `结合今日热点事件「${item.title}」写一篇有独立观点的公众号文章。`,
+    `- 事实来源：${item.platformLabel}（${item.url}）`,
+    item.summary ? `- 核心背景：${item.summary}` : "",
+    "- 要求：不复述通稿，结合读者关心的问题给出清晰拆解与判断。",
+  ].filter(Boolean).join("\n")
+
+  return {
+    id: `hot-${item.id}`,
+    title: item.title,
+    angle: item.platformLabel,
+    differentiation: item.summary || `${item.platformLabel}实时热点`,
+    sourceName: item.platformLabel,
+    sourceTitle: item.title,
+    sourceUrl: item.url,
+    rawMaterials,
+    suggestedTask,
+    tags: [item.platformLabel],
+    origin: "hot_board",
+    generatedAt: now,
+  }
+}
+
+function buildPitchFromSearchItem(item: RadarFeedItem, idx: number): RadarPitchCard {
+  const now = new Date().toISOString()
+  const rawMaterials = [
+    `## 联网实搜线索：${item.title}`,
+    `- 来源站点：${item.sourceName}`,
+    item.matchedKeyword ? `- 检索关键词：${item.matchedKeyword}` : "",
+    item.link ? `- 原文链接：${item.link}` : "",
+    item.publishedAt ? `- 时间：${item.publishedAt}` : "",
+    "",
+    "### 原文摘要",
+    item.summary || "请点开原文链接核实详细内容。",
+  ].filter(Boolean).join("\n")
+
+  const suggestedTask = [
+    `围绕「${item.title}」撰写一篇原创公众号文章。`,
+    item.matchedKeyword ? `- 关注主题：${item.matchedKeyword}` : "",
+    `- 事实来源：${item.sourceName}${item.link ? `（${item.link}）` : ""}`,
+    item.summary ? `- 线索摘要：${item.summary}` : "",
+    "- 要求：基于真实一手信息展开，切入贴近读者的具体视角。",
+  ].filter(Boolean).join("\n")
+
+  return {
+    id: `search-${Date.now()}-${idx}`,
+    title: item.title,
+    angle: item.matchedKeyword ? `实搜 · ${item.matchedKeyword}` : "联网实搜",
+    differentiation: item.summary || `来自 ${item.sourceName} 的真实动态`,
+    sourceName: item.sourceName,
+    sourceTitle: item.title,
+    sourceUrl: item.link,
+    rawMaterials,
+    suggestedTask,
+    tags: [item.sourceName],
+    origin: item.origin || "web_search",
+    matchedKeyword: item.matchedKeyword,
+    generatedAt: now,
+  }
 }
 
 export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadarPanelProps) {
   const formIdPrefix = useId()
+  const [rightView, setRightView] = useState<RightView>("hot")
+
+  // 左侧：关注词 & 订阅源
   const [sources, setSources] = useState<RadarSource[]>([])
   const [presets, setPresets] = useState<RadarPreset[]>([])
+  const [derivedFromAccount, setDerivedFromAccount] = useState(false)
+  const [keywordInput, setKeywordInput] = useState("")
+  const [showRssForm, setShowRssForm] = useState(false)
+  const [rssName, setRssName] = useState("")
+  const [rssUrl, setRssUrl] = useState("")
+  const [addingSource, setAddingSource] = useState(false)
+  const [addingPresetName, setAddingPresetName] = useState<string | null>(null)
+  const [deletingSourceId, setDeletingSourceId] = useState<string | null>(null)
+
+  // 右侧视图 A：全网实时热榜 + 即时搜词
+  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all")
+  const [hotItems, setHotItems] = useState<HotTrendItem[]>([])
+  const [hotUpdatedAt, setHotUpdatedAt] = useState<string | null>(null)
+  const [loadingHot, setLoadingHot] = useState(true)
+  const [searchInput, setSearchInput] = useState("")
+  const [activeSearchQuery, setActiveSearchQuery] = useState("")
+  const [searchResults, setSearchResults] = useState<RadarFeedItem[]>([])
+  const [searchingLive, setSearchingLive] = useState(false)
+  const [searchWebAvailable, setSearchWebAvailable] = useState(true)
+
+  // 右侧视图 B：关注词抓真料选题卡
   const [pitches, setPitches] = useState<RadarPitchCard[]>([])
   const [scannedAt, setScannedAt] = useState<string | null>(null)
   const [fetchedCount, setFetchedCount] = useState(0)
-
-  const [loadingInitial, setLoadingInitial] = useState(true)
+  const [usedKeywords, setUsedKeywords] = useState<string[]>([])
+  const [scanNotice, setScanNotice] = useState<string | null>(null)
   const [scanning, setScanning] = useState(false)
-  const [addingSource, setAddingSource] = useState(false)
-  const [addingPresetId, setAddingPresetId] = useState<string | null>(null)
-  const [deletingSourceId, setDeletingSourceId] = useState<string | null>(null)
-  const [creatingPitchId, setCreatingPitchId] = useState<string | null>(null)
   const [expandedMaterials, setExpandedMaterials] = useState<Record<string, boolean>>({})
 
-  const [sourceKind, setSourceKind] = useState<"rss" | "benchmark">("rss")
-  const [showAddForm, setShowAddForm] = useState(false)
-  const [sourceName, setSourceName] = useState("")
-  const [sourceUrl, setSourceUrl] = useState("")
-  const [sourceKeywords, setSourceKeywords] = useState("")
+  const [creatingId, setCreatingId] = useState<string | null>(null)
 
-  const loadInitialData = useCallback(async () => {
-    setLoadingInitial(true)
+  const loadHotTrends = useCallback(async (forceRefresh = false) => {
+    setLoadingHot(true)
     try {
-      const [sourcesRes, pitchesRes] = await Promise.all([
-        fetchRadarSources(),
-        fetchRadarPitches(),
-      ])
-      setSources(Array.isArray(sourcesRes.sources) ? sourcesRes.sources : [])
-      setPresets(Array.isArray(sourcesRes.presets) ? sourcesRes.presets : [])
-      setPitches(Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
-      setScannedAt(pitchesRes.scannedAt ?? null)
-      setFetchedCount(typeof pitchesRes.fetchedCount === "number" ? pitchesRes.fetchedCount : 0)
+      const res = await fetchRadarHotTrends({ refresh: forceRefresh })
+      setHotItems(Array.isArray(res.items) ? res.items : [])
+      setHotUpdatedAt(res.updatedAt || null)
+      if (forceRefresh) toast.success(`已刷新 ${res.items.length} 条全网实时热榜`)
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "加载选题雷达数据失败"))
+      toast.error(extractErrorMessage(error, "实时热榜加载失败"))
     } finally {
-      setLoadingInitial(false)
+      setLoadingHot(false)
     }
   }, [])
 
   useEffect(() => {
     let active = true
-    const run = async () => {
+    const init = async () => {
       try {
-        const [sourcesRes, pitchesRes] = await Promise.all([
+        const [sourcesRes, pitchesRes, hotRes] = await Promise.all([
           fetchRadarSources(),
           fetchRadarPitches(),
+          fetchRadarHotTrends(),
         ])
         if (!active) return
         setSources(Array.isArray(sourcesRes.sources) ? sourcesRes.sources : [])
         setPresets(Array.isArray(sourcesRes.presets) ? sourcesRes.presets : [])
-        setPitches(Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
-        setScannedAt(pitchesRes.scannedAt ?? null)
-        setFetchedCount(typeof pitchesRes.fetchedCount === "number" ? pitchesRes.fetchedCount : 0)
+        setDerivedFromAccount(Boolean(sourcesRes.derivedFromAccount))
+
+        const cleanPitches = (Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
+          .filter(item => !isLegacyFakeRadarPitch(item))
+        setPitches(cleanPitches)
+        setScannedAt(cleanPitches.length > 0 ? (pitchesRes.scannedAt ?? null) : null)
+        setFetchedCount(cleanPitches.length > 0 && typeof pitchesRes.fetchedCount === "number" ? pitchesRes.fetchedCount : 0)
+        setUsedKeywords(Array.isArray(pitchesRes.usedKeywords) ? pitchesRes.usedKeywords : [])
+        setScanNotice(pitchesRes.notice || null)
+
+        setHotItems(Array.isArray(hotRes.items) ? hotRes.items : [])
+        setHotUpdatedAt(hotRes.updatedAt || null)
       } catch (error: unknown) {
         if (!active) return
-        toast.error(extractErrorMessage(error, "加载选题雷达数据失败"))
+        toast.error(extractErrorMessage(error, "加载选题雷达失败"))
       } finally {
-        if (active) setLoadingInitial(false)
+        if (active) setLoadingHot(false)
       }
     }
-    void run()
+    void init()
     return () => {
       active = false
     }
   }, [])
 
-  const handleScan = async () => {
-    if (scanning) return
-    setScanning(true)
+  const handleAddKeyword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const trimmed = keywordInput.trim()
+    if (!trimmed || addingSource) return
+    if (sources.length >= MAX_RADAR_SOURCES) {
+      toast.warn(`最多添加 ${MAX_RADAR_SOURCES} 个关注词或订阅源`)
+      return
+    }
+    if (sources.some(s => s.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+      toast.info(`「${trimmed}」已在关注列表`)
+      setKeywordInput("")
+      return
+    }
+    setAddingSource(true)
     try {
-      const aiPayload: Record<string, unknown> = Object.fromEntries(
-        Object.entries(aiRequestConfig(loadAIConfig())),
-      )
-      const result = await scanRadarTopics(aiPayload)
-      setPitches(Array.isArray(result.pitches) ? result.pitches : [])
-      setScannedAt(result.scannedAt || new Date().toISOString())
-      setFetchedCount(typeof result.fetchedCount === "number" ? result.fetchedCount : 0)
-      setExpandedMaterials({})
-      if (result.fetchedCount > 0) {
-        toast.success(`巡航完成：抓取 ${result.fetchedCount} 条外部动态，产出 ${result.pitches.length} 张选题卡`)
-      } else {
-        toast.success(`巡航完成：已结合账号定位与监控方向产出 ${result.pitches.length} 张选题卡`)
-      }
+      const created = await addRadarSource({ kind: "keyword", name: trimmed, keywords: trimmed })
+      setSources(prev => [created, ...prev])
+      setKeywordInput("")
+      toast.success(`已关注「${created.name}」`)
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "选题巡航失败，请稍后重试"))
+      toast.error(extractErrorMessage(error, "添加关注词失败"))
     } finally {
-      setScanning(false)
+      setAddingSource(false)
     }
   }
 
-  const handleAddSource = async (event: FormEvent<HTMLFormElement>) => {
+  const handleAddRss = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (addingSource) return
-
-    const name = sourceName.trim()
-    const url = sourceUrl.trim()
-    const keywords = sourceKeywords.trim()
-
-    if (!name) {
-      toast.warn("请先填写来源名称")
+    const name = rssName.trim()
+    const url = rssUrl.trim()
+    if (!name || !url) {
+      toast.warn("请填写 RSS 名称和有效的 http/https 地址")
       return
     }
-    if (sourceKind === "rss" && !url) {
-      toast.warn("RSS 订阅源需要填写有效的 http/https 地址")
+    if (!/^https?:\/\//i.test(url)) {
+      toast.warn("RSS 地址需以 http:// 或 https:// 开头")
       return
     }
-    if (url && !/^https?:\/\//i.test(url)) {
-      toast.warn("链接地址需以 http:// 或 https:// 开头")
-      return
-    }
-    if (sources.length >= MAX_RADAR_SOURCES) {
-      toast.warn(`最多添加 ${MAX_RADAR_SOURCES} 个监控来源`)
-      return
-    }
-
     setAddingSource(true)
     try {
-      const created = await addRadarSource({
-        kind: sourceKind,
-        name,
-        ...(url ? { url } : {}),
-        ...(keywords ? { keywords } : {}),
-      })
+      const created = await addRadarSource({ kind: "rss", name, url })
       setSources(prev => [created, ...prev])
-      setSourceName("")
-      setSourceUrl("")
-      setSourceKeywords("")
-      setShowAddForm(false)
-      toast.success(`已添加监控源「${created.name}」`)
+      setRssName("")
+      setRssUrl("")
+      setShowRssForm(false)
+      toast.success(`已添加 RSS「${created.name}」`)
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "添加监控源失败"))
+      toast.error(extractErrorMessage(error, "添加 RSS 失败"))
     } finally {
       setAddingSource(false)
     }
   }
 
   const handleAddPreset = async (preset: RadarPreset) => {
-    const key = presetKey(preset)
-    if (addingPresetId || isPresetAlreadyAdded(preset, sources)) return
+    if (addingPresetName || isPresetAlreadyAdded(preset, sources)) return
     if (sources.length >= MAX_RADAR_SOURCES) {
-      toast.warn(`最多添加 ${MAX_RADAR_SOURCES} 个监控来源`)
+      toast.warn(`最多添加 ${MAX_RADAR_SOURCES} 个关注词`)
       return
     }
-    setAddingPresetId(key)
+    setAddingPresetName(preset.name)
     try {
       const created = await addRadarSource({
         kind: preset.kind,
@@ -249,11 +330,11 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         ...(preset.keywords ? { keywords: preset.keywords } : {}),
       })
       setSources(prev => [created, ...prev])
-      toast.success(`已加入推荐源「${created.name}」`)
+      toast.success(`已关注「${created.name}」`)
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "添加推荐源失败"))
+      toast.error(extractErrorMessage(error, "添加关注词失败"))
     } finally {
-      setAddingPresetId(null)
+      setAddingPresetName(null)
     }
   }
 
@@ -265,236 +346,203 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
       setSources(prev => prev.filter(item => item.id !== source.id))
       toast.info(`已移除「${source.name}」`)
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "移除监控源失败"))
+      toast.error(extractErrorMessage(error, "移除失败"))
     } finally {
       setDeletingSourceId(null)
     }
   }
 
-  const handleToggleMaterials = (pitchId: string) => {
-    setExpandedMaterials(prev => ({
-      ...prev,
-      [pitchId]: !prev[pitchId],
-    }))
-  }
-
-  const handleCreateArticle = async (pitch: RadarPitchCard) => {
-    if (creatingPitchId) return
-    setCreatingPitchId(pitch.id)
+  const runLiveSearch = async (queryText: string) => {
+    const q = queryText.trim()
+    if (!q || searchingLive) return
+    setRightView("hot")
+    setSearchInput(q)
+    setActiveSearchQuery(q)
+    setSearchingLive(true)
     try {
-      await onCreateArticleFromPitch(pitch)
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const res = await searchRadarLive(q, aiPayload)
+      setSearchResults(Array.isArray(res.items) ? res.items : [])
+      setSearchWebAvailable(Boolean(res.webSearchAvailable))
+      if (res.items.length === 0) {
+        toast.info(`暂未搜到「${q}」近期公开报道，可换个更通用的词试试`)
+      }
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "一键建稿失败，请稍后重试"))
+      toast.error(extractErrorMessage(error, "实时检索失败"))
     } finally {
-      setCreatingPitchId(null)
+      setSearchingLive(false)
     }
   }
 
-  const formattedScanTime = formatScanTime(scannedAt)
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!searchInput.trim()) {
+      setActiveSearchQuery("")
+      setSearchResults([])
+      return
+    }
+    void runLiveSearch(searchInput)
+  }
+
+  const handleClearSearch = () => {
+    setSearchInput("")
+    setActiveSearchQuery("")
+    setSearchResults([])
+  }
+
+  const handleScanPitches = async () => {
+    if (scanning) return
+    setRightView("pitches")
+    setScanning(true)
+    try {
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const res = await scanRadarTopics(aiPayload)
+      const nextPitches = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
+      setPitches(nextPitches)
+      setScannedAt(res.scannedAt || new Date().toISOString())
+      setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : nextPitches.length)
+      setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
+      setScanNotice(res.notice || null)
+      setExpandedMaterials({})
+      if (nextPitches.length > 0) {
+        toast.success(`已抓取 ${res.fetchedCount} 条真实线索，整理出 ${nextPitches.length} 个可写切入点`)
+      } else {
+        toast.warn(res.notice || "暂未抓到相关真实新闻线索")
+      }
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, "抓取真实选题失败"))
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  const handleCreate = async (id: string, pitch: RadarPitchCard) => {
+    if (creatingId) return
+    setCreatingId(id)
+    try {
+      await onCreateArticleFromPitch(pitch)
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, "建稿失败，请稍后重试"))
+    } finally {
+      setCreatingId(null)
+    }
+  }
+
+  const visibleHotItems = platformFilter === "all"
+    ? hotItems
+    : hotItems.filter(item => item.platform === platformFilter)
 
   return (
-    <section className="trp-root" aria-label="选题雷达">
-      {/* ── 2-Column Balanced Workspace ── */}
+    <section className="trp-root" aria-label="实时热点与选题雷达">
       <div className="trp-layout">
-        {/* Left Column: 监控源 */}
-        <aside className="trp-panel trp-sources-panel" aria-label="监控源">
+        {/* ── 左侧：关注词与订阅源 ── */}
+        <aside className="trp-panel trp-sources-panel" aria-label="关注词管理">
           <div className="trp-panel-head">
             <div className="trp-panel-title-wrap">
-              <h3 className="trp-panel-title">监控源</h3>
-              <span className="trp-count-pill">
-                {sources.length}/{MAX_RADAR_SOURCES}
-              </span>
+              <h3 className="trp-panel-title">关注词</h3>
+              <span className="trp-count-pill">{sources.length}/{MAX_RADAR_SOURCES}</span>
             </div>
-            <div className="trp-panel-head-actions">
-              <Button
-                variant="secondary"
-                className="trp-toggle-add-btn"
-                onClick={() => setShowAddForm(v => !v)}
-                disabled={sources.length >= MAX_RADAR_SOURCES && !showAddForm}
-              >
-                <Plus size={13} aria-hidden="true" />
-                {showAddForm ? "收起" : "添加"}
-              </Button>
-              <Button
-                variant="ghost"
-                className="trp-refresh-btn"
-                onClick={() => void loadInitialData()}
-                disabled={loadingInitial || scanning}
-                aria-label="刷新监控源与选题"
-                title="刷新"
-              >
-                <RefreshCw size={13} className={loadingInitial ? "trp-spin" : ""} aria-hidden="true" />
-              </Button>
-            </div>
+            <Button
+              variant="ghost"
+              type="button"
+              className="trp-rss-toggle-btn"
+              onClick={() => setShowRssForm(v => !v)}
+              title="添加自定义 RSS 订阅源"
+            >
+              <Rss size={12} aria-hidden="true" />
+              {showRssForm ? "收起 RSS" : "+ RSS"}
+            </Button>
           </div>
 
-          {/* Collapsible Add-Source Form */}
-          {showAddForm && (
-            <form className="trp-add-form" onSubmit={event => void handleAddSource(event)}>
-              <div className="trp-kind-toggle" role="radiogroup" aria-label="来源类型">
-                <Button
-                  variant="plain"
-                  role="radio"
-                  aria-checked={sourceKind === "rss"}
-                  className={`trp-kind-option ${sourceKind === "rss" ? "is-active" : ""}`}
-                  onClick={() => setSourceKind("rss")}
-                >
-                  <Rss size={13} aria-hidden="true" />
-                  RSS 订阅
-                </Button>
-                <Button
-                  variant="plain"
-                  role="radio"
-                  aria-checked={sourceKind === "benchmark"}
-                  className={`trp-kind-option ${sourceKind === "benchmark" ? "is-active" : ""}`}
-                  onClick={() => setSourceKind("benchmark")}
-                >
-                  <Compass size={13} aria-hidden="true" />
-                  对标方向
-                </Button>
-              </div>
+          <form className="trp-quick-kw-form" onSubmit={e => void handleAddKeyword(e)}>
+            <Input
+              id={`${formIdPrefix}-kw`}
+              className="trp-input"
+              value={keywordInput}
+              onChange={e => setKeywordInput(e.target.value)}
+              placeholder="输入领域词或热点词，回车添加…"
+              maxLength={40}
+              disabled={addingSource || sources.length >= MAX_RADAR_SOURCES}
+            />
+            <Button
+              variant="secondary"
+              type="submit"
+              className="trp-kw-add-btn"
+              disabled={addingSource || !keywordInput.trim() || sources.length >= MAX_RADAR_SOURCES}
+              aria-label="添加关注词"
+            >
+              {addingSource ? <Loader2 size={14} className="trp-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+            </Button>
+          </form>
 
-              <div className="trp-field">
-                <label className="trp-field-label" htmlFor={`${formIdPrefix}-name`}>
-                  <span>{sourceKind === "rss" ? "订阅源名称" : "对标 / 主题名称"}</span>
-                </label>
-                <Input
-                  id={`${formIdPrefix}-name`}
-                  className="trp-input"
-                  value={sourceName}
-                  onChange={event => setSourceName(event.target.value)}
-                  maxLength={80}
-                  placeholder={sourceKind === "rss" ? "如：少数派、阮一峰" : "如：AI 产品一线观察"}
-                  disabled={addingSource}
-                />
-              </div>
-
-              <div className="trp-field">
-                <label className="trp-field-label" htmlFor={`${formIdPrefix}-url`}>
-                  <span>{sourceKind === "rss" ? "RSS 地址" : "主页链接（选填）"}</span>
-                </label>
-                <Input
-                  id={`${formIdPrefix}-url`}
-                  className="trp-input"
-                  type="text"
-                  inputMode="url"
-                  autoComplete="off"
-                  value={sourceUrl}
-                  onChange={event => setSourceUrl(event.target.value)}
-                  maxLength={400}
-                  placeholder={sourceKind === "rss" ? "https://sspai.com/feed" : "https://..."}
-                  disabled={addingSource}
-                />
-              </div>
-
-              <div className="trp-field">
-                <label className="trp-field-label" htmlFor={`${formIdPrefix}-keywords`}>
-                  <span>关键词（选填）</span>
-                </label>
-                <Input
-                  id={`${formIdPrefix}-keywords`}
-                  className="trp-input"
-                  value={sourceKeywords}
-                  onChange={event => setSourceKeywords(event.target.value)}
-                  maxLength={160}
-                  placeholder="逗号分隔"
-                  disabled={addingSource}
-                />
-              </div>
-
-              <Button
-                type="submit"
-                variant="brand"
-                className="trp-add-submit"
-                disabled={addingSource || sources.length >= MAX_RADAR_SOURCES}
-              >
-                {addingSource ? (
-                  <>
-                    <Loader2 size={14} className="trp-spin" aria-hidden="true" />
-                    添加中…
-                  </>
-                ) : (
-                  "保存监控源"
-                )}
+          {showRssForm && (
+            <form className="trp-add-form" onSubmit={e => void handleAddRss(e)}>
+              <Input
+                className="trp-input"
+                value={rssName}
+                onChange={e => setRssName(e.target.value)}
+                placeholder="RSS 名称，如：行业周刊"
+                maxLength={60}
+                disabled={addingSource}
+              />
+              <Input
+                className="trp-input"
+                value={rssUrl}
+                onChange={e => setRssUrl(e.target.value)}
+                placeholder="https://example.com/feed.xml"
+                maxLength={400}
+                disabled={addingSource}
+              />
+              <Button variant="secondary" type="submit" className="trp-add-submit" disabled={addingSource}>
+                添加 RSS 订阅
               </Button>
             </form>
           )}
 
-          {/* Active Sources List */}
+          {/* 已关注列表：点击任意词可直接全网实搜 */}
           <div className="trp-active-block">
-            {loadingInitial ? (
-              <div className="trp-source-skeletons" aria-hidden="true">
-                <div className="trp-skeleton-line" />
-                <div className="trp-skeleton-line" />
-              </div>
-            ) : sources.length === 0 ? (
-              <div className="trp-sources-empty">
-                <p>暂无监控源，点下方推荐源快速加入或点右上「添加」。</p>
+            {sources.length === 0 ? (
+              <div className="trp-empty-sources">
+                添加你的领域词，点击词条即可实时搜近 7 天新闻；或直接从下方一键加入。
               </div>
             ) : (
               <ul className="trp-source-list">
-                {sources.map(source => {
-                  const safeUrl = safeExternalUrl(source.url)
-                  const isDeleting = deletingSourceId === source.id
+                {sources.map(src => {
+                  const isRss = src.kind === "rss"
+                  const isActiveSearch = !isRss && activeSearchQuery === src.name
                   return (
-                    <li key={source.id} className="trp-source-item">
-                      <div className="trp-source-top">
-                        <span
-                          className={`trp-source-badge ${
-                            source.kind === "rss"
-                              ? "trp-source-badge--rss"
-                              : "trp-source-badge--benchmark"
-                          }`}
-                        >
-                          {source.kind === "rss" ? "RSS" : "对标"}
-                        </span>
-                        <span className="trp-source-name" title={source.name}>
-                          {source.name}
-                        </span>
-                        <Button
-                          variant="plain"
-                          className="trp-source-delete"
-                          onClick={() => void handleDeleteSource(source)}
-                          disabled={deletingSourceId !== null}
-                          aria-label={`移除监控源 ${source.name}`}
-                          title="移除"
-                        >
-                          {isDeleting ? (
-                            <Loader2 size={13} className="trp-spin" aria-hidden="true" />
-                          ) : (
-                            <Trash2 size={13} aria-hidden="true" />
-                          )}
-                        </Button>
-                      </div>
-
-                      {(source.url || source.keywords) && (
-                        <div className="trp-source-meta">
-                          {safeUrl ? (
-                            <a
-                              href={safeUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="trp-source-url"
-                              title={safeUrl}
-                            >
-                              <Globe size={11} aria-hidden="true" />
-                              <span>{formatSourceHost(safeUrl)}</span>
-                            </a>
-                          ) : source.url ? (
-                            <span className="trp-source-url-text" title={source.url}>
-                              <Globe size={11} aria-hidden="true" />
-                              <span>{source.url}</span>
-                            </span>
-                          ) : null}
-
-                          {source.keywords && (
-                            <span className="trp-source-keywords" title={source.keywords}>
-                              <Tag size={11} aria-hidden="true" />
-                              <span>{source.keywords}</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
+                    <li key={src.id} className={`trp-source-item ${isActiveSearch ? "is-selected" : ""}`}>
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="trp-source-hit"
+                        onClick={() => {
+                          if (!isRss) void runLiveSearch(src.name)
+                        }}
+                        title={isRss ? src.url : `点击立即联网搜「${src.name}」最新动态`}
+                      >
+                        {isRss
+                          ? <Rss size={13} className="trp-source-ico" aria-hidden="true" />
+                          : <Hash size={13} className="trp-source-ico" aria-hidden="true" />}
+                        <span className="trp-source-name">{src.name}</span>
+                        {!isRss && <Search size={12} className="trp-source-search-hint" aria-hidden="true" />}
+                      </Button>
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="trp-delete-btn"
+                        aria-label={`移除 ${src.name}`}
+                        disabled={deletingSourceId === src.id}
+                        onClick={() => void handleDeleteSource(src)}
+                      >
+                        {deletingSourceId === src.id
+                          ? <Loader2 size={12} className="trp-spin" aria-hidden="true" />
+                          : <Trash2 size={12} aria-hidden="true" />}
+                      </Button>
                     </li>
                   )
                 })}
@@ -502,33 +550,30 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
             )}
           </div>
 
-          {/* Recommended Presets */}
+          {/* 基于你真实历史文章推导的推荐词 */}
           {presets.length > 0 && (
             <div className="trp-presets-block">
-              <div className="trp-section-caption">
-                <span>推荐源</span>
-              </div>
+              <span className="trp-section-caption">
+                {derivedFromAccount ? "按你的历史文章推荐" : "常用热点方向"}
+              </span>
               <div className="trp-preset-chips">
                 {presets.map(preset => {
-                  const key = presetKey(preset)
                   const added = isPresetAlreadyAdded(preset, sources)
-                  const isAdding = addingPresetId === key
+                  const busy = addingPresetName === preset.name
                   return (
                     <Button
-                      key={key}
                       variant="plain"
+                      key={preset.name}
+                      type="button"
                       className={`trp-preset-chip ${added ? "is-added" : ""}`}
-                      disabled={added || isAdding || addingPresetId !== null || sources.length >= MAX_RADAR_SOURCES}
+                      disabled={added || Boolean(addingPresetName) || sources.length >= MAX_RADAR_SOURCES}
                       onClick={() => void handleAddPreset(preset)}
-                      title={preset.url || preset.keywords || preset.name}
                     >
-                      {isAdding ? (
-                        <Loader2 size={12} className="trp-spin" aria-hidden="true" />
-                      ) : added ? (
-                        <Check size={12} aria-hidden="true" />
-                      ) : (
-                        <Plus size={12} aria-hidden="true" />
-                      )}
+                      {busy
+                        ? <Loader2 size={11} className="trp-spin" aria-hidden="true" />
+                        : added
+                          ? <Check size={11} aria-hidden="true" />
+                          : <Plus size={11} aria-hidden="true" />}
                       <span className="trp-preset-name">{preset.name}</span>
                     </Button>
                   )
@@ -538,147 +583,379 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
           )}
         </aside>
 
-        {/* Right Column: 今日选题 */}
-        <section className="trp-panel trp-pitches-panel" aria-label="今日选题">
-          <div className="trp-pitches-panel-head">
-            <div className="trp-panel-title-wrap">
-              <h3 className="trp-panel-title">今日选题</h3>
-              {formattedScanTime && (
-                <span className="trp-meta-chip">
-                  <Clock size={12} aria-hidden="true" />
-                  {formattedScanTime}
-                  {fetchedCount > 0 ? ` · 抓取 ${fetchedCount} 条` : ""}
-                </span>
-              )}
+        {/* ── 右侧：实时热榜 / 联网实搜 / 关键词选题 ── */}
+        <div className="trp-panel trp-work-panel">
+          <div className="trp-work-head">
+            <div className="trp-view-switch" role="tablist" aria-label="热点视图切换">
+              <Button
+                variant="plain"
+                type="button"
+                role="tab"
+                aria-selected={rightView === "hot"}
+                className={`trp-view-tab ${rightView === "hot" ? "is-active" : ""}`}
+                onClick={() => setRightView("hot")}
+              >
+                <Flame size={14} aria-hidden="true" />
+                全网实时热榜
+              </Button>
+              <Button
+                variant="plain"
+                type="button"
+                role="tab"
+                aria-selected={rightView === "pitches"}
+                className={`trp-view-tab ${rightView === "pitches" ? "is-active" : ""}`}
+                onClick={() => setRightView("pitches")}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                关键词选题
+                {pitches.length > 0 && <span className="trp-view-badge">{pitches.length}</span>}
+              </Button>
             </div>
-            <Button
-              variant="brand"
-              className="trp-scan-btn"
-              onClick={() => void handleScan()}
-              disabled={scanning || loadingInitial}
-            >
-              {scanning ? (
+
+            <div className="trp-work-actions">
+              {rightView === "hot" ? (
                 <>
-                  <RefreshCw size={14} className="trp-spin" aria-hidden="true" />
-                  巡航中…
+                  {hotUpdatedAt && (
+                    <span className="trp-time-stamp">
+                      <Clock size={12} aria-hidden="true" />
+                      {formatClockTime(hotUpdatedAt)}
+                    </span>
+                  )}
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    className="trp-head-btn"
+                    disabled={loadingHot}
+                    onClick={() => void loadHotTrends(true)}
+                  >
+                    <RefreshCw size={13} className={loadingHot ? "trp-spin" : ""} aria-hidden="true" />
+                    刷新热榜
+                  </Button>
                 </>
               ) : (
                 <>
-                  <Sparkles size={14} aria-hidden="true" />
-                  立即巡航选题
+                  {scannedAt && (
+                    <span className="trp-time-stamp">
+                      <Clock size={12} aria-hidden="true" />
+                      {formatClockTime(scannedAt)}
+                      {fetchedCount > 0 ? ` · ${fetchedCount} 条真料` : ""}
+                    </span>
+                  )}
+                  <Button
+                    variant="brand"
+                    type="button"
+                    className="trp-head-btn"
+                    disabled={scanning}
+                    onClick={() => void handleScanPitches()}
+                  >
+                    {scanning
+                      ? <Loader2 size={13} className="trp-spin" aria-hidden="true" />
+                      : <Sparkles size={13} aria-hidden="true" />}
+                    {scanning ? "抓取分析中…" : "联网抓真料"}
+                  </Button>
                 </>
               )}
-            </Button>
+            </div>
           </div>
 
-          {loadingInitial ? (
-            <div className="trp-pitch-list" aria-hidden="true">
-              {[0, 1, 2].map(item => (
-                <div key={item} className="trp-pitch-skeleton">
-                  <div className="trp-skeleton-bar trp-skeleton-bar--sm" />
-                  <div className="trp-skeleton-bar trp-skeleton-bar--lg" />
+          {rightView === "hot" ? (
+            <div className="trp-hot-stage">
+              {/* 平台筛选 + 即时全网搜词 */}
+              <div className="trp-hot-toolbar">
+                <div className="trp-platform-pills" role="group" aria-label="热榜平台筛选">
+                  {PLATFORM_TABS.map(tab => (
+                    <Button
+                      variant="plain"
+                      key={tab.id}
+                      type="button"
+                      className={`trp-platform-pill ${!activeSearchQuery && platformFilter === tab.id ? "is-active" : ""}`}
+                      onClick={() => {
+                        setActiveSearchQuery("")
+                        setSearchResults([])
+                        setPlatformFilter(tab.id)
+                      }}
+                    >
+                      {tab.label}
+                    </Button>
+                  ))}
                 </div>
-              ))}
-            </div>
-          ) : pitches.length === 0 ? (
-            <div className="trp-empty-guide">
-              <div className="trp-empty-icon" aria-hidden="true">
-                {scanning ? <Loader2 size={22} className="trp-spin" /> : <Radar size={22} />}
-              </div>
-              <h4 className="trp-empty-title">
-                {scanning ? "正在巡航并提炼今日选题…" : "尚未生成今日选题"}
-              </h4>
-              <p className="trp-empty-desc">
-                基于左侧监控源与账号定位，一键生成 3 个带切入角度和素材摘录的候选选题。
-              </p>
-              <Button
-                variant="brand"
-                onClick={() => void handleScan()}
-                disabled={scanning}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                立即巡航选题
-              </Button>
-            </div>
-          ) : (
-            <div className={`trp-pitch-list ${scanning ? "is-refreshing" : ""}`}>
-              {pitches.map((pitch, index) => {
-                const cardNo = String(index + 1).padStart(2, "0")
-                const safeSourceUrl = safeExternalUrl(pitch.sourceUrl)
-                const isExpanded = Boolean(expandedMaterials[pitch.id])
-                const isCreating = creatingPitchId === pitch.id
-                const rawMaterials = pitch.rawMaterials || ""
 
-                return (
-                  <article key={pitch.id} className="trp-pitch-item">
-                    <div className="trp-pitch-top">
-                      <div className="trp-pitch-badges">
-                        <span className="trp-pitch-index">{cardNo}</span>
-                        <span className="trp-angle-badge">{pitch.angle}</span>
-                        {pitch.sourceName && (
-                          <span className="trp-pitch-source">
-                            {pitch.sourceName}
-                            {safeSourceUrl && (
+                <form className="trp-live-search-form" onSubmit={handleSearchSubmit}>
+                  <Search size={13} className="trp-live-search-ico" aria-hidden="true" />
+                  <Input
+                    type="text"
+                    className="trp-live-search-input"
+                    value={searchInput}
+                    onChange={e => setSearchInput(e.target.value)}
+                    placeholder="搜任意词近 7 天新闻…"
+                    maxLength={60}
+                  />
+                  {searchInput && (
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="trp-live-search-clear"
+                      onClick={handleClearSearch}
+                      aria-label="清空搜索"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </Button>
+                  )}
+                </form>
+              </div>
+
+              {/* 实时搜索结果态 */}
+              {activeSearchQuery ? (
+                <div className="trp-search-stage">
+                  <div className="trp-search-banner">
+                    <span>
+                      「<strong>{activeSearchQuery}</strong>」全网实时检索
+                      {!searchingLive ? ` · ${searchResults.length} 条真实动态` : ""}
+                    </span>
+                    <Button variant="plain" type="button" className="trp-back-hot-btn" onClick={handleClearSearch}>
+                      返回全网热榜
+                    </Button>
+                  </div>
+
+                  {searchingLive ? (
+                    <div className="trp-loading-box">
+                      <Loader2 size={18} className="trp-spin" aria-hidden="true" />
+                      <span>正在联网搜索「{activeSearchQuery}」最新报道…</span>
+                    </div>
+                  ) : searchResults.length === 0 ? (
+                    <div className="trp-empty-stage">
+                      <p>
+                        {searchWebAvailable
+                          ? `暂未搜到「${activeSearchQuery}」的近期公开新闻，建议缩短关键词或切换更通用的词。`
+                          : "当前未配置联网搜索服务（如智谱 / Serper），仅在今日热榜中检索且暂无命中；管理员可在「AI 平台配置」中开启联网搜索。"}
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="trp-trend-list">
+                      {searchResults.map((item, idx) => {
+                        const rowId = `search-${idx}-${item.link}`
+                        const href = safeExternalUrl(item.link)
+                        const isCreating = creatingId === rowId
+                        return (
+                          <li key={rowId} className="trp-trend-row">
+                            <span className="trp-trend-rank">{String(idx + 1).padStart(2, "0")}</span>
+                            <div className="trp-trend-body">
+                              <div className="trp-trend-title-line">
+                                {href ? (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="trp-trend-link"
+                                  >
+                                    {item.title}
+                                    <ExternalLink size={11} aria-hidden="true" />
+                                  </a>
+                                ) : (
+                                  <span className="trp-trend-title-text">{item.title}</span>
+                                )}
+                              </div>
+                              {item.summary && <p className="trp-trend-summary">{item.summary}</p>}
+                              <div className="trp-trend-meta">
+                                <span className="trp-platform-tag">{item.sourceName}</span>
+                                {item.publishedAt && (
+                                  <span className="trp-trend-hot">{formatClockTime(item.publishedAt) || item.publishedAt.slice(0, 10)}</span>
+                                )}
+                              </div>
+                            </div>
+                            <Button
+                              variant="secondary"
+                              type="button"
+                              className="trp-trend-write-btn"
+                              disabled={Boolean(creatingId)}
+                              onClick={() => void handleCreate(rowId, buildPitchFromSearchItem(item, idx))}
+                            >
+                              {isCreating
+                                ? <Loader2 size={12} className="trp-spin" aria-hidden="true" />
+                                : <PenLine size={12} aria-hidden="true" />}
+                              {isCreating ? "抓原文中…" : "带素材建稿"}
+                            </Button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ) : loadingHot && visibleHotItems.length === 0 ? (
+                <div className="trp-loading-box">
+                  <Loader2 size={18} className="trp-spin" aria-hidden="true" />
+                  <span>正在拉取百度、今日头条、B站、澎湃实时热榜…</span>
+                </div>
+              ) : visibleHotItems.length === 0 ? (
+                <div className="trp-empty-stage">
+                  <p>当前未获取到实时热榜数据，点击右上角「刷新热榜」重试。</p>
+                </div>
+              ) : (
+                <ul className="trp-trend-list">
+                  {visibleHotItems.slice(0, 28).map((item, idx) => {
+                    const rowId = `hot-${item.id}`
+                    const href = safeExternalUrl(item.url)
+                    const isCreating = creatingId === rowId
+                    const displayRank = platformFilter === "all" ? idx + 1 : item.rank
+                    return (
+                      <li key={item.id} className="trp-trend-row">
+                        <span className={`trp-trend-rank ${displayRank <= 3 ? "is-top" : ""}`}>
+                          {String(displayRank).padStart(2, "0")}
+                        </span>
+                        <div className="trp-trend-body">
+                          <div className="trp-trend-title-line">
+                            {href ? (
                               <a
-                                href={safeSourceUrl}
+                                href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="trp-source-ref-link"
-                                aria-label="打开原文链接"
+                                className="trp-trend-link"
                               >
-                                <ExternalLink size={12} aria-hidden="true" />
+                                {item.title}
+                                <ExternalLink size={11} aria-hidden="true" />
                               </a>
+                            ) : (
+                              <span className="trp-trend-title-text">{item.title}</span>
                             )}
-                          </span>
-                        )}
-                      </div>
-
-                      <Button
-                        variant="brand"
-                        className="trp-create-btn"
-                        disabled={creatingPitchId !== null}
-                        onClick={() => void handleCreateArticle(pitch)}
-                      >
-                        {isCreating ? (
-                          <>
-                            <Loader2 size={13} className="trp-spin" aria-hidden="true" />
-                            建稿中…
-                          </>
-                        ) : (
-                          <>
-                            <PenLine size={13} aria-hidden="true" />
-                            一键建稿
-                          </>
-                        )}
-                      </Button>
-                    </div>
-
-                    <h4 className="trp-pitch-title">{pitch.title}</h4>
-                    <p className="trp-pitch-diff">{pitch.differentiation}</p>
-
-                    {rawMaterials && (
-                      <div className="trp-materials-inline">
+                            {item.tag && <span className="trp-hot-badge">{item.tag}</span>}
+                          </div>
+                          {item.summary && <p className="trp-trend-summary">{item.summary}</p>}
+                          <div className="trp-trend-meta">
+                            <span className={`trp-platform-tag is-${item.platform}`}>{item.platformLabel}</span>
+                            {item.hotValue && <span className="trp-trend-hot">热度 {item.hotValue}</span>}
+                            {item.publishedAt && <span className="trp-trend-hot">{item.publishedAt}</span>}
+                          </div>
+                        </div>
                         <Button
-                          variant="plain"
-                          className="trp-materials-disclosure"
-                          aria-expanded={isExpanded}
-                          onClick={() => handleToggleMaterials(pitch.id)}
+                          variant="secondary"
+                          type="button"
+                          className="trp-trend-write-btn"
+                          disabled={Boolean(creatingId)}
+                          onClick={() => void handleCreate(rowId, buildPitchFromHotTrend(item))}
                         >
-                          <FileText size={12} aria-hidden="true" />
-                          <span>{isExpanded ? "收起原始素材" : `查看原始素材（${rawMaterials.length} 字）`}</span>
-                          {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          {isCreating
+                            ? <Loader2 size={12} className="trp-spin" aria-hidden="true" />
+                            : <PenLine size={12} aria-hidden="true" />}
+                          {isCreating ? "抓原文中…" : "带素材建稿"}
                         </Button>
-                        {isExpanded && (
-                          <pre className="trp-materials-full">{rawMaterials}</pre>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                )
-              })}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : (
+            /* ── 视图 B：基于真实新闻线索的关键词选题 ── */
+            <div className="trp-pitches-stage">
+              {scanNotice && <div className="trp-notice-bar">{scanNotice}</div>}
+
+              {scanning ? (
+                <div className="trp-loading-box">
+                  <Loader2 size={18} className="trp-spin" aria-hidden="true" />
+                  <span>正在联网搜索关注词、匹配今日热榜并结合账号定位提炼真实切入点…</span>
+                </div>
+              ) : pitches.length === 0 ? (
+                <div className="trp-empty-stage">
+                  <p>
+                    {sources.length > 0
+                      ? `将围绕你的关注词（${sources.slice(0, 4).map(s => s.name).join("、")}）联网抓取真实新闻与今日热榜，绝不生成空壳模板。`
+                      : "会先根据你近期写过的文章与今日热榜抓取真实线索；也可以先在左侧添加 2–3 个关注词。"}
+                  </p>
+                  <Button variant="brand" type="button" onClick={() => void handleScanPitches()}>
+                    <Sparkles size={14} aria-hidden="true" />
+                    立即联网抓真料
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {usedKeywords.length > 0 && (
+                    <div className="trp-used-kw-bar">
+                      <span>本次检索词：</span>
+                      {usedKeywords.map(kw => (
+                        <span key={kw} className="trp-used-kw-chip">{kw}</span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="trp-pitch-list">
+                    {pitches.map((pitch, index) => {
+                      const isExpanded = Boolean(expandedMaterials[pitch.id])
+                      const isCreating = creatingId === pitch.id
+                      const sourceHref = safeExternalUrl(pitch.sourceUrl)
+                      const originLabel =
+                        pitch.origin === "web_search"
+                          ? "联网实搜"
+                          : pitch.origin === "rss"
+                            ? "RSS 订阅"
+                            : "实时热榜"
+
+                      return (
+                        <article key={pitch.id} className="trp-pitch-card">
+                          <div className="trp-pitch-top">
+                            <div className="trp-pitch-main">
+                              <div className="trp-pitch-meta-row">
+                                <span className="trp-pitch-index">{String(index + 1).padStart(2, "0")}</span>
+                                <span className="trp-angle-badge">{pitch.angle}</span>
+                                {pitch.angle !== originLabel && (
+                                  <span className="trp-origin-tag">{originLabel}</span>
+                                )}
+                                <span className="trp-source-caption">{pitch.sourceName}</span>
+                              </div>
+                              <h4 className="trp-pitch-title">{pitch.title}</h4>
+                              <p className="trp-pitch-diff">{pitch.differentiation}</p>
+
+                              {sourceHref && (
+                                <a
+                                  href={sourceHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="trp-real-source-link"
+                                >
+                                  原文：{pitch.sourceTitle}
+                                  <ExternalLink size={11} aria-hidden="true" />
+                                </a>
+                              )}
+                            </div>
+
+                            <Button
+                              variant="brand"
+                              type="button"
+                              className="trp-create-btn"
+                              disabled={Boolean(creatingId)}
+                              onClick={() => void handleCreate(pitch.id, pitch)}
+                            >
+                              {isCreating
+                                ? <Loader2 size={13} className="trp-spin" aria-hidden="true" />
+                                : <PenLine size={13} aria-hidden="true" />}
+                              {isCreating ? "抓原文中…" : "带素材建稿"}
+                            </Button>
+                          </div>
+
+                          <div className="trp-pitch-foot">
+                            <Button
+                              variant="plain"
+                              type="button"
+                              className="trp-materials-toggle"
+                              aria-expanded={isExpanded}
+                              onClick={() => setExpandedMaterials(prev => ({ ...prev, [pitch.id]: !prev[pitch.id] }))}
+                            >
+                              <FileText size={12} aria-hidden="true" />
+                              <span>{isExpanded ? "收起原始线索" : "查看原始线索"}</span>
+                              {isExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+                            </Button>
+                          </div>
+
+                          {isExpanded && (
+                            <pre className="trp-materials-pre">{pitch.rawMaterials}</pre>
+                          )}
+                        </article>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
-        </section>
+        </div>
       </div>
     </section>
   )

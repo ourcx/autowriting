@@ -42,6 +42,7 @@ import {
   fetchWechatAnalytics,
   fetchWechatSessionStatus,
   importWechatAnalytics,
+  readRadarSourceUrl,
   saveArticle,
   type WechatAnalyticsState,
 } from "../../utils/apiHelpers"
@@ -366,15 +367,28 @@ export default function TopicInsights() {
   }
 
   const handleCreateArticleFromPitch = async (pitch: RadarPitchCard) => {
+    let enrichedMaterials = pitch.rawMaterials
+    let fetchedFullText = false
+    if (pitch.sourceUrl && /^https?:\/\//i.test(pitch.sourceUrl)) {
+      try {
+        const fetched = await readRadarSourceUrl(pitch.sourceUrl)
+        if (fetched.fetched && fetched.content.trim()) {
+          enrichedMaterials = `${pitch.rawMaterials}\n\n### 原文抓取正文\n\n${fetched.content.trim()}`
+          fetchedFullText = true
+        }
+      } catch {
+        // 原文抓不到时保留已抓到的摘要与原文链接
+      }
+    }
     const today = new Date().toLocaleDateString("sv-SE").replace(/-/g, "")
-    const id = `${today}-雷达-${crypto.randomUUID().slice(0, 8)}`
+    const id = `${today}-热点-${crypto.randomUUID().slice(0, 8)}`
     await saveArticle(id, {
       title: pitch.title,
       task: pitch.suggestedTask,
-      materials: pitch.rawMaterials,
+      materials: enrichedMaterials,
       article: "",
     })
-    toast.success("已按雷达选题建立稿件，已自动载入原始素材")
+    toast.success(fetchedFullText ? "已抓取原文正文并建稿" : "已载入热点线索并建稿")
     navigate(`${articleEditorUrl(id, { title: pitch.title })}?tab=materials`)
   }
 

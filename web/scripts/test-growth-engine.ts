@@ -3,12 +3,20 @@ import {
   buildDeterministicRadarPitches,
   buildSeriesGuideDraft,
   distillWinningRules,
+  inferAccountTopicKeywords,
+  isLegacyFakeRadarPitch,
   mergeDistilledRulesIntoProfile,
   parseFeedXml,
   rankEvergreenCandidates,
   type RadarSource,
   type UserArticleDigest,
 } from "../shared/growthEngine.ts"
+import {
+  parseBaiduHotPayload,
+  parseBilibiliHotPayload,
+  parseThePaperHotPayload,
+  parseToutiaoHotPayload,
+} from "../server/radarHotFeeds.ts"
 import { EMPTY_CREATOR_WRITING_PROFILE } from "../shared/contentProduction.ts"
 import type { WechatAnalyticsSnapshot } from "../shared/wechatAnalytics.ts"
 
@@ -121,9 +129,9 @@ assert.match(series.article, /\[!METRICS\]/)
 assert.match(series.article, /01 《别再盲目堆字数/)
 assert.match(series.article, /02 《如何搭建个人知识库/)
 
-// 4. 选题雷达确定性 3 张选题卡（自动去重已有标题并补足到 3 张）
+// 4. 选题雷达仅基于真实外部线索输出，绝不编造假模板
 const sources: RadarSource[] = [
-  { id: "s1", kind: "rss", name: "测试周刊", url: "https://example.com/rss", keywords: "AI工作流", enabled: true, addedAt: "2026-12-14T00:00:00Z" },
+  { id: "s1", kind: "keyword", name: "AI 工作流", keywords: "AI工作流", enabled: true, addedAt: "2026-12-14T00:00:00Z" },
 ]
 const pitches = buildDeterministicRadarPitches({
   feedItems: [...rssItems, ...atomItems],
@@ -131,11 +139,78 @@ const pitches = buildDeterministicRadarPitches({
   profile: mergedProfile,
   existingTitles: localDigests.map(a => a.title),
 })
-assert.equal(pitches.length, 3, "选题雷达应稳定产出 3 张差异化选题卡")
+assert.equal(pitches.length, 2, "有 2 条真实外部线索时只产出 2 张真实卡片，不补假模板")
+assert.equal(pitches[0].title, "AI 编程工作流在 2026 年的 4 个拐点")
 assert.ok(pitches[0].rawMaterials.includes("https://example.com/ai-workflow-2026"))
+assert.equal(isLegacyFakeRadarPitch(pitches[0]), false)
+
+const emptyPitches = buildDeterministicRadarPitches({
+  feedItems: [],
+  sources,
+  profile: mergedProfile,
+  existingTitles: [],
+})
+assert.equal(emptyPitches.length, 0, "无外部真实线索时返回空数组，绝不编造假标题")
+
+assert.equal(
+  isLegacyFakeRadarPitch({
+    id: "old-1",
+    title: "2026 复盘：关于「内容增长与工作流」，这 3 个共识其实已经过时了",
+    angle: "反常识破局",
+    differentiation: "",
+    sourceName: "账号对标雷达",
+    sourceTitle: "对标关键词：内容增长与工作流",
+    sourceUrl: "",
+    rawMaterials: "",
+    suggestedTask: "",
+    tags: [],
+    generatedAt: "2026-12-14T00:00:00Z",
+  }),
+  true,
+)
+
+// 5. 根据创作者真实历史文章自动提炼赛道关注词
+const inferred = inferAccountTopicKeywords(EMPTY_CREATOR_WRITING_PROFILE, [
+  { title: "广州大学学生生存手册：试用期" },
+  { title: "广州大学图书馆通宵自习室实测" },
+  { title: "考研前十天，课表还是满的" },
+  { title: "大学课堂正在发生一件尴尬的事：老师用 AI 出题，学生用 AI 写作业" },
+  { title: "孩子上大学后突然不爱回微信了" },
+])
+assert.ok(inferred.some(k => k.includes("广州大学")), `应提炼出广州大学，实际 ${JSON.stringify(inferred)}`)
+assert.ok(inferred.some(k => k.includes("考研")), `应提炼出考研，实际 ${JSON.stringify(inferred)}`)
+assert.ok(inferred.some(k => k === "AI"), `应提炼出 AI，实际 ${JSON.stringify(inferred)}`)
+
+// 6. 4 平台实时热榜解析器
+const baiduParsed = parseBaiduHotPayload({
+  data: { cards: [{ content: [{ word: "今冬初雪来袭", desc: "多地迎来降雪", hotScore: "5120000", rawUrl: "https://www.baidu.com/s?wd=1", hotTag: "3" }] }] },
+})
+assert.equal(baiduParsed.length, 1)
+assert.equal(baiduParsed[0].hotValue, "512万")
+assert.equal(baiduParsed[0].tag, "热")
+
+const toutiaoParsed = parseToutiaoHotPayload({
+  data: [{ ClusterId: "99", Title: "高校期末安排发布", HotValue: "1230000", Url: "https://www.toutiao.com/trending/99/?log_pb=xxx", Label: "new" }],
+})
+assert.equal(toutiaoParsed.length, 1)
+assert.equal(toutiaoParsed[0].url, "https://www.toutiao.com/trending/99/")
+assert.equal(toutiaoParsed[0].tag, "新")
+
+const biliParsed = parseBilibiliHotPayload({
+  data: { list: [{ keyword: "DeepSeek最新测试", show_name: "DeepSeek最新测试", position: 1 }] },
+})
+assert.equal(biliParsed.length, 1)
+assert.match(biliParsed[0].url, /search\.bilibili\.com/)
+
+const paperParsed = parseThePaperHotPayload({
+  data: { hotNews: [{ name: "教育部门回应校园 AI 使用规范", contId: "34698553", pubTime: "2小时前", nodeInfo: { name: "教育家" } }] },
+})
+assert.equal(paperParsed.length, 1)
+assert.equal(paperParsed[0].url, "https://www.thepaper.cn/newsDetail_forward_34698553")
 
 console.log("growth engine tests passed:", {
   distilledRules: distilled.rules.length,
   evergreenTop: evergreen[0].tier,
   radarPitches: pitches.length,
+  inferredKeywords: inferred,
 })

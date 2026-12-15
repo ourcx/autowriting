@@ -11,6 +11,9 @@ import type { WechatAnalyticsSnapshot } from '../../shared/wechatAnalytics'
 import type {
   DistilledRulesResult,
   EvergreenCandidate,
+  HotTrendItem,
+  HotTrendPlatform,
+  RadarFeedItem,
   RadarPitchCard,
   RadarSource,
 } from '../../shared/growthEngine'
@@ -1210,16 +1213,20 @@ export async function distillWechatWinningRules(applyToProfile = false): Promise
 export async function fetchRadarSources(): Promise<{
   sources: RadarSource[]
   presets: Array<Omit<RadarSource, "id" | "addedAt" | "enabled">>
+  suggestedKeywords?: string[]
+  derivedFromAccount?: boolean
 }> {
   const response = await axios.get("/api/radar/sources")
   return response.data as {
     sources: RadarSource[]
     presets: Array<Omit<RadarSource, "id" | "addedAt" | "enabled">>
+    suggestedKeywords?: string[]
+    derivedFromAccount?: boolean
   }
 }
 
 export async function addRadarSource(input: {
-  kind: "rss" | "benchmark"
+  kind: "keyword" | "rss" | "benchmark"
   name: string
   url?: string
   keywords?: string
@@ -1233,16 +1240,75 @@ export async function deleteRadarSource(id: string): Promise<{ success: boolean;
   return response.data as { success: boolean; remaining: number }
 }
 
+export async function fetchRadarHotTrends(options: {
+  platform?: HotTrendPlatform | "all"
+  refresh?: boolean
+} = {}): Promise<{
+  items: HotTrendItem[]
+  updatedAt: string
+  platformCounts: Record<HotTrendPlatform, number>
+}> {
+  const params = new URLSearchParams()
+  if (options.platform && options.platform !== "all") params.set("platform", options.platform)
+  if (options.refresh) params.set("refresh", "1")
+  const qs = params.toString()
+  const response = await axios.get(`/api/radar/hot${qs ? `?${qs}` : ""}`)
+  return response.data as {
+    items: HotTrendItem[]
+    updatedAt: string
+    platformCounts: Record<HotTrendPlatform, number>
+  }
+}
+
+export async function searchRadarLive(
+  query: string,
+  aiConfig?: Record<string, unknown>,
+): Promise<{
+  query: string
+  items: RadarFeedItem[]
+  webSearchAvailable: boolean
+  webSearchUsed: boolean
+  searchedAt: string
+}> {
+  const response = await axios.post("/api/radar/search", { query, aiConfig }, { timeout: 20000 })
+  return response.data as {
+    query: string
+    items: RadarFeedItem[]
+    webSearchAvailable: boolean
+    webSearchUsed: boolean
+    searchedAt: string
+  }
+}
+
+export async function readRadarSourceUrl(url: string): Promise<{
+  fetched: boolean
+  url: string
+  title: string
+  content: string
+}> {
+  const response = await axios.post("/api/radar/read-source", { url }, { timeout: 12000 })
+  return response.data as {
+    fetched: boolean
+    url: string
+    title: string
+    content: string
+  }
+}
+
 export async function fetchRadarPitches(): Promise<{
   pitches: RadarPitchCard[]
   scannedAt: string | null
   fetchedCount: number
+  usedKeywords?: string[]
+  notice?: string
 }> {
   const response = await axios.get("/api/radar/pitches")
   return response.data as {
     pitches: RadarPitchCard[]
     scannedAt: string | null
     fetchedCount: number
+    usedKeywords?: string[]
+    notice?: string
   }
 }
 
@@ -1251,6 +1317,11 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>): Promi
   scannedAt: string
   fetchedCount: number
   sourceCount: number
+  webSearchCount?: number
+  hotBoardCount?: number
+  rssCount?: number
+  usedKeywords?: string[]
+  notice?: string
 }> {
   const response = await axios.post(
     "/api/radar/scan",
@@ -1262,6 +1333,11 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>): Promi
     scannedAt: string
     fetchedCount: number
     sourceCount: number
+    webSearchCount?: number
+    hotBoardCount?: number
+    rssCount?: number
+    usedKeywords?: string[]
+    notice?: string
   }
 }
 

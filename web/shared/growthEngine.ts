@@ -3,12 +3,27 @@ import { rankWechatArticles, type WechatAnalyticsSnapshot } from "./wechatAnalyt
 
 export interface RadarSource {
   id: string
-  kind: "rss" | "benchmark"
+  kind: "keyword" | "rss" | "benchmark"
   name: string
   url?: string
   keywords?: string
   enabled: boolean
   addedAt: string
+}
+
+export type HotTrendPlatform = "baidu" | "toutiao" | "bilibili" | "thepaper"
+
+export interface HotTrendItem {
+  id: string
+  platform: HotTrendPlatform
+  platformLabel: string
+  rank: number
+  title: string
+  summary: string
+  hotValue?: string
+  url: string
+  publishedAt?: string
+  tag?: string
 }
 
 export interface RadarFeedItem {
@@ -18,6 +33,8 @@ export interface RadarFeedItem {
   link: string
   summary: string
   publishedAt: string
+  origin?: "web_search" | "hot_board" | "rss"
+  matchedKeyword?: string
 }
 
 export interface RadarPitchCard {
@@ -31,6 +48,9 @@ export interface RadarPitchCard {
   rawMaterials: string
   suggestedTask: string
   tags: string[]
+  origin?: "web_search" | "hot_board" | "rss"
+  matchedKeyword?: string
+  publishedAt?: string
   generatedAt: string
 }
 
@@ -97,30 +117,144 @@ export interface EvergreenCandidate {
 }
 
 export const RECOMMENDED_RADAR_PRESETS: Array<Omit<RadarSource, "id" | "addedAt" | "enabled">> = [
-  {
-    kind: "rss",
-    name: "少数派 · 效率与数字生活",
-    url: "https://sspai.com/feed",
-    keywords: "效率工具,工作流,方法论",
-  },
-  {
-    kind: "rss",
-    name: "阮一峰的网络日志",
-    url: "https://www.ruanyifeng.com/blog/atom.xml",
-    keywords: "技术趋势,开发者,AI 观察",
-  },
-  {
-    kind: "rss",
-    name: "36氪 · 商业与科技",
-    url: "https://36kr.com/feed",
-    keywords: "商业案例,产品增长,行业观察",
-  },
-  {
-    kind: "benchmark",
-    name: "深度商业专栏对标（晚点/人物风）",
-    keywords: "深度复盘,一手采访视角,反常识数据",
-  },
+  { kind: "keyword", name: "高校与大学生", keywords: "高校,大学生,校园" },
+  { kind: "keyword", name: "AI 工具与应用", keywords: "AI,人工智能,大模型" },
+  { kind: "keyword", name: "职场与就业趋势", keywords: "职场,就业,求职" },
+  { kind: "keyword", name: "社会民生热点", keywords: "社会热点,消费,生活" },
 ]
+
+const TOPIC_STOPWORDS = new Set([
+  "为什么", "如何", "怎么", "一个", "不是", "还是", "正在", "突然", "我们", "你们", "他们",
+  "真的", "其实", "没有", "已经", "自己", "可以", "可能", "如果", "但是", "因为", "所以",
+  "什么", "关于", "那些", "这样", "今天", "今年", "最近", "一篇", "件事", "东西", "时候",
+  "事情", "大家", "觉得", "发现", "开始", "之后", "之前", "以及", "或者", "这个", "那个",
+  "所有", "很多", "越来越", "为什么会", "深度专栏读者", "普通读者", "目标读者", "公众号",
+])
+
+const DOMAIN_ENTITY_PATTERN =
+  /(?:[\u4e00-\u9fa5]{0,2}(?:大学|学院)|(?:高校|校园|大学生|研究生|考研|保研|留学|实习|求职|就业|职场|副业|理财|楼市|房价|教育|育儿|亲子|婚姻|心理|健康|消费|创业|自媒体|大模型|人工智能|电动车|新能源|出海|外贸|芯片|医疗|养老|旅游)|(?:AI|DeepSeek|ChatGPT|OpenAI|Claude|小红书|微信|抖音|B站|知乎))/g
+
+const VERB_PREFIX_STOP = /[上去了在到的和与给从向打看听爱想说做让把被]/
+
+function cleanKeywordCandidate(raw: string): string {
+  const trimmed = raw
+    .replace(/^[【《「“"'\s·—:：,，、-]+|[】》」”"'\s·—:：,，、-]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+  if ((trimmed.endsWith("大学") || trimmed.endsWith("学院")) && trimmed.length > 2) {
+    const prefix = trimmed.slice(0, -2)
+    if (VERB_PREFIX_STOP.test(prefix)) return trimmed.slice(-2)
+  }
+  return trimmed
+}
+
+/** 根据创作者真实历史文章与写作人设自动提炼贴合账号赛道的关注词（替代写死的科技 RSS 推荐） */
+export function inferAccountTopicKeywords(
+  profile: CreatorWritingProfile,
+  articles: Array<{ title: string; excerpt?: string }>,
+  limit = 6,
+): string[] {
+  const scores = new Map<string, number>()
+
+  const bump = (raw: string, weight: number) => {
+    const cleaned = cleanKeywordCandidate(raw)
+    if (!cleaned || cleaned.length < 2 || cleaned.length > 10) return
+    if (/^\d+$/.test(cleaned)) return
+    if (TOPIC_STOPWORDS.has(cleaned)) return
+    scores.set(cleaned, (scores.get(cleaned) || 0) + weight)
+  }
+
+  // 1. 从账号人设与专长提取显式赛道词
+  const profileSeeds = [
+    profile.persona.expertise,
+    profile.persona.accountName,
+    profile.audience,
+  ]
+  for (const field of profileSeeds) {
+    if (!field) continue
+    for (const seg of field.split(/[,，、;；/|｜\n]+/)) {
+      const s = cleanKeywordCandidate(seg)
+      if (s.length >= 2 && s.length <= 8 && !TOPIC_STOPWORDS.has(s)) {
+        bump(s, 3)
+      }
+      for (const m of s.matchAll(DOMAIN_ENTITY_PATTERN)) {
+        if (m[0]) bump(m[0], 3.5)
+      }
+    }
+  }
+
+  // 2. 从真实历史文章标题提取高频领域实体与重复核心词
+  const titles = articles
+    .slice(0, 40)
+    .map(a => (a.title || "").trim())
+    .filter(Boolean)
+
+  const ngramDocFreq = new Map<string, number>()
+  for (const title of titles) {
+    // 领域实体匹配（如「广州大学」「考研」「AI」「大学生」）
+    const matchedInTitle = new Set<string>()
+    for (const m of title.matchAll(DOMAIN_ENTITY_PATTERN)) {
+      const token = cleanKeywordCandidate(m[0])
+      if (token.length >= 2 && token.length <= 8 && !matchedInTitle.has(token)) {
+        matchedInTitle.add(token)
+        bump(token, 4)
+      }
+    }
+
+    // 标题中明确引用的主题词（如「试用期」等）
+    for (const qm of title.matchAll(/[「“《]([^」”》]{2,8})[」”》]/g)) {
+      if (qm[1]) bump(qm[1], 2)
+    }
+
+    // 跨篇重复出现的 2–4 字中文词组
+    const cjkSegments = title.match(/[\u4e00-\u9fa5]{2,}/g) || []
+    const seenInDoc = new Set<string>()
+    for (const seg of cjkSegments) {
+      const maxLen = Math.min(4, seg.length)
+      for (let len = 2; len <= maxLen; len++) {
+        for (let i = 0; i <= seg.length - len; i++) {
+          const gram = seg.slice(i, i + len)
+          if (TOPIC_STOPWORDS.has(gram) || seenInDoc.has(gram)) continue
+          seenInDoc.add(gram)
+          ngramDocFreq.set(gram, (ngramDocFreq.get(gram) || 0) + 1)
+        }
+      }
+    }
+  }
+
+  for (const [gram, df] of ngramDocFreq.entries()) {
+    if (df >= 2) {
+      bump(gram, df * (gram.length >= 3 ? 2.6 : 1.8))
+    }
+  }
+
+  // 排序并去除冗余子串（优先保留完整专名如「广州大学」而非截断词「广州大」或泛词「大学」）
+  const weightedScore = (word: string, rawScore: number) =>
+    rawScore * (word.length >= 4 ? 1.35 : word.length === 3 ? 1.05 : 1)
+  const ranked = [...scores.entries()]
+    .sort((a, b) => weightedScore(b[0], b[1]) - weightedScore(a[0], a[1]) || b[0].length - a[0].length)
+    .map(([word]) => word)
+
+  const picked: string[] = []
+  for (const candidate of ranked) {
+    if (picked.length >= limit) break
+    const isCovered = picked.some(existing => existing.includes(candidate) || candidate.includes(existing))
+    if (isCovered) continue
+    picked.push(candidate)
+  }
+
+  return picked
+}
+
+/** 识别早期版本遗留在数据库里的假模板卡片（无真实外链且包含写死占位词） */
+export function isLegacyFakeRadarPitch(pitch: RadarPitchCard): boolean {
+  if (pitch.sourceUrl && /^https?:\/\//i.test(pitch.sourceUrl.trim())) return false
+  return (
+    pitch.title.includes("内容增长与工作流")
+    || pitch.sourceName === "账号对标雷达"
+    || pitch.sourceTitle.startsWith("对标关键词：")
+  )
+}
 
 function decodeXmlEntities(raw: string): string {
   return raw
@@ -572,111 +706,86 @@ export function buildSeriesGuideDraft(
   return { title, task, materials, article }
 }
 
-/** 结合抓取到的外部订阅条目、对标关键词与账号画像生成 3 张差异化选题卡（无 AI Key 时的确定性高质兜底） */
+/** 将真实抓取到的全网新闻 / 热榜 / RSS 条目整理为可核查的选题线索卡（绝不编造假模板） */
 export function buildDeterministicRadarPitches(input: {
   feedItems: RadarFeedItem[]
   sources: RadarSource[]
   profile: CreatorWritingProfile
   existingTitles: string[]
+  limit?: number
 }): RadarPitchCard[] {
   const now = new Date().toISOString()
-  const audience = input.profile.audience.trim() || "深度专栏读者"
-  const stance = input.profile.stance.trim() || "克制理性、注重一手实操与反常识复盘"
+  const audience = input.profile.audience.trim()
   const existingSet = new Set(input.existingTitles.map(t => t.trim()))
+  const maxCards = Math.max(1, Math.min(8, input.limit ?? 6))
 
-  const freshItems = input.feedItems.filter(item => !existingSet.has(item.title.trim()))
-  const picked = freshItems.slice(0, 3)
+  const seenUrls = new Set<string>()
+  const seenTitles = new Set<string>()
+  const freshItems: RadarFeedItem[] = []
+  for (const item of input.feedItems) {
+    const cleanTitle = (item.title || "").replace(/\s+/g, " ").trim()
+    const cleanLink = (item.link || "").trim()
+    if (!cleanTitle || existingSet.has(cleanTitle)) continue
+    const titleKey = cleanTitle.toLowerCase()
+    if (seenTitles.has(titleKey)) continue
+    if (cleanLink && seenUrls.has(cleanLink)) continue
+    seenTitles.add(titleKey)
+    if (cleanLink) seenUrls.add(cleanLink)
+    freshItems.push({ ...item, title: cleanTitle, link: cleanLink })
+  }
 
-  const cards: RadarPitchCard[] = picked.map((item, idx) => {
-    const angleModes = [
-      { label: "反常识复盘切入", hook: "拆解表面现象背后的真实取舍" },
-      { label: "可复用方法论切入", hook: "把行业动态转成读者明天就能用的步骤清单" },
-      { label: "一线案例对照切入", hook: "结合账号历史观点给出更克制的长期判断" },
-    ]
-    const mode = angleModes[idx % angleModes.length]
-    const cleanSourceTitle = item.title.replace(/\s+/g, " ").trim()
-    const pitchTitle = idx === 0
-      ? `别只看热闹：从「${cleanSourceTitle.slice(0, 16)}」看清下一步真正的变化`
-      : idx === 1
-        ? `普通人如何借势：拆解「${cleanSourceTitle.slice(0, 16)}」背后的 3 个实操动作`
-        : `深度观察：为什么「${cleanSourceTitle.slice(0, 16)}」比大家想的更关键`
+  return freshItems.slice(0, maxCards).map((item, idx) => {
+    const cleanSummary = (item.summary || "").replace(/\s+/g, " ").trim()
+    const originTag =
+      item.origin === "hot_board"
+        ? "实时热榜"
+        : item.origin === "rss"
+          ? "订阅动态"
+          : "联网实搜"
 
     const rawMaterials = [
-      `## 来源情报：${item.sourceName}`,
-      `- 原始标题：${cleanSourceTitle}`,
+      `## 真实线索：${item.title}`,
+      `- 来源平台：${item.sourceName}`,
+      item.matchedKeyword ? `- 命中关注词：${item.matchedKeyword}` : "",
       item.link ? `- 原文链接：${item.link}` : "",
-      `- 发布时间：${item.publishedAt}`,
+      item.publishedAt ? `- 抓取/发布时间：${item.publishedAt}` : "",
       "",
-      "### 核心摘录",
-      item.summary || "（该订阅源仅提供标题，可点击原链或联网补充核心事实）",
+      "### 原文摘要",
+      cleanSummary || "点击上方原文链接核对完整细节与一手数据。",
     ]
       .filter(Boolean)
       .join("\n")
 
     const suggestedTask = [
-      `# 雷达选题写作任务`,
-      `- 拟定标题：${pitchTitle}`,
-      `- 目标读者：${audience}`,
-      `- 差异化切入：${mode.label}（${mode.hook}）`,
-      `- 账号立场参考：${stance}`,
-      `- 参考热点线索：《${cleanSourceTitle}》（来源：${item.sourceName}）`,
-      "- 写作要求：不搬运原文通稿，必须提炼出独立判断、真实数据或可执行清单；保留手机端短段与小节节奏。",
-    ].join("\n")
+      `围绕真实热点/事件「${item.title}」撰写一篇原创公众号文章。`,
+      audience ? `- 目标读者：${audience}` : "",
+      item.matchedKeyword ? `- 关联关注词：${item.matchedKeyword}` : "",
+      `- 事实线索来源：${item.sourceName}${item.link ? `（${item.link}）` : ""}`,
+      cleanSummary ? `- 核心事实摘要：${cleanSummary}` : "",
+      "- 写作要求：基于真实新闻事实与一手细节展开，给出贴近读者处境的独立观点，不要照抄通稿。",
+    ]
+      .filter(Boolean)
+      .join("\n")
+
+    const tags = [item.matchedKeyword || item.sourceName, originTag]
+      .map(t => t.trim().slice(0, 14))
+      .filter(Boolean)
 
     return {
-      id: `pitch-${Date.now()}-${idx + 1}`,
-      title: pitchTitle,
-      angle: mode.label,
-      differentiation: `面向「${audience}」，避开资讯搬运，用「${stance.slice(0, 26)}」视角${mode.hook}。`,
+      id: `clue-${Date.now()}-${idx + 1}`,
+      title: item.title,
+      angle: item.matchedKeyword ? `关注词 · ${item.matchedKeyword.slice(0, 10)}` : originTag,
+      differentiation: cleanSummary || `来自「${item.sourceName}」的实时真实线索，可直接点开原文核对并带素材建稿。`,
       sourceName: item.sourceName,
-      sourceTitle: cleanSourceTitle,
+      sourceTitle: item.title,
       sourceUrl: item.link,
       rawMaterials,
       suggestedTask,
-      tags: [item.sourceName.slice(0, 12), mode.label],
+      tags: Array.from(new Set(tags)).slice(0, 3),
+      origin: item.origin,
+      matchedKeyword: item.matchedKeyword,
+      publishedAt: item.publishedAt,
       generatedAt: now,
     }
   })
-
-  // 如果抓取到的外部 RSS 条目不足 3 条，根据用户配置的对标关键词补足到 3 张可执行选题卡
-  const benchmarkSources = input.sources.filter(s => s.enabled && (s.keywords || s.name))
-  let fallbackIdx = 0
-  while (cards.length < 3) {
-    const src = benchmarkSources[fallbackIdx % Math.max(1, benchmarkSources.length)]
-    const topicSeed = src?.keywords?.split(/[,，、]/)[0]?.trim() || src?.name || "内容增长与工作流"
-    const templates = [
-      {
-        title: `2026 复盘：关于「${topicSeed}」，这 3 个共识其实已经过时了`,
-        angle: "反常识破局",
-        diff: "先列行业主流做法，再用亲身实操或成本数据指出隐藏陷阱，引发高收藏与评论讨论。",
-      },
-      {
-        title: `从零搭一套「${topicSeed}」工作流：我踩过的坑与最终方案`,
-        angle: "一手实操指南",
-        diff: "用清晰时间线 + 对比柱状图交代前后效率变化，读者照抄即可落地。",
-      },
-      {
-        title: `读完 20 篇爆款后，我总结了「${topicSeed}」最稳妥的长期打法`,
-        angle: "系统化方法论",
-        diff: "把零散技巧收敛成 3 条判断标准，强化账号「克制深读」的差异化心智。",
-      },
-    ]
-    const tpl = templates[cards.length % templates.length]
-    cards.push({
-      id: `pitch-bench-${Date.now()}-${cards.length + 1}`,
-      title: tpl.title,
-      angle: tpl.angle,
-      differentiation: `面向「${audience}」：${tpl.diff}`,
-      sourceName: src?.name || "账号对标雷达",
-      sourceTitle: `对标关键词：${topicSeed}`,
-      sourceUrl: src?.url || "",
-      rawMaterials: `## 选题线索\n- 对标来源：${src?.name || "行业观察"}\n- 核心主题词：${topicSeed}\n- 差异化方向：${tpl.diff}\n\n建议补充 2–3 条你的真实案例或近期数据截图后再成稿。`,
-      suggestedTask: `围绕「${topicSeed}」撰写一篇 2000 字左右的深度专栏：\n- 拟定标题：${tpl.title}\n- 切入角度：${tpl.angle}\n- 差异化要求：${tpl.diff}`,
-      tags: [topicSeed.slice(0, 12), tpl.angle],
-      generatedAt: now,
-    })
-    fallbackIdx += 1
-  }
-
-  return cards.slice(0, 3)
 }
