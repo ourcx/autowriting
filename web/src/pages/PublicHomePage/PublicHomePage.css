@@ -212,12 +212,13 @@
 
 .ph-hero-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 48px;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.24fr);
+  gap: 44px;
   align-items: center;
 }
 
 .ph-hero-copy {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -273,7 +274,8 @@
 /* ── 右侧浏览器实景预览窗 + 底部悬浮草稿同步卡 ── */
 .ph-hero-visual {
   position: relative;
-  padding-bottom: 22px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ph-browser {

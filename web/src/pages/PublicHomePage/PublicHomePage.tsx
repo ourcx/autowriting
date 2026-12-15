@@ -1,4 +1,8 @@
+import { useState } from "react"
 import { Link } from "react-router-dom"
+import { Play } from "lucide-react"
+import Button from "../../components/Button/Button"
+import PromoVideoShowcase from "../../components/PromoVideoShowcase/PromoVideoShowcase"
 import "./PublicHomePage.css"
 
 interface FeatureCard {
@@ -73,6 +77,8 @@ const GUIDE_ITEMS: ReadonlyArray<GuideItem> = [
 ]
 
 export default function PublicHomePage() {
+  const [promoModalOpen, setPromoModalOpen] = useState(false)
+
   return (
     <div className="ph-root">
       <header className="ph-topbar">
@@ -122,9 +128,14 @@ export default function PublicHomePage() {
                   <span>立即进入工作台</span>
                   <span aria-hidden="true">→</span>
                 </Link>
-                <a className="ph-btn ph-btn--secondary ph-btn--lg" href="#features">
-                  浏览排版样例
-                </a>
+                <Button
+                  variant="plain"
+                  className="ph-btn ph-btn--secondary ph-btn--lg"
+                  onClick={() => setPromoModalOpen(true)}
+                >
+                  <Play size={15} aria-hidden="true" />
+                  <span>观看产品宣传片</span>
+                </Button>
               </div>
 
               <p className="ph-hero-meta">
@@ -132,38 +143,13 @@ export default function PublicHomePage() {
               </p>
             </div>
 
-            <div className="ph-hero-visual" aria-label="Dashy 创作与排版预览窗口">
-              <div className="ph-browser">
-                <div className="ph-browser-bar">
-                  <div className="ph-browser-dots" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </div>
-                  <span className="ph-browser-url">dashy.studio / 创作与排版预览</span>
-                  <span aria-hidden="true" />
-                </div>
-
-                <div className="ph-browser-body">
-                  <div className="ph-browser-media">
-                    <img
-                      src="/assets/ui/hero-studio.webp"
-                      alt="阳光洒在木质书桌、笔记本与咖啡杯上的 Dashy 创作桌面"
-                      loading="eager"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <aside className="ph-draft-float" aria-label="微信草稿箱实时同步回执">
-                <div className="ph-draft-float-top">
-                  <span className="ph-pill ph-pill--emerald">已同步微信草稿</span>
-                  <span className="ph-draft-float-time">2 秒前</span>
-                </div>
-                <p className="ph-draft-float-title">《东山口漫步：旧街区的新生》</p>
-                <p className="ph-draft-float-meta">刊物衬线风格 · 3,420 字 · 图片已直传</p>
-              </aside>
-            </div>
+            <PromoVideoShowcase
+              videoSrc="/assets/promo/dashy-promo.mp4"
+              posterSrc="/assets/promo/dashy-promo-poster.jpg"
+              modalOpen={promoModalOpen}
+              onOpenModal={() => setPromoModalOpen(true)}
+              onCloseModal={() => setPromoModalOpen(false)}
+            />
           </div>
         </section>
 
