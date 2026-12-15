@@ -405,8 +405,72 @@ export async function importWechatAnalytics(snapshot: WechatAnalyticsSnapshot): 
   return (await axios.post("/api/wechat-analytics", snapshot)).data
 }
 
-export async function collectWechatAnalytics(cookies: string): Promise<{ snapshot: WechatAnalyticsSnapshot; state: WechatAnalyticsState }> {
-  return (await axios.post("/api/wechat-analytics/collect", { cookies })).data
+import type {
+  WechatQrPollResponse,
+  WechatQrStartResponse,
+  WechatSessionPublicStatus,
+} from "../../shared/wechatSession"
+
+export async function fetchWechatSessionStatus(): Promise<WechatSessionPublicStatus> {
+  const response = await axios.get<{ session: WechatSessionPublicStatus }>("/api/wechat-session")
+  return response.data.session
+}
+
+export async function startWechatQrLogin(): Promise<WechatQrStartResponse> {
+  const response = await axios.post<WechatQrStartResponse>("/api/wechat-session/qr/start")
+  return response.data
+}
+
+export async function pollWechatQrLogin(loginId: string): Promise<WechatQrPollResponse> {
+  const response = await axios.get<WechatQrPollResponse>(`/api/wechat-session/qr/${encodeURIComponent(loginId)}`)
+  return response.data
+}
+
+export async function cancelWechatQrLogin(loginId: string): Promise<void> {
+  await axios.post(`/api/wechat-session/qr/${encodeURIComponent(loginId)}/cancel`)
+}
+
+export async function importWechatSessionCookies(
+  cookies: string,
+  options: { verify?: boolean; accountName?: string } = {},
+): Promise<WechatSessionPublicStatus> {
+  const response = await axios.post<{ session: WechatSessionPublicStatus }>("/api/wechat-session/import", {
+    cookies,
+    verify: options.verify ?? true,
+    ...(options.accountName ? { accountName: options.accountName } : {}),
+  })
+  return response.data.session
+}
+
+export async function triggerWechatSessionKeepAlive(): Promise<{
+  ok: boolean
+  status: string
+  renewedCookies: number
+  message: string
+  session: WechatSessionPublicStatus
+}> {
+  const response = await axios.post("/api/wechat-session/keepalive")
+  return response.data
+}
+
+export async function updateWechatSessionSettings(input: {
+  keepAliveEnabled?: boolean
+  keepAliveIntervalHours?: number
+}): Promise<WechatSessionPublicStatus> {
+  const response = await axios.patch<{ session: WechatSessionPublicStatus }>("/api/wechat-session/settings", input)
+  return response.data.session
+}
+
+export async function deleteWechatSession(): Promise<WechatSessionPublicStatus> {
+  const response = await axios.delete<{ session: WechatSessionPublicStatus }>("/api/wechat-session")
+  return response.data.session
+}
+
+export async function collectWechatAnalytics(
+  cookies?: string,
+): Promise<{ snapshot: WechatAnalyticsSnapshot; state: WechatAnalyticsState }> {
+  const payload = cookies ? { cookies } : { useServerSession: true }
+  return (await axios.post("/api/wechat-analytics/collect", payload)).data
 }
 
 export async function fetchCreatorWritingProfile(): Promise<CreatorWritingProfile> {
@@ -661,7 +725,8 @@ export async function pushWechatDraft(input: {
 export async function publishWechatDraft(input: {
   mediaId: string
   index: number
-  cookies: string
+  cookies?: string
+  useServerSession?: boolean
   options: WechatBrowserPublishOptions
 }, headers: Record<string, string>): Promise<{
   success: true
@@ -669,11 +734,10 @@ export async function publishWechatDraft(input: {
   title: string
   evidence_count: number
 }> {
-  const response = await axios.post(`/api/wechat/draft/${encodeURIComponent(input.mediaId)}/publish`, {
-    index: input.index,
-    cookies: input.cookies,
-    options: input.options,
-  }, { headers })
+  const body = input.cookies
+    ? { index: input.index, cookies: input.cookies, options: input.options }
+    : { index: input.index, useServerSession: input.useServerSession ?? true, options: input.options }
+  const response = await axios.post(`/api/wechat/draft/${encodeURIComponent(input.mediaId)}/publish`, body, { headers })
   return response.data as {
     success: true
     status: "published" | "reviewing"

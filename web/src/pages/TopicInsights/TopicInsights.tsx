@@ -40,6 +40,7 @@ import {
   fetchArticle,
   fetchArticleList,
   fetchWechatAnalytics,
+  fetchWechatSessionStatus,
   importWechatAnalytics,
   saveArticle,
   type WechatAnalyticsState,
@@ -160,6 +161,7 @@ export default function TopicInsights() {
   const [config, setConfig] = useState<WechatAnalyticsRefreshConfig>({ enabled: false, intervalHours: 24 })
   const [state, setState] = useState<WechatAnalyticsState>({ status: "idle" })
   const [cookieBound, setCookieBound] = useState(false)
+  const [serverSessionConnected, setServerSessionConnected] = useState(false)
 
   const snapshot = snapshots[index]
   const analysis = useMemo(() => (snapshot ? analyzeTopic(snapshot, keyword) : null), [snapshot, keyword])
@@ -221,13 +223,21 @@ export default function TopicInsights() {
 
   const load = useCallback(async () => {
     try {
-      const response = await fetchWechatAnalytics()
+      const [response, draftList, hostedStatus] = await Promise.all([
+        fetchWechatAnalytics(),
+        fetchArticleList(),
+        fetchWechatSessionStatus().catch(() => null),
+      ])
       setSnapshots(response.snapshots)
       setState(response.state)
-      setDrafts(await fetchArticleList())
+      setDrafts(draftList)
+      const hasHosted = Boolean(hostedStatus?.connected)
+      setServerSessionConnected(hasHosted)
       if (userId) {
         setConfig(loadWechatAnalyticsRefreshConfig(userId))
-        setCookieBound(hasWechatAnalyticsCookies(userId))
+        setCookieBound(hasHosted || hasWechatAnalyticsCookies(userId))
+      } else {
+        setCookieBound(hasHosted)
       }
       setError("")
     } catch {
@@ -245,17 +255,17 @@ export default function TopicInsights() {
   }, [index, keyword])
 
   const collect = useCallback(async () => {
-    const cookies = userId ? loadWechatAnalyticsCookies(userId) : ""
-    if (!cookies) {
+    const localCookies = userId ? loadWechatAnalyticsCookies(userId) : ""
+    if (!serverSessionConnected && !localCookies) {
       setCookieBound(false)
-      toast.warn("请先在账号与资产页绑定微信公众号后台 Cookie")
+      toast.warn("请先在账号与资产页微信扫码连接后台会话")
       navigate("/account")
       return
     }
     setBusy(true)
     setState(previous => ({ ...previous, status: "collecting", message: "正在读取微信后台" }))
     try {
-      const response = await collectWechatAnalytics(cookies)
+      const response = await collectWechatAnalytics(serverSessionConnected ? undefined : localCookies)
       setSnapshots(previous => [
         response.snapshot,
         ...previous.filter(
@@ -272,13 +282,13 @@ export default function TopicInsights() {
         `已同步 ${response.snapshot.articles.length} 篇文章和 ${response.snapshot.dashboard.daily.length} 天看板数据`,
       )
     } catch (caught) {
-      const message = extractErrorMessage(caught, "自动采集失败，请检查微信 Cookie JSON。")
+      const message = extractErrorMessage(caught, "自动采集失败，请前往账号页重新微信扫码。")
       await load()
       setError(message)
     } finally {
       setBusy(false)
     }
-  }, [load, navigate, userId])
+  }, [load, navigate, serverSessionConnected, userId])
 
   const updateConfig = (next: WechatAnalyticsRefreshConfig) => {
     if (!userId) return
@@ -1053,7 +1063,7 @@ export default function TopicInsights() {
                     disabled={busy}
                     onClick={() => (cookieBound ? void collect() : navigate("/account"))}
                   >
-                    {cookieBound ? "立即同步" : "去绑定 Cookie"}
+                    {cookieBound ? "立即同步" : "微信扫码连接"}
                   </Button>
                 </div>
               </section>

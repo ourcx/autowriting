@@ -13,6 +13,7 @@ import { normalizeCreatorWritingProfile } from "../../shared/contentProduction.t
 import { distillWinningRules, mergeDistilledRulesIntoProfile } from "../../shared/growthEngine.ts"
 import { wechatAnalyticsSchema } from "../../shared/wechatAnalytics.ts"
 import { parseWechatCookieJson } from "../utils/platformCookies.ts"
+import { getDecryptedWechatSessionCookies } from "../wechatSessionStore.ts"
 
 const router = Router()
 router.use(authMiddleware)
@@ -37,15 +38,29 @@ router.post("/", (req, res) => {
 })
 
 router.post("/collect", async (req, res) => {
+  const hasExplicitCookies = req.body?.cookies !== undefined && req.body?.cookies !== null
   let cookies
-  try {
-    cookies = parseWechatCookieJson(req.body?.cookies)
-  } catch (error) {
-    res.status(400).json({ error: error instanceof Error ? error.message : "Cookie JSON 格式不正确" })
-    return
+  let usingHostedSession = false
+  if (hasExplicitCookies) {
+    try {
+      cookies = parseWechatCookieJson(req.body.cookies)
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Cookie JSON 格式不正确" })
+      return
+    }
+  } else {
+    const hosted = getDecryptedWechatSessionCookies(req.user.id)
+    if (!hosted || hosted.length === 0) {
+      res.status(400).json({ error: "尚未连接微信后台会话，请前往账号页微信扫码连接" })
+      return
+    }
+    cookies = hosted
+    usingHostedSession = true
   }
   try {
-    const snapshot = await collectWechatAnalytics(req.user.id, cookies)
+    const snapshot = await collectWechatAnalytics(req.user.id, cookies, {
+      persistRefreshedSession: usingHostedSession,
+    })
     res.json({
       snapshot,
       state: getWechatAnalyticsState(req.user.id),

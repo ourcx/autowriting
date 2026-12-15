@@ -28,6 +28,11 @@ import {
 } from '../utils/wechatPublishBrowser.ts'
 import { parseWechatCookieJson } from '../utils/platformCookies.ts'
 import {
+  getDecryptedWechatSessionCookies,
+  markWechatSessionExpired,
+  mergeRefreshedWechatCookies,
+} from '../wechatSessionStore.ts'
+import {
   createWechatImageCache,
   parseWechatImageUrl,
   WechatImageResourceError,
@@ -987,12 +992,23 @@ router.post('/draft/:mediaId/publish', async (req, res) => {
   if (!creds) return res.status(401).json({ error: '未提供公众号凭据' })
 
   const rawCookies = req.body?.cookies
-  if (rawCookies !== undefined) {
+  const useServerSession = req.body?.useServerSession === true
+  if (rawCookies !== undefined || useServerSession) {
     let browserCookies
-    try {
-      browserCookies = parseWechatCookieJson(rawCookies)
-    } catch (err) {
-      return res.status(400).json({ error: err instanceof Error ? err.message : 'Cookie JSON 格式不正确' })
+    let usingHostedSession = false
+    if (rawCookies !== undefined) {
+      try {
+        browserCookies = parseWechatCookieJson(rawCookies)
+      } catch (err) {
+        return res.status(400).json({ error: err instanceof Error ? err.message : 'Cookie JSON 格式不正确' })
+      }
+    } else {
+      const hosted = getDecryptedWechatSessionCookies(req.user.id)
+      if (!hosted || hosted.length === 0) {
+        return res.status(400).json({ error: '尚未连接微信后台会话，请前往账号页微信扫码连接' })
+      }
+      browserCookies = hosted
+      usingHostedSession = true
     }
     const index = Number(req.body?.index)
     if (!Number.isSafeInteger(index) || index < 0 || index > 499) {
@@ -1025,6 +1041,14 @@ router.post('/draft/:mediaId/publish', async (req, res) => {
         cookies: browserCookies,
         target: { title: first.title, index },
         options: req.body?.options,
+        onRefreshedCookies: usingHostedSession
+          ? freshCookies => {
+            mergeRefreshedWechatCookies(req.user.id, freshCookies, {
+              touchKeepAlive: true,
+              touchUsed: true,
+            })
+          }
+          : undefined,
       })
       logger.info(WECHAT, '浏览器发布草稿已确认', {
         appId: creds.appId,
@@ -1044,6 +1068,9 @@ router.post('/draft/:mediaId/publish', async (req, res) => {
     } catch (err) {
       const message = err instanceof Error ? err.message : '微信后台自动发布失败'
       const unknown = err instanceof WechatPublishOutcomeUnknownError
+      if (usingHostedSession && /Cookie 已失效|登录态取得 token|未登录/.test(message)) {
+        markWechatSessionExpired(req.user.id, '微信后台会话已过期，请前往账号页重新扫码连接')
+      }
       logger.error(WECHAT, '浏览器发布草稿失败', {
         mediaId: req.params.mediaId,
         outcomeUnknown: unknown,

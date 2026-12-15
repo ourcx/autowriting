@@ -1848,3 +1848,169 @@
   font-size: 12px;
   color: var(--color-muted);
 }
+
+/* ── 微信后台扫码登录 + 服务端加密托管 + 定时保活 ── */
+.ap-conn-pill.is-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.ap-qr-panel {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+}
+
+.ap-qr-frame {
+  width: 156px;
+  height: 156px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  background: #ffffff;
+}
+
+.ap-qr-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transition: opacity 180ms var(--ease-out), filter 180ms var(--ease-out);
+}
+
+.ap-qr-img.is-expired {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.ap-qr-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.ap-qr-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ap-qr-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-qr-msg {
+  margin: 0;
+  color: var(--color-body);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ap-qr-cancel-btn {
+  color: var(--color-muted);
+}
+
+.ap-keepalive-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+}
+
+.ap-keepalive-select {
+  width: 128px;
+  min-width: 112px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface);
+  color: var(--color-body-strong);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+
+.ap-keepalive-select:hover:not(:disabled) {
+  border-color: var(--neutral-300);
+}
+
+.ap-keepalive-select:focus-visible {
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+
+.ap-keepalive-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ap-session-connect-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ap-session-expired-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #fde68a;
+  border-radius: var(--rounded-sm);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.ap-session-expired-alert > svg {
+  flex-shrink: 0;
+}
+
+.ap-cookie-fallback-collapse {
+  padding-top: 8px;
+  border-top: 1px dashed var(--neutral-200);
+}
+
+.ap-cookie-fallback-collapse .ui-collapse-trigger {
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
+
+@media (max-width: 640px) {
+  .ap-qr-panel {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ap-qr-frame {
+    width: 148px;
+    height: 148px;
+  }
+}

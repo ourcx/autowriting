@@ -1,6 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
-import { chromium, type Locator, type Page } from "playwright"
+import { chromium, type Cookie, type Locator, type Page } from "playwright"
 import { WECHAT_PUBLISH_DEBUG_DIR } from "../config.ts"
 import {
   DEFAULT_WECHAT_BROWSER_PUBLISH_OPTIONS,
@@ -340,6 +340,7 @@ export async function publishWechatDraftInBrowser(input: {
   cookies: unknown
   target: WechatPublishTarget
   options?: unknown
+  onRefreshedCookies?: (_cookies: Cookie[]) => void
 }): Promise<WechatBrowserPublishResult> {
   const cookies = parseWechatCookieJson(input.cookies)
   const parsedOptions = wechatBrowserPublishOptionsSchema.safeParse(
@@ -371,6 +372,10 @@ export async function publishWechatDraftInBrowser(input: {
     evidence.push(await captureEvidence(page, "publish-confirmation"))
     const status = await submitWechatPublishOnce(page, dialog)
     evidence.push(await captureEvidence(page, `publish-${status}`))
+    if (input.onRefreshedCookies) {
+      const freshCookies = await context.cookies(["https://mp.weixin.qq.com", "https://weixin.qq.com"]).catch(() => [])
+      if (freshCookies.length > 0) input.onRefreshedCookies(freshCookies)
+    }
     return { status, title, evidence }
   } catch (error) {
     try {

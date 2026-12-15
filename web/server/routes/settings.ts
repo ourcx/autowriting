@@ -12,6 +12,7 @@ import { getSetting, setSetting, getAllSettings, getTokenUsageSummary } from '..
 import { authMiddleware } from '../authMiddleware.js'
 import { settingsSchemas, validateBody } from '../validation.ts'
 import { isWechatAnalyticsPrivateKey } from '../wechatAnalyticsStore.ts'
+import { isWechatSessionPrivateKey } from '../wechatSessionStore.ts'
 import { isPrivateDeepSeekKey } from '../deepseekCredentials.ts'
 import { PLATFORM_AI_CONFIG_SETTING_KEY } from '../aiPlatformConfig.ts'
 
@@ -46,6 +47,7 @@ function isForbiddenPrivateKey(key: string) {
   return key === PLATFORM_AI_CONFIG_SETTING_KEY
     || isPrivateMemoryKey(key)
     || isWechatAnalyticsPrivateKey(key)
+    || isWechatSessionPrivateKey(key)
     || isPrivateDeepSeekKey(key)
 }
 

@@ -1,4 +1,4 @@
-import { chromium, type Page } from "playwright"
+import { chromium, type Cookie, type Page } from "playwright"
 import { parseWechatCookieJson } from "./utils/platformCookies.ts"
 import { parseWechatDailyMetrics } from "./utils/wechatAnalyticsParser.ts"
 import {
@@ -6,6 +6,10 @@ import {
   saveWechatAnalyticsSnapshot,
   saveWechatAnalyticsState,
 } from "./wechatAnalyticsStore.ts"
+import {
+  markWechatSessionExpired,
+  mergeRefreshedWechatCookies,
+} from "./wechatSessionStore.ts"
 import { wechatAnalyticsSchema, type WechatAnalyticsSnapshot } from "../shared/wechatAnalytics.ts"
 
 interface WechatArticleRow {
@@ -82,7 +86,10 @@ async function resolveWechatToken(page: Page): Promise<string> {
   return token
 }
 
-export async function readWechatAnalyticsFromCookies(rawCookies: unknown): Promise<WechatAnalyticsSnapshot> {
+export async function readWechatAnalyticsFromCookies(
+  rawCookies: unknown,
+  options: { onRefreshedCookies?: (_cookies: Cookie[], _accountName?: string | null) => void } = {},
+): Promise<WechatAnalyticsSnapshot> {
   const cookies = parseWechatCookieJson(rawCookies)
   const browser = await chromium.launch({
     headless: true,
@@ -118,6 +125,12 @@ export async function readWechatAnalyticsFromCookies(rawCookies: unknown): Promi
         return match ? [{ name: match[1].trim(), percent: Number(match[2]) }] : []
       })),
     ])
+    if (options.onRefreshedCookies) {
+      const freshCookies = await context.cookies(["https://mp.weixin.qq.com", "https://weixin.qq.com"]).catch(() => [])
+      if (freshCookies.length > 0) {
+        options.onRefreshedCookies(freshCookies, accountName?.trim() || null)
+      }
+    }
     return wechatAnalyticsSchema.parse({
       version: 1,
       source: "wechat-browser",
@@ -137,14 +150,29 @@ export async function readWechatAnalyticsFromCookies(rawCookies: unknown): Promi
   }
 }
 
-export async function collectWechatAnalytics(userId: string, rawCookies: unknown): Promise<WechatAnalyticsSnapshot> {
+export async function collectWechatAnalytics(
+  userId: string,
+  rawCookies: unknown,
+  options: { persistRefreshedSession?: boolean } = {},
+): Promise<WechatAnalyticsSnapshot> {
   if (collecting.has(userId)) throw new Error("该账号的数据正在刷新")
   collecting.add(userId)
   const startedAt = new Date().toISOString()
   const previous = getWechatAnalyticsState(userId)
-  saveWechatAnalyticsState(userId, { ...previous, status: "collecting", lastAttemptAt: startedAt, message: "正在使用 Cookie 读取微信后台" })
+  saveWechatAnalyticsState(userId, { ...previous, status: "collecting", lastAttemptAt: startedAt, message: "正在读取微信后台数据" })
   try {
-    const saved = saveWechatAnalyticsSnapshot(userId, await readWechatAnalyticsFromCookies(rawCookies))
+    const snapshot = await readWechatAnalyticsFromCookies(rawCookies, {
+      onRefreshedCookies: options.persistRefreshedSession
+        ? (freshCookies, accountName) => {
+          mergeRefreshedWechatCookies(userId, freshCookies, {
+            accountName,
+            touchKeepAlive: true,
+            touchUsed: true,
+          })
+        }
+        : undefined,
+    })
+    const saved = saveWechatAnalyticsSnapshot(userId, snapshot)
     saveWechatAnalyticsState(userId, {
       status: "succeeded",
       lastAttemptAt: startedAt,
@@ -154,6 +182,9 @@ export async function collectWechatAnalytics(userId: string, rawCookies: unknown
     return saved
   } catch (error) {
     const message = error instanceof Error ? error.message : "微信数据采集失败"
+    if (options.persistRefreshedSession && /Cookie 已失效|登录态取得 token/.test(message)) {
+      markWechatSessionExpired(userId, "微信后台会话已过期，请前往账号页重新扫码连接")
+    }
     saveWechatAnalyticsState(userId, { ...previous, status: "failed", lastAttemptAt: startedAt, message })
     throw error
   } finally {

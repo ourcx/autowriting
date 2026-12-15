@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
-import { fetchJson, publishWechatDraft, saveArticle } from '../../utils/apiHelpers'
+import { fetchJson, fetchWechatSessionStatus, publishWechatDraft, saveArticle } from '../../utils/apiHelpers'
 import {
   hasWechatAnalyticsCookies,
   loadWechatAnalyticsCookies,
@@ -172,9 +172,14 @@ export default function WeChatDrafts() {
   const [sortBy, setSortBy] = useState<SortMode>('recent')
   const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({})
 
-  /* ── 绑定状态检查（从 localStorage 读取，不走服务器）── */
+  const [serverSessionReady, setServerSessionReady] = useState(false)
+
+  /* ── 绑定状态检查 ── */
   useEffect(() => {
     setBound(hasWxCreds())
+    fetchWechatSessionStatus()
+      .then(s => setServerSessionReady(Boolean(s.connected)))
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -245,9 +250,9 @@ export default function WeChatDrafts() {
 
   /* 浏览器发布草稿 */
   const openPublishDialog = (item: DraftItem, index: number) => {
-    if (!user || !hasWechatAnalyticsCookies(user.id)) {
-      toast.warn('请先绑定微信后台 Cookie，自动发布需要登录态', {
-        action: { label: '去绑定', onClick: () => navigate('/account') },
+    if (!user || (!serverSessionReady && !hasWechatAnalyticsCookies(user.id))) {
+      toast.warn('请先在账号页微信扫码连接微信后台，自动发布需要登录态', {
+        action: { label: '去扫码连接', onClick: () => navigate('/account') },
       })
       return
     }
@@ -267,9 +272,9 @@ export default function WeChatDrafts() {
 
   const handlePublishDraft = async () => {
     if (!user || !publishTarget || !publishOptions) return
-    const cookies = loadWechatAnalyticsCookies(user.id)
-    if (!cookies) {
-      toast.error('微信后台 Cookie 不存在，请重新绑定')
+    const localCookies = loadWechatAnalyticsCookies(user.id)
+    if (!serverSessionReady && !localCookies) {
+      toast.error('微信后台会话未连接，请前往账号页重新扫码')
       return
     }
     const { item, index } = publishTarget
@@ -279,7 +284,7 @@ export default function WeChatDrafts() {
       const result = await publishWechatDraft({
         mediaId: item.media_id,
         index,
-        cookies,
+        ...(serverSessionReady ? { useServerSession: true } : { cookies: localCookies }),
         options: publishOptions,
       }, getWxHeaders())
       setPublishTarget(null)

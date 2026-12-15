@@ -1,17 +1,26 @@
-import { Collapse, Input, Textarea } from "../../components/FormControls/FormControls"
+import { Checkbox, Collapse, Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
-import { ClipboardEvent, FormEvent, useCallback, useEffect, useState, type ReactNode } from "react"
+import { ClipboardEvent, FormEvent, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import {
-  BarChart3, BookOpen, Brain, Check, CheckCircle2, ClipboardPaste, Copy, Database, Eye, EyeOff,
-  ExternalLink, FileText, GitBranch, Link2, Link2Off, Newspaper, RefreshCw, Save, ShieldCheck, Sparkles, Terminal, Zap,
+  AlertCircle, BarChart3, BookOpen, Brain, Check, CheckCircle2, ClipboardPaste, Copy, Database, Eye, EyeOff,
+  ExternalLink, FileText, GitBranch, Link2, Link2Off, Loader2, Newspaper, QrCode, RefreshCw, Save, ShieldCheck, Sparkles, Terminal, Zap,
 } from "lucide-react"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import {
-  analyzeCreatorPersona, collectWechatAnalytics, extractErrorMessage, fetchCreatorWritingProfile, fetchGlobalMemory,
-  fetchToutiaoAccount, fetchWechatAccount, fetchWritingAssetOverview, saveCreatorWritingProfile,
-  fetchWechatPublishedForPersona, saveGlobalMemory, type PersonaPublishedArticle, type ToutiaoAccount, type WechatAccount, type WritingAssetOverview,
+  analyzeCreatorPersona, cancelWechatQrLogin, deleteWechatSession, extractErrorMessage,
+  fetchCreatorWritingProfile, fetchGlobalMemory, fetchToutiaoAccount, fetchWechatAccount,
+  fetchWechatPublishedForPersona, fetchWechatSessionStatus, fetchWritingAssetOverview,
+  importWechatSessionCookies, pollWechatQrLogin, saveCreatorWritingProfile, saveGlobalMemory,
+  startWechatQrLogin, triggerWechatSessionKeepAlive, updateWechatSessionSettings,
+  type PersonaPublishedArticle, type ToutiaoAccount, type WechatAccount, type WritingAssetOverview,
 } from "../../utils/apiHelpers"
+import {
+  EMPTY_WECHAT_SESSION_STATUS,
+  WECHAT_KEEPALIVE_INTERVAL_OPTIONS,
+  type WechatQrLoginPhase,
+  type WechatSessionPublicStatus,
+} from "../../../shared/wechatSession"
 import { loadAIConfig } from "../../utils/aiConfig"
 import { toast } from "../../components/Toast/Toast"
 import {
@@ -28,7 +37,7 @@ import {
   clearXiaohongshuCookies, hasXiaohongshuCookies,
   saveToutiaoCookies, saveWechatCredentials, saveXiaohongshuCookies,
   clearWechatAnalyticsCookies, hasWechatAnalyticsCookies,
-  saveWechatAnalyticsCookies,
+  loadWechatAnalyticsCookies,
 } from "../../utils/accountBindings"
 import { useAuth } from "../../store/useAuth"
 import { articleEditorUrl } from "../../utils/articleNavigation"
@@ -214,6 +223,17 @@ export default function AccountPage() {
   const [wechatAnalyticsCookies, setWechatAnalyticsCookies] = useState("")
   const [wechatAnalyticsError, setWechatAnalyticsError] = useState("")
   const [bindingWechatAnalytics, setBindingWechatAnalytics] = useState(false)
+  const [wechatSession, setWechatSession] = useState<WechatSessionPublicStatus>(EMPTY_WECHAT_SESSION_STATUS)
+  const [keepingAlive, setKeepingAlive] = useState(false)
+  const [updatingKeepAlive, setUpdatingKeepAlive] = useState(false)
+  const [qrLoading, setQrLoading] = useState(false)
+  const [qrSession, setQrSession] = useState<{
+    loginId: string
+    status: WechatQrLoginPhase
+    qrDataUrl: string
+    message: string
+  } | null>(null)
+  const qrLoginIdRef = useRef<string | null>(null)
   const [openDrawer, setOpenDrawer] = useState<ConnectionDrawer>(null)
   const [writingSection, setWritingSection] = useState<WritingSection>("persona")
   const [writingProfile, setWritingProfile] = useState<CreatorWritingProfile>(EMPTY_CREATOR_WRITING_PROFILE)
@@ -274,12 +294,147 @@ export default function AccountPage() {
       .catch(() => toast.warn("资产统计暂时无法读取，文风与长期背景仍可正常编辑"))
   }, [])
 
+  const refreshWechatSession = useCallback(async () => {
+    try {
+      const status = await fetchWechatSessionStatus()
+      setWechatSession(status)
+    } catch {
+      // 忽略首次读取失败，保留默认未连接态
+    }
+  }, [])
+
   useEffect(() => {
     setWechatAnalyticsBound(user ? hasWechatAnalyticsCookies(user.id) : false)
-  }, [user])
+    if (user) void refreshWechatSession()
+  }, [refreshWechatSession, user])
+
+  // 轮询站内微信扫码登录状态，组件卸载时自动清理后端临时浏览器
+  useEffect(() => {
+    if (!qrSession || (qrSession.status !== "waiting_scan" && qrSession.status !== "scanned")) return
+    const activeId = qrSession.loginId
+    const timer = window.setInterval(() => {
+      void pollWechatQrLogin(activeId)
+        .then(res => {
+          if (qrLoginIdRef.current !== activeId) return
+          if (res.status === "connected") {
+            qrLoginIdRef.current = null
+            setQrSession(null)
+            if (res.session) setWechatSession(res.session)
+            else void refreshWechatSession()
+            if (user) {
+              clearWechatAnalyticsCookies(user.id)
+              setWechatAnalyticsBound(false)
+            }
+            toast.success(res.message || "微信后台已连接并开启自动保活")
+            return
+          }
+          setQrSession(prev => (prev && prev.loginId === activeId
+            ? {
+              ...prev,
+              status: res.status,
+              qrDataUrl: res.qrDataUrl || prev.qrDataUrl,
+              message: res.message,
+            }
+            : prev))
+        })
+        .catch(() => {})
+    }, 1800)
+    return () => window.clearInterval(timer)
+  }, [qrSession, refreshWechatSession, user])
+
+  useEffect(() => {
+    return () => {
+      if (qrLoginIdRef.current) {
+        void cancelWechatQrLogin(qrLoginIdRef.current).catch(() => {})
+        qrLoginIdRef.current = null
+      }
+    }
+  }, [])
 
   function toggleDrawer(panel: Exclude<ConnectionDrawer, null>) {
+    if (openDrawer === "wechat-analytics" && qrLoginIdRef.current) {
+      void handleCancelQrLogin()
+    }
     setOpenDrawer(prev => (prev === panel ? null : panel))
+  }
+
+  async function handleStartQrLogin() {
+    setQrLoading(true)
+    setWechatAnalyticsError("")
+    try {
+      const started = await startWechatQrLogin()
+      qrLoginIdRef.current = started.loginId
+      setQrSession({
+        loginId: started.loginId,
+        status: started.status,
+        qrDataUrl: started.qrDataUrl,
+        message: started.message,
+      })
+    } catch (error) {
+      setWechatAnalyticsError(extractErrorMessage(error, "无法获取微信登录二维码，请稍后重试"))
+    } finally {
+      setQrLoading(false)
+    }
+  }
+
+  async function handleCancelQrLogin() {
+    const activeId = qrLoginIdRef.current
+    qrLoginIdRef.current = null
+    setQrSession(null)
+    if (activeId) {
+      await cancelWechatQrLogin(activeId).catch(() => {})
+    }
+  }
+
+  async function handleKeepAliveNow() {
+    setKeepingAlive(true)
+    setWechatAnalyticsError("")
+    try {
+      const res = await triggerWechatSessionKeepAlive()
+      setWechatSession(res.session)
+      if (res.ok) toast.success(res.message)
+      else toast.warn(res.message)
+    } catch (error) {
+      const msg = extractErrorMessage(error, "会话续期检测失败")
+      setWechatAnalyticsError(msg)
+      toast.error(msg)
+    } finally {
+      setKeepingAlive(false)
+    }
+  }
+
+  async function handleUpdateKeepAlive(patch: { keepAliveEnabled?: boolean; keepAliveIntervalHours?: number }) {
+    setUpdatingKeepAlive(true)
+    try {
+      const updated = await updateWechatSessionSettings(patch)
+      setWechatSession(updated)
+      toast.success(updated.keepAliveEnabled
+        ? `已开启定时保活（每 ${updated.keepAliveIntervalHours} 小时自动续期）`
+        : "已暂停自动定时保活")
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "更新保活设置失败"))
+    } finally {
+      setUpdatingKeepAlive(false)
+    }
+  }
+
+  async function handleMigrateLocalCookieToServer() {
+    if (!user) return
+    const localRaw = loadWechatAnalyticsCookies(user.id)
+    if (!localRaw) return
+    setBindingWechatAnalytics(true)
+    setWechatAnalyticsError("")
+    try {
+      const session = await importWechatSessionCookies(localRaw, { verify: true })
+      setWechatSession(session)
+      clearWechatAnalyticsCookies(user.id)
+      setWechatAnalyticsBound(false)
+      toast.success("已迁移至服务端加密托管，并开启自动定时保活")
+    } catch (error) {
+      setWechatAnalyticsError(extractErrorMessage(error, "本机旧 Cookie 已失效，请直接点击「微信扫码连接」"))
+    } finally {
+      setBindingWechatAnalytics(false)
+    }
   }
 
   async function handleCheckConnections() {
@@ -288,6 +443,8 @@ export default function AccountPage() {
       const jobs: Array<Promise<void>> = []
       if (wechatBound) jobs.push(refreshWechat())
       if (toutiaoBound) jobs.push(refreshToutiao(true))
+      if (wechatSession.connected) jobs.push(handleKeepAliveNow())
+      else jobs.push(refreshWechatSession())
       if (jobs.length > 0) {
         await Promise.all(jobs)
         toast.success("已刷新平台连接状态")
@@ -473,24 +630,34 @@ export default function AccountPage() {
     setBindingWechatAnalytics(true)
     setWechatAnalyticsError("")
     try {
-      await collectWechatAnalytics(value)
-      saveWechatAnalyticsCookies(user.id, value)
-      setWechatAnalyticsBound(true)
+      const session = await importWechatSessionCookies(value, { verify: true })
+      setWechatSession(session)
+      clearWechatAnalyticsCookies(user.id)
+      setWechatAnalyticsBound(false)
       setWechatAnalyticsCookies("")
-      toast.success("微信数据 Cookie 已绑定，并完成首次同步")
+      toast.success("已加密托管到服务端并开启自动定时保活")
     } catch (error) {
-      setWechatAnalyticsError(extractErrorMessage(error, "微信数据绑定失败，请重新导出 Cookie"))
+      setWechatAnalyticsError(extractErrorMessage(error, "Cookie 已失效，建议直接点「微信扫码连接」"))
     } finally {
       setBindingWechatAnalytics(false)
     }
   }
 
-  function unbindWechatAnalytics() {
-    if (!user || !confirm("确认解绑微信数据 Cookie？历史快照会保留。")) return
+  async function unbindWechatAnalytics() {
+    if (!user || !confirm("确认断开微信后台托管会话？历史数据快照会保留。")) return
+    try {
+      const cleared = await deleteWechatSession()
+      setWechatSession(cleared)
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "断开托管会话失败"))
+    }
     clearWechatAnalyticsCookies(user.id)
     setWechatAnalyticsBound(false)
     setWechatAnalyticsError("")
+    toast.info("已断开微信后台会话")
   }
+
+  const hasAnyWechatBackend = wechatSession.connected || wechatAnalyticsBound
 
   const activeTab = ["profile", "writing"].includes(searchParams.get("tab") || "") ? "writing" : "connections"
   const changeTab = (tab: "connections" | "writing") => {
@@ -502,12 +669,14 @@ export default function AccountPage() {
 
   const wechatHeaderBadge = wechatBound
     ? (wechatAccount?.nickname || "已绑定公众号")
-    : wechatAnalyticsBound
-      ? "后台会话已连"
-      : "未连接"
+    : wechatSession.connected
+      ? (wechatSession.accountName || "已托管会话")
+      : wechatAnalyticsBound
+        ? "本机会话"
+        : "未连接"
 
   const connectedPlatformCount =
-    Number(wechatBound || wechatAnalyticsBound) + Number(toutiaoBound) + Number(xiaohongshuBound)
+    Number(wechatBound || hasAnyWechatBackend) + Number(toutiaoBound) + Number(xiaohongshuBound)
 
   return (
     <WorkspaceLayout
@@ -567,7 +736,7 @@ export default function AccountPage() {
               <section className="ap-conn-card" aria-labelledby="ap-card-wechat">
                 <header className="ap-conn-card-head">
                   <h2 id="ap-card-wechat">微信公众号</h2>
-                  <span className={`ap-conn-pill ${wechatBound || wechatAnalyticsBound ? "is-connected" : ""}`.trim()}>
+                  <span className={`ap-conn-pill ${wechatBound || wechatSession.connected || wechatAnalyticsBound ? "is-connected" : ""}`.trim()}>
                     {wechatHeaderBadge}
                   </span>
                 </header>
@@ -685,70 +854,233 @@ export default function AccountPage() {
                       <div className="ap-conn-copy">
                         <h3>数据同步与后台操作</h3>
                         <p>
-                          {wechatAnalyticsBound
-                            ? "微信后台会话已就绪，可用于数据看板同步与后台操作。"
-                            : "可单独连接，用于微信数据读取与后台操作。"}
+                          {wechatSession.connected
+                            ? `${wechatSession.accountName ? `${wechatSession.accountName} · ` : ""}服务端加密托管${wechatSession.keepAliveEnabled ? ` · 每 ${wechatSession.keepAliveIntervalHours} 小时自动续期` : ""}${wechatSession.lastKeepAliveAt ? ` · 上次续期 ${new Date(wechatSession.lastKeepAliveAt).toLocaleString("zh-CN")}` : ""}`
+                            : wechatSession.status === "expired"
+                              ? (wechatSession.lastError || "微信后台会话已过期，点击右侧重新扫码 2 秒恢复。")
+                              : wechatAnalyticsBound
+                                ? "当前仅存本机旧 Cookie，建议扫码升级为服务端加密托管与定时保活。"
+                                : "站内微信扫码连接，服务端 AES-256-GCM 加密托管并定时保活续期。"}
                         </p>
                         {wechatAnalyticsError && openDrawer !== "wechat-analytics" && (
                           <p className="ap-conn-inline-error">{wechatAnalyticsError}</p>
                         )}
                       </div>
                       <div className="ap-conn-controls">
-                        {wechatAnalyticsBound && <span className="ap-conn-pill is-connected">已连接</span>}
+                        {wechatSession.connected && (
+                          <span className="ap-conn-pill is-connected">已托管</span>
+                        )}
+                        {!wechatSession.connected && wechatSession.status === "expired" && (
+                          <span className="ap-conn-pill is-warn">已过期</span>
+                        )}
+                        {!wechatSession.connected && wechatSession.status !== "expired" && wechatAnalyticsBound && (
+                          <span className="ap-conn-pill">本机 Cookie</span>
+                        )}
                         <Button
-                          variant="secondary"
+                          variant={wechatSession.connected ? "secondary" : "brand"}
                           type="button"
                           className="ap-conn-trigger"
                           aria-expanded={openDrawer === "wechat-analytics"}
-                          onClick={() => toggleDrawer("wechat-analytics")}
+                          onClick={() => {
+                            const willOpen = openDrawer !== "wechat-analytics"
+                            toggleDrawer("wechat-analytics")
+                            if (willOpen && !wechatSession.connected && !qrSession && !qrLoading) {
+                              void handleStartQrLogin()
+                            }
+                          }}
                         >
-                          {openDrawer === "wechat-analytics" ? "收起" : "管理连接"}
+                          {openDrawer === "wechat-analytics"
+                            ? "收起"
+                            : wechatSession.connected
+                              ? "管理托管"
+                              : wechatSession.status === "expired"
+                                ? "重新扫码"
+                                : "微信扫码"}
                         </Button>
                       </div>
                     </div>
 
                     {openDrawer === "wechat-analytics" && (
                       <div className="ap-conn-drawer">
-                        {wechatAnalyticsBound ? (
+                        {qrSession || qrLoading ? (
+                          <div className="ap-qr-panel">
+                            <div className="ap-qr-frame">
+                              {qrLoading ? (
+                                <div className="ap-qr-loading">
+                                  <Loader2 size={24} className="ap-spin" aria-hidden="true" />
+                                  <span>正在获取二维码…</span>
+                                </div>
+                              ) : qrSession?.qrDataUrl ? (
+                                <img
+                                  src={qrSession.qrDataUrl}
+                                  alt="微信公众平台登录二维码"
+                                  className={`ap-qr-img${qrSession.status === "expired" ? " is-expired" : ""}`}
+                                />
+                              ) : (
+                                <div className="ap-qr-loading">
+                                  <QrCode size={28} aria-hidden="true" />
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="ap-qr-info">
+                              <div className="ap-qr-status-row">
+                                {qrSession?.status === "scanned" ? (
+                                  <span className="ap-conn-pill is-connected">已扫码 · 请在手机确认</span>
+                                ) : qrSession?.status === "expired" || qrSession?.status === "error" ? (
+                                  <span className="ap-conn-pill is-warn">二维码已失效</span>
+                                ) : (
+                                  <span className="ap-conn-pill">等待微信扫一扫</span>
+                                )}
+                              </div>
+                              <p className="ap-qr-msg">
+                                {qrLoading
+                                  ? "正在连接微信公众平台获取登录二维码…"
+                                  : qrSession?.message || "请打开手机微信扫一扫确认登录"}
+                              </p>
+                              <div className="ap-actions">
+                                <Button
+                                  variant="secondary"
+                                  type="button"
+                                  disabled={qrLoading}
+                                  onClick={() => void handleStartQrLogin()}
+                                >
+                                  <RefreshCw size={14} className={qrLoading ? "ap-spin" : ""} aria-hidden="true" />
+                                  刷新二维码
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  type="button"
+                                  className="ap-qr-cancel-btn"
+                                  onClick={() => void handleCancelQrLogin()}
+                                >
+                                  取消
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : wechatSession.connected ? (
                           <div className="ap-drawer-connected">
                             <div className="ap-account-brief ap-account-brief--plain">
                               <ShieldCheck size={18} aria-hidden="true" />
                               <div>
-                                <strong>微信后台会话已就绪</strong>
-                                <span>同步看板或发表草稿时临时使用，后端不会持久化 Cookie</span>
+                                <strong>{wechatSession.accountName || "微信后台会话已托管"}</strong>
+                                <span>
+                                  AES-256-GCM 服务端加密托管（{wechatSession.cookieCount} 项票据）
+                                  {wechatSession.lastKeepAliveAt
+                                    ? ` · 上次续期 ${new Date(wechatSession.lastKeepAliveAt).toLocaleString("zh-CN")}`
+                                    : ""}
+                                </span>
                               </div>
                             </div>
+
+                            <div className="ap-keepalive-row">
+                              <Checkbox
+                                checked={wechatSession.keepAliveEnabled}
+                                disabled={updatingKeepAlive}
+                                onCheckedChange={checked => void handleUpdateKeepAlive({ keepAliveEnabled: Boolean(checked) })}
+                              >
+                                定时保活与自动写回续期
+                              </Checkbox>
+                              <SelectField
+                                aria-label="自动保活频率"
+                                className="ap-keepalive-select"
+                                value={wechatSession.keepAliveIntervalHours}
+                                disabled={updatingKeepAlive || !wechatSession.keepAliveEnabled}
+                                onChange={e => void handleUpdateKeepAlive({ keepAliveIntervalHours: Number(e.target.value) })}
+                              >
+                                {WECHAT_KEEPALIVE_INTERVAL_OPTIONS.map(hours => (
+                                  <option key={hours} value={hours}>每 {hours} 小时</option>
+                                ))}
+                              </SelectField>
+                            </div>
+
+                            {wechatAnalyticsError ? <p className="ap-error">{wechatAnalyticsError}</p> : null}
+
                             <div className="ap-actions">
+                              <Button
+                                variant="secondary"
+                                type="button"
+                                disabled={keepingAlive}
+                                onClick={() => void handleKeepAliveNow()}
+                              >
+                                <RefreshCw size={14} className={keepingAlive ? "ap-spin" : ""} aria-hidden="true" />
+                                {keepingAlive ? "续期检测中…" : "立即续期"}
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                type="button"
+                                disabled={qrLoading}
+                                onClick={() => void handleStartQrLogin()}
+                              >
+                                <QrCode size={14} aria-hidden="true" />
+                                重新扫码
+                              </Button>
                               <Button variant="brand" type="button" onClick={() => navigate("/insights")}>
                                 <BarChart3 size={14} aria-hidden="true" />
                                 打开数据看板
                               </Button>
-                              <Button variant="danger" type="button" onClick={unbindWechatAnalytics}>
+                              <Button variant="danger" type="button" onClick={() => void unbindWechatAnalytics()}>
                                 <Link2Off size={14} aria-hidden="true" />
-                                解绑数据 Cookie
+                                断开托管
                               </Button>
                             </div>
                           </div>
                         ) : (
-                          <form className="ap-bind-form" onSubmit={bindWechatAnalytics}>
-                            <CookieImportField
-                              id="wechat-analytics-login"
-                              platform="wechat"
-                              value={wechatAnalyticsCookies}
-                              onChange={setWechatAnalyticsCookies}
-                              onInput={() => setWechatAnalyticsError("")}
-                            />
-                            {wechatAnalyticsError ? <p className="ap-error">{wechatAnalyticsError}</p> : null}
+                          <div className="ap-session-connect-stack">
+                            {wechatSession.status === "expired" && (
+                              <div className="ap-session-expired-alert" role="status">
+                                <AlertCircle size={15} aria-hidden="true" />
+                                <span>{wechatSession.lastError || "上次微信后台会话已过期，重新扫码即可恢复自动保活。"}</span>
+                              </div>
+                            )}
+
                             <div className="ap-actions">
-                              <Button variant="brand" type="submit" disabled={bindingWechatAnalytics}>
-                                <Link2 size={14} aria-hidden="true" />
-                                {bindingWechatAnalytics ? "验证并同步中…" : "连接微信后台"}
+                              <Button
+                                variant="brand"
+                                type="button"
+                                disabled={qrLoading}
+                                onClick={() => void handleStartQrLogin()}
+                              >
+                                <QrCode size={14} aria-hidden="true" />
+                                微信扫码连接
                               </Button>
-                              <a href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">
-                                打开微信后台<ExternalLink size={13} aria-hidden="true" />
-                              </a>
+                              {wechatAnalyticsBound && (
+                                <Button
+                                  variant="secondary"
+                                  type="button"
+                                  disabled={bindingWechatAnalytics}
+                                  onClick={() => void handleMigrateLocalCookieToServer()}
+                                >
+                                  <ShieldCheck size={14} aria-hidden="true" />
+                                  {bindingWechatAnalytics ? "迁移校验中…" : "迁移本机旧 Cookie 到服务端托管"}
+                                </Button>
+                              )}
                             </div>
-                          </form>
+
+                            {wechatAnalyticsError ? <p className="ap-error">{wechatAnalyticsError}</p> : null}
+
+                            <Collapse className="ap-cookie-fallback-collapse" label="高级：手动导入 Cookie JSON">
+                              <form className="ap-bind-form" onSubmit={bindWechatAnalytics}>
+                                <CookieImportField
+                                  id="wechat-analytics-login"
+                                  platform="wechat"
+                                  value={wechatAnalyticsCookies}
+                                  onChange={setWechatAnalyticsCookies}
+                                  onInput={() => setWechatAnalyticsError("")}
+                                />
+                                <div className="ap-actions">
+                                  <Button variant="secondary" type="submit" disabled={bindingWechatAnalytics}>
+                                    <Link2 size={14} aria-hidden="true" />
+                                    {bindingWechatAnalytics ? "验证并托管中…" : "验证并加密托管"}
+                                  </Button>
+                                  <a href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">
+                                    打开微信后台<ExternalLink size={13} aria-hidden="true" />
+                                  </a>
+                                </div>
+                              </form>
+                            </Collapse>
+                          </div>
                         )}
                       </div>
                     )}

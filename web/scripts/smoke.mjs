@@ -1674,6 +1674,106 @@ cases.push({
 })
 
 cases.push({
+  name: '微信后台服务端加密托管接口鉴权、隐私隔离与状态管理',
+  run: async () => {
+    const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+    // 1. 未登录访问被拒绝
+    const unauthStatus = await fetch(`${BASE}/api/wechat-session`)
+    if (unauthStatus.status !== 401) throw new Error(`未登录 GET /api/wechat-session 期望 401，实际 ${unauthStatus.status}`)
+
+    // 2. 初始状态应为未连接
+    const initResp = await fetch(`${BASE}/api/wechat-session`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!initResp.ok) throw new Error(`GET /api/wechat-session 失败 status=${initResp.status}`)
+    const initData = await initResp.json()
+    if (initData.session?.connected !== false || initData.session?.status !== 'none') {
+      throw new Error(`初始托管状态异常: ${JSON.stringify(initData)}`)
+    }
+
+    // 3. 未托管时请求使用托管会话采集应返回 400
+    const noSessionCollect = await fetch(`${BASE}/api/wechat-analytics/collect`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ useServerSession: true }),
+    })
+    if (noSessionCollect.status !== 400) {
+      throw new Error(`未托管时 collect(useServerSession) 期望 400，实际 ${noSessionCollect.status}`)
+    }
+
+    // 4. 非法 Cookie 导入返回 400
+    const badImport = await fetch(`${BASE}/api/wechat-session/import`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ cookies: '[]', verify: false }),
+    })
+    if (badImport.status !== 400) throw new Error(`空 Cookie 导入期望 400，实际 ${badImport.status}`)
+
+    // 5. 合法 Cookie 加密托管（跳过外网校验）后响应不得包含原始凭据
+    const secretVal = `smoke_sid_${Date.now()}`
+    const okImport = await fetch(`${BASE}/api/wechat-session/import`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        cookies: JSON.stringify([
+          { name: 'slave_sid', value: secretVal, domain: '.mp.weixin.qq.com', path: '/' },
+        ]),
+        accountName: 'Smoke 托管测试号',
+        verify: false,
+      }),
+    })
+    if (!okImport.ok) throw new Error(`POST /api/wechat-session/import 失败 status=${okImport.status}`)
+    const okImportText = await okImport.text()
+    if (okImportText.includes(secretVal)) throw new Error('托管响应中泄漏了明文 slave_sid')
+    const okImportData = JSON.parse(okImportText)
+    if (!okImportData.session?.connected || okImportData.session?.cookieCount < 1) {
+      throw new Error(`导入后托管状态异常: ${okImportText}`)
+    }
+
+    // 6. /api/settings 不得暴露 wechat_backend_session 私有键，且直连返回 403
+    const allSettings = await (await fetch(`${BASE}/api/settings`, { headers: { Authorization: `Bearer ${token}` } })).json()
+    if (Object.keys(allSettings).some(k => k.startsWith('wechat_backend_session:'))) {
+      throw new Error('/api/settings 泄漏了 wechat_backend_session 私有键')
+    }
+    const directPrivate = await fetch(`${BASE}/api/settings/wechat_backend_session:${smokeUserId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (directPrivate.status !== 403) {
+      throw new Error(`直读私有 wechat_backend_session 键期望 403，实际 ${directPrivate.status}`)
+    }
+
+    // 7. 保活频率配置校验
+    const badPatch = await fetch(`${BASE}/api/wechat-session/settings`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ keepAliveIntervalHours: 99 }),
+    })
+    if (badPatch.status !== 400) throw new Error(`非法保活频率期望 400，实际 ${badPatch.status}`)
+
+    const okPatch = await fetch(`${BASE}/api/wechat-session/settings`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ keepAliveEnabled: false, keepAliveIntervalHours: 12 }),
+    })
+    if (!okPatch.ok) throw new Error(`PATCH /api/wechat-session/settings 失败 status=${okPatch.status}`)
+    const patched = await okPatch.json()
+    if (patched.session?.keepAliveEnabled !== false || patched.session?.keepAliveIntervalHours !== 12) {
+      throw new Error(`保活设置更新不生效: ${JSON.stringify(patched)}`)
+    }
+
+    // 8. 断开托管清理
+    const delResp = await fetch(`${BASE}/api/wechat-session`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!delResp.ok) throw new Error(`DELETE /api/wechat-session 失败 status=${delResp.status}`)
+    const delData = await delResp.json()
+    if (delData.session?.connected !== false || delData.session?.status !== 'none') {
+      throw new Error(`断开托管后状态异常: ${JSON.stringify(delData)}`)
+    }
+  },
+})
+
+cases.push({
   name: '登出后原 Token 应立即失效',
   run: async () => {
     const logoutResponse = await fetch(`${BASE}/api/auth/logout`, {
