@@ -600,7 +600,11 @@ export default function ArticleEditor() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
         e.preventDefault()
-        void handlePreview(editPlatform)
+        if (activeTab === 'publish') {
+          openArticleOnLeft(publishPlatform)
+        } else {
+          void handlePreview(editPlatform)
+        }
       }
       if (e.key === 'Escape') {
         setShowGenerateModal(false)
@@ -848,48 +852,46 @@ export default function ArticleEditor() {
         </div>
 
         <div className="header-actions editor-topbar-right">
-          {isFullPageMode && (
-            <div className="editor-fullmode-nav">
-              <Button
-                variant="plain"
-                className="editor-back-studio-btn"
-                onClick={() => openArticleOnLeft(editPlatform)}
-              >
-                <ArrowLeft size={14} />
-                <span>返回双栏写作</span>
-              </Button>
-              <div className="editor-fullmode-switcher" role="tablist" aria-label="发布与素材工作区">
-                <Button
-                  variant="plain"
-                  role="tab"
-                  aria-selected={activeTab === 'cover'}
-                  className={`editor-fullmode-tab ${activeTab === 'cover' ? 'is-active' : ''}`}
-                  onClick={() => setActiveTab('cover')}
-                >
-                  封面
-                </Button>
-                <Button
-                  variant="plain"
-                  role="tab"
-                  aria-selected={activeTab === 'library'}
-                  className={`editor-fullmode-tab ${activeTab === 'library' ? 'is-active' : ''}`}
-                  onClick={() => setActiveTab('library')}
-                >
-                  图片库
-                </Button>
-                <Button
-                  variant="plain"
-                  role="tab"
-                  aria-selected={activeTab === 'publish'}
-                  className={`editor-fullmode-tab ${activeTab === 'publish' ? 'is-active' : ''}`}
-                  onClick={() => void handlePreview(publishPlatform)}
-                >
-                  排版与草稿
-                </Button>
-              </div>
-              <span className="editor-topbar-sep editor-topbar-sep--actions" aria-hidden="true" />
-            </div>
-          )}
+          {/* ── 常驻三段式主工作流切换（写作 / 封面 / 排版与发布，进退位置完全固定） ── */}
+          <div className="editor-stage-switcher" role="tablist" aria-label="文章创作阶段">
+            <Button
+              variant="plain"
+              role="tab"
+              aria-selected={!isFullPageMode}
+              className={`editor-stage-tab ${!isFullPageMode ? 'is-active' : ''}`}
+              onClick={() => openArticleOnLeft(isFullPageMode ? publishPlatform : editPlatform)}
+              title="回到双栏写作与实时预览"
+            >
+              <Edit3 size={13} aria-hidden="true" />
+              <span>写作</span>
+            </Button>
+            <Button
+              variant="plain"
+              role="tab"
+              aria-selected={activeTab === 'cover' || activeTab === 'library'}
+              className={`editor-stage-tab ${activeTab === 'cover' || activeTab === 'library' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('cover')}
+              title={hasCover ? '已设置封面，点击更换或重新生成' : '一键制作文章封面'}
+            >
+              <Image size={13} aria-hidden="true" />
+              <span>封面</span>
+              {hasCover && <span className="editor-stage-dot" aria-hidden="true" />}
+            </Button>
+            <Button
+              variant="plain"
+              role="tab"
+              aria-selected={activeTab === 'publish'}
+              className={`editor-stage-tab editor-stage-tab--publish ${activeTab === 'publish' ? 'is-active' : ''}`}
+              onClick={() => void handlePreview(isFullPageMode ? publishPlatform : editPlatform)}
+              disabled={saving}
+              data-onboarding="next-action"
+              title="进入排版与草稿推送 (⌘P 快速往返)"
+            >
+              <Smartphone size={13} aria-hidden="true" />
+              <span>排版与发布</span>
+            </Button>
+          </div>
+          <span className="editor-topbar-sep editor-topbar-sep--actions" aria-hidden="true" />
 
           <div className="editor-icon-actions">
             <Button
@@ -997,19 +999,6 @@ export default function ArticleEditor() {
             <Save size={14} className="editor-save-icon-mobile" />
             <span>{saving ? '保存中' : '保存'}</span>
           </Button>
-
-          {!isFullPageMode && (
-            <Button
-              variant="plain"
-              className="editor-btn-primary"
-              onClick={() => void handlePreview(editPlatform)}
-              disabled={saving}
-              data-onboarding="next-action"
-              title="进入排版与草稿箱 (⌘P)"
-            >
-              排版与草稿
-            </Button>
-          )}
         </div>
       </header>
 
@@ -1415,16 +1404,27 @@ export default function ArticleEditor() {
                     <div className="studio-preview-pane">
                       <div className="studio-preview-scroll">
                         <article className="studio-preview-article">
-                          {coverImageUrl && (
+                          {coverImageUrl ? (
                             <Button
                               variant="plain"
                               className="studio-preview-cover-pill"
-                              onClick={() => setActiveTab('cover')}
-                              title="点击进入封面工作室更换"
+                              onClick={() => selectRightTab('cover')}
+                              title="点击快速更换或重新生成封面"
                             >
                               <img src={coverImageUrl} alt="封面缩略图" />
                               <span>已设封面</span>
                               <em>更换</em>
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="plain"
+                              className="studio-preview-cover-pill studio-preview-cover-pill--empty"
+                              onClick={() => selectRightTab('cover')}
+                              title="为当前文章制作 2.35:1 封面"
+                            >
+                              <Image size={14} aria-hidden="true" />
+                              <span>暂未设置封面</span>
+                              <em>去制作</em>
                             </Button>
                           )}
 
@@ -1792,47 +1792,45 @@ export default function ArticleEditor() {
                     </div>
                   )}
 
-                  {/* ── Tab 5: 封面 ── */}
+                  {/* ── Tab 5: 封面（直接在双栏内一步制作，无需二次跳转） ── */}
                   {rightTab === 'cover' && (
-                    <div className="studio-cover-pane">
+                    <div className="studio-cover-pane studio-cover-pane--inline">
                       <div className="studio-cover-head">
                         <div>
                           <h3>文章封面</h3>
-                          <p>推荐 2.35:1 微信公众号横版封面，设置后将自动带入草稿推送。</p>
+                          <p>推荐 2.35:1 横版封面，生成后自动同步到草稿推送。</p>
                         </div>
-                        <span className={`studio-cover-status ${hasCover ? 'is-ready' : ''}`}>
-                          {hasCover ? '已设置' : '未设置'}
-                        </span>
+                        <div className="studio-cover-head-actions">
+                          <Button
+                            variant="plain"
+                            className="studio-mini-btn"
+                            onClick={() => setActiveTab('library')}
+                            title="从图片库选择历史封面"
+                          >
+                            <LayoutList size={12} />
+                            <span>图片库</span>
+                          </Button>
+                          <Button
+                            variant="plain"
+                            className="studio-mini-btn"
+                            onClick={() => setActiveTab('cover')}
+                            title="全屏展开封面工作室"
+                          >
+                            <span>全屏展开</span>
+                          </Button>
+                        </div>
                       </div>
 
-                      <div className="studio-cover-frame">
-                        {coverImageUrl ? (
-                          <img src={coverImageUrl} alt={`${articleTitle} 封面预览`} />
-                        ) : (
-                          <div className="studio-cover-placeholder">
-                            <Image size={26} />
-                            <span>尚未设置封面（2.35:1）</span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="studio-cover-actions">
-                        <Button
-                          variant="plain"
-                          className="editor-btn-primary"
-                          onClick={() => setActiveTab('cover')}
-                        >
-                          <Sparkles size={14} />
-                          <span>{hasCover ? '更换或重新生成封面' : '打开封面工作室'}</span>
-                        </Button>
-                        <Button
-                          variant="plain"
-                          className="editor-btn-secondary"
-                          onClick={() => setActiveTab('library')}
-                        >
-                          <LayoutList size={14} />
-                          <span>从图片库选择</span>
-                        </Button>
+                      <div className="studio-cover-inline-generator">
+                        <CoverGenerator
+                          title={articleTitle}
+                          content={data.article}
+                          articleId={articleId}
+                          onCoverGenerated={(imageUrl) => {
+                            setCoverImageUrl(imageUrl)
+                            setHasCover(true)
+                          }}
+                        />
                       </div>
                     </div>
                   )}
@@ -1869,6 +1867,19 @@ export default function ArticleEditor() {
                   </div>
 
                   <div className="publish-workbench-right">
+                    <Button
+                      variant="plain"
+                      className={`publish-cover-shortcut ${hasCover ? 'is-ready' : ''}`}
+                      onClick={() => setActiveTab('cover')}
+                      title={hasCover ? '更换文章封面' : '一键制作文章封面'}
+                    >
+                      {coverImageUrl ? (
+                        <img src={coverImageUrl} alt="" className="publish-cover-thumb" />
+                      ) : (
+                        <Image size={14} aria-hidden="true" />
+                      )}
+                      <span>{hasCover ? '更换封面' : '制作封面'}</span>
+                    </Button>
                     <div className="publish-platform-picker-mobile">
                       <Select
                         label="发布平台"

@@ -112,6 +112,12 @@ export default function WeChatPreview() {
           <div className="preview-layout-tools" role="group" aria-label="排版工具">
             <Button variant="plain"
               className="preview-nav-styles-btn"
+              onClick={() => navigate(`${articleEditorUrl(articleId || '', { title: articleTitle })}?tab=cover`)}
+            >
+              制作封面
+            </Button>
+            <Button variant="plain"
+              className="preview-nav-styles-btn"
               onClick={() => navigate('/styles')}
             >
               <Palette size={14} />

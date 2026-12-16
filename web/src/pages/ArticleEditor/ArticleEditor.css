@@ -371,6 +371,113 @@
   flex-shrink: 0;
 }
 
+/* ── Persistent 3-Stage Workflow Switcher (写作 / 封面 / 排版与发布) ───────── */
+.editor-stage-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--rounded-sm);
+  background: var(--neutral-100);
+  border: 1px solid var(--border-subtle);
+}
+
+.editor-stage-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.editor-stage-tab:hover {
+  color: var(--color-ink);
+}
+
+.editor-stage-tab.is-active {
+  background: #ffffff;
+  color: var(--color-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.editor-stage-tab--publish.is-active {
+  background: var(--brand-600, #065f46);
+  color: #ffffff;
+}
+
+.editor-stage-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-600, #059669);
+  flex-shrink: 0;
+}
+
+.studio-preview-cover-pill--empty {
+  border-style: dashed;
+  color: var(--color-muted);
+}
+
+.studio-cover-pane--inline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.studio-cover-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.studio-cover-inline-generator {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.publish-cover-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  color: var(--color-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+
+.publish-cover-shortcut:hover {
+  border-color: var(--brand-600, #065f46);
+  background: var(--neutral-50);
+}
+
+.publish-cover-thumb {
+  width: 28px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
 .editor-fullmode-nav {
   display: flex;
   align-items: center;
