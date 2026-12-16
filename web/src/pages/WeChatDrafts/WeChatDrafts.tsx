@@ -19,6 +19,7 @@ import {
   pushWechatNewspicDraft,
   saveArticle,
   saveWechatPublishConfig,
+  syncWechatHistoryArticles,
 } from '../../utils/apiHelpers'
 import { aiRequestConfig, loadAIConfig } from '../../utils/aiConfig'
 import {
@@ -203,6 +204,25 @@ export default function WeChatDrafts() {
   /* ── 公众号发布配置 state ── */
   const [wxConfig, setWxConfig] = useState<WechatPublishConfig>(DEFAULT_WECHAT_PUBLISH_CONFIG)
   const [wxConfigSaving, setWxConfigSaving] = useState(false)
+  const [syncingHistory, setSyncingHistory] = useState(false)
+
+  const handleSyncHistoryToLocal = async () => {
+    setSyncingHistory(true)
+    try {
+      const res = await syncWechatHistoryArticles(getWxHeaders(), {
+        includePublished: true,
+        includeDrafts: true,
+        limit: 20,
+      })
+      toast.success(
+        `已拉取已发布 ${res.fetchedPublished} 篇、草稿 ${res.fetchedDrafts} 篇：新入库 ${res.imported} 篇（跳过重复 ${res.skipped} 篇），可在「账号与资产」一键学习写作风格`,
+      )
+    } catch (err) {
+      toast.error(extractErrorMessage(err, '同步公众号历史文章失败'))
+    } finally {
+      setSyncingHistory(false)
+    }
+  }
 
   /* ── 绑定状态检查 ── */
   useEffect(() => {
@@ -612,6 +632,15 @@ export default function WeChatDrafts() {
               <h1 className="ws-page-title">微信草稿</h1>
             </div>
             <div className="ws-page-actions">
+              <Button
+                variant="secondary"
+                disabled={syncingHistory || isAnyLoading}
+                onClick={() => void handleSyncHistoryToLocal()}
+                title="一键拉取公众号已发布文章与草稿正文到本地文章库，供 AI 学习写作风格与知识库检索"
+              >
+                {syncingHistory ? <Loader2 size={14} className="wd-spin" /> : <Sparkles size={14} />}
+                {syncingHistory ? '同步中…' : '一键同步入库学风格'}
+              </Button>
               <Button
                 variant="secondary"
                 disabled={isAnyLoading}

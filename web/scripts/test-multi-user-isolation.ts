@@ -27,6 +27,10 @@ const {
   importUserAssets,
 } = await import("../server/userLifecycleService.ts")
 const {
+  wechatHtmlToMarkdown,
+  importHistoryArticlesForUser,
+} = await import("../server/historyImportService.ts")
+const {
   savePlatformAIConfig,
   resolveEffectiveAIConfig,
   getUserRagConfigMasked,
@@ -174,6 +178,22 @@ try {
   const importRes2 = importUserAssets("user-b", exportedA, { overwriteExisting: false })
   assert.equal(importRes2.articlesImported, 0)
   assert.equal(importRes2.articlesSkipped, 1, "重复导入默认跳过已有文章")
+
+  // 7b. 公众号 HTML→Markdown 清洗与历史文章去重导入
+  const md = wechatHtmlToMarkdown("<h2>开篇</h2><p>第一段<strong>重点</strong>内容</p><blockquote>引用句</blockquote><img data-src=\"https://mmbiz.qpic.cn/demo.jpg\" alt=\"配图\"/>")
+  assert.equal(md.includes("## 开篇"), true)
+  assert.equal(md.includes("**重点**"), true)
+  assert.equal(md.includes("> 引用句"), true)
+  assert.equal(md.includes("![配图](https://mmbiz.qpic.cn/demo.jpg)"), true)
+  const histRes1 = importHistoryArticlesForUser("user-b", [
+    { title: "我的往期爆款", content: md, source: "wechat_published", sourceId: "wx-pub-1" },
+  ])
+  assert.equal(histRes1.imported, 1)
+  const histRes2 = importHistoryArticlesForUser("user-b", [
+    { title: "我的往期爆款", content: md, source: "wechat_published", sourceId: "wx-pub-1" },
+  ])
+  assert.equal(histRes2.imported, 0)
+  assert.equal(histRes2.skipped, 1, "相同历史文章不得重复导入")
 
   // 8. 删除用户全生命周期清理（DB + 私有 settings + 草稿目录 + RAG 索引目录），绝不影响其他用户
   const userARagDir = path.join(tmpDir, "rag_index_users", "user-a")

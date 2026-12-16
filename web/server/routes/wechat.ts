@@ -23,6 +23,8 @@ import { readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArtic
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { draftFingerprint } from '../productionJournal.ts'
 import { getSetting, setSetting } from '../db.ts'
+import { importHistoryArticlesForUser, wechatHtmlToMarkdown, type HistoryArticleInput } from '../historyImportService.ts'
+import { triggerBuildIndex } from './rag.ts'
 import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
 import { hasArticleApiKey } from '../utils/providerKeys.ts'
 import { createArticleModel } from '../utils/index.ts'
@@ -1612,6 +1614,103 @@ router.put('/draft/:mediaId', async (req, res) => {
   } catch (err) {
     logger.error(WECHAT, '更新微信草稿失败', { mediaId, error: err instanceof Error ? err.message : String(err) })
     res.status(500).json({ error: err instanceof Error ? err.message : '更新草稿失败' })
+  }
+})
+
+// ── POST /api/wechat/sync-history（一键拉取公众号已发布文章与草稿到本地文章库，供风格学习与知识库检索） ──
+router.post('/sync-history', async (req, res) => {
+  const creds = getCredentials(req)
+  if (!creds) return res.status(401).json({ error: '请先在「账号与资产」中配置微信公众号 AppID 与 AppSecret' })
+
+  const includePublished = req.body?.includePublished !== false
+  const includeDrafts = req.body?.includeDrafts !== false
+  const perTypeLimit = Math.min(Math.max(1, Number(req.body?.limit) || 20), 40)
+
+  try {
+    const token = await getAccessToken(creds.appId, creds.appSecret)
+    const collected: HistoryArticleInput[] = []
+    let fetchedPublished = 0
+    let fetchedDrafts = 0
+    const warnings: string[] = []
+
+    const fetchBatch = async (
+      endpoint: string,
+      source: 'wechat_published' | 'wechat_draft',
+      idField: 'article_id' | 'media_id',
+    ): Promise<number> => {
+      let fetched = 0
+      let offset = 0
+      while (fetched < perTypeLimit) {
+        const count = Math.min(20, perTypeLimit - fetched)
+        const resp = await axios.post(
+          endpoint,
+          { offset, count, no_content: 0 },
+          { params: { access_token: token }, timeout: 15000 },
+        )
+        if (resp.data?.errcode && resp.data.errcode !== 0) {
+          warnings.push(`${source === 'wechat_published' ? '已发布' : '草稿箱'}接口返回 [${resp.data.errcode}] ${resp.data.errmsg || ''}`.trim())
+          break
+        }
+        const batch = Array.isArray(resp.data?.item) ? resp.data.item : []
+        if (batch.length === 0) break
+
+        for (const item of batch) {
+          const newsItems = Array.isArray(item?.content?.news_item) ? item.content.news_item : []
+          const baseId = String(item?.[idField] || '')
+          newsItems.forEach((news: Record<string, unknown>, idx: number) => {
+            const title = String(news?.title || '').trim()
+            const html = String(news?.content || '')
+            const md = wechatHtmlToMarkdown(html)
+            if (!md) return
+            collected.push({
+              title,
+              content: md,
+              digest: String(news?.digest || ''),
+              source,
+              sourceId: baseId ? `${source}:${baseId}:${idx}` : undefined,
+              publishedAt: typeof item?.update_time === 'number' ? item.update_time : undefined,
+            })
+            fetched += 1
+          })
+          if (fetched >= perTypeLimit) break
+        }
+        offset += batch.length
+        if (batch.length < count) break
+      }
+      return fetched
+    }
+
+    if (includePublished) {
+      fetchedPublished = await fetchBatch('https://api.weixin.qq.com/cgi-bin/freepublish/batchget', 'wechat_published', 'article_id')
+    }
+    if (includeDrafts) {
+      fetchedDrafts = await fetchBatch('https://api.weixin.qq.com/cgi-bin/draft/batchget', 'wechat_draft', 'media_id')
+    }
+
+    const result = importHistoryArticlesForUser(req.user.id, collected)
+    if (result.imported > 0) {
+      const effectiveAi = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id })
+      void triggerBuildIndex(effectiveAi, req.user.id).catch(() => {})
+    }
+
+    logger.info(WECHAT, '一键同步公众号历史文章与草稿完成', {
+      userId: req.user.id,
+      fetchedPublished,
+      fetchedDrafts,
+      imported: result.imported,
+      skipped: result.skipped,
+    })
+
+    res.json({
+      success: true,
+      fetchedPublished,
+      fetchedDrafts,
+      warnings,
+      ...result,
+    })
+  } catch (err) {
+    logger.error(WECHAT, '一键同步公众号历史文章失败', { error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: err instanceof Error ? err.message : '同步公众号历史文章失败' })
   }
 })
 

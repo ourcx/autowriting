@@ -1634,6 +1634,27 @@ cases.push({
     if (importAssetsData.success !== true) {
       throw new Error(`导入个人资产响应异常: ${JSON.stringify(importAssetsData)}`)
     }
+    // 校验历史文章批量导入接口与公众号历史同步鉴权
+    const importHistoryResp = await fetch(`${BASE}/api/articles/import-history`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        articles: [{ title: 'Smoke历史文风样本', content: '# Smoke历史文风样本\n\n短句直接，先给结论。' }],
+      }),
+    })
+    if (!importHistoryResp.ok) throw new Error(`批量导入历史文章失败 status=${importHistoryResp.status}`)
+    const importHistoryData = await importHistoryResp.json()
+    if (importHistoryData.success !== true || importHistoryData.imported !== 1) {
+      throw new Error(`批量导入历史文章返回异常: ${JSON.stringify(importHistoryData)}`)
+    }
+    const syncWxNoCreds = await fetch(`${BASE}/api/wechat/sync-history`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ includePublished: true, includeDrafts: true }),
+    })
+    if (syncWxNoCreds.status !== 401) {
+      throw new Error(`未传公众号凭据调用 sync-history 期望 401，实际 ${syncWxNoCreds.status}`)
+    }
 
     const adminAuthHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
     const ragCfgResp = await fetch(`${BASE}/api/rag/config`, {

@@ -1829,3 +1829,49 @@ export async function importUserAssetsBundle(
   )
   return response.data
 }
+
+export interface WechatHistorySyncResult {
+  success: boolean
+  fetchedPublished: number
+  fetchedDrafts: number
+  imported: number
+  skipped: number
+  importedTitles: string[]
+  skippedTitles: string[]
+  warnings: string[]
+}
+
+export interface HistoryArticlesImportResult {
+  success: boolean
+  imported: number
+  skipped: number
+  importedTitles: string[]
+  skippedTitles: string[]
+}
+
+export async function syncWechatHistoryArticles(
+  wechatHeaders: Record<string, string>,
+  options: { includePublished?: boolean; includeDrafts?: boolean; limit?: number } = {},
+): Promise<WechatHistorySyncResult> {
+  const response = await axios.post<WechatHistorySyncResult>(
+    "/api/wechat/sync-history",
+    {
+      includePublished: options.includePublished ?? true,
+      includeDrafts: options.includeDrafts ?? true,
+      limit: options.limit ?? 20,
+    },
+    { headers: wechatHeaders, timeout: 60000 },
+  )
+  return response.data
+}
+
+export async function importHistoryArticles(
+  articles: Array<{ title: string; content: string; digest?: string }>,
+): Promise<HistoryArticlesImportResult> {
+  const response = await axios.post<HistoryArticlesImportResult>(
+    "/api/articles/import-history",
+    { articles },
+    { timeout: 60000 },
+  )
+  return response.data
+}

@@ -12,8 +12,8 @@ import {
   analyzeCreatorPersona, cancelWechatQrLogin, deleteWechatSession, exportUserAssetsBundle, extractErrorMessage,
   fetchCreatorWritingProfile, fetchGlobalMemory, fetchToutiaoAccount, fetchWechatAccount,
   fetchWechatPublishedForPersona, fetchWechatSessionStatus, fetchWritingAssetOverview,
-  importUserAssetsBundle, importWechatSessionCookies, pollWechatQrLogin, saveCreatorWritingProfile, saveGlobalMemory,
-  startWechatQrLogin, triggerWechatSessionKeepAlive, updateWechatSessionSettings,
+  importHistoryArticles, importUserAssetsBundle, importWechatSessionCookies, pollWechatQrLogin, saveCreatorWritingProfile, saveGlobalMemory,
+  startWechatQrLogin, syncWechatHistoryArticles, triggerWechatSessionKeepAlive, updateWechatSessionSettings,
   type PersonaPublishedArticle, type ToutiaoAccount, type WechatAccount, type WritingAssetOverview,
 } from "../../utils/apiHelpers"
 import {
@@ -246,7 +246,69 @@ export default function AccountPage() {
   const [personaAnalysisSources, setPersonaAnalysisSources] = useState("")
   const [exportingAssets, setExportingAssets] = useState(false)
   const [importingAssets, setImportingAssets] = useState(false)
+  const [syncingWechatHistory, setSyncingWechatHistory] = useState(false)
+  const [uploadingHistoryFiles, setUploadingHistoryFiles] = useState(false)
   const assetImportInputRef = useRef<HTMLInputElement | null>(null)
+  const historyFilesInputRef = useRef<HTMLInputElement | null>(null)
+
+  async function handleSyncWechatHistoryAndLearn() {
+    if (!loadWechatCredentials()) {
+      setOpenDrawer("wechat-draft")
+      toast.info("请先绑定微信公众号 AppID 与 AppSecret，再一键同步历史文章")
+      return
+    }
+    setSyncingWechatHistory(true)
+    try {
+      const res = await syncWechatHistoryArticles(getWechatHeaders(), {
+        includePublished: true,
+        includeDrafts: true,
+        limit: 20,
+      })
+      const warnSuffix = res.warnings.length > 0 ? `（提示：${res.warnings[0]}）` : ""
+      toast.success(
+        `已拉取已发布 ${res.fetchedPublished} 篇、草稿 ${res.fetchedDrafts} 篇：新入库 ${res.imported} 篇，跳过重复 ${res.skipped} 篇${warnSuffix}`,
+      )
+      const overview = await fetchWritingAssetOverview().catch(() => null)
+      if (overview) setAssetOverview(overview)
+      if (res.imported > 0 || res.fetchedPublished + res.fetchedDrafts > 0) {
+        await analyzePersona()
+      }
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "同步公众号历史文章失败"))
+    } finally {
+      setSyncingWechatHistory(false)
+    }
+  }
+
+  async function handleUploadHistoryFiles(files: FileList | null) {
+    if (!files || files.length === 0) return
+    setUploadingHistoryFiles(true)
+    try {
+      const items: Array<{ title: string; content: string }> = []
+      for (const file of Array.from(files).slice(0, 50)) {
+        const text = (await file.text()).trim()
+        if (!text) continue
+        const baseName = file.name.replace(/\.(md|markdown|txt)$/i, "").trim()
+        items.push({ title: baseName, content: text })
+      }
+      if (items.length === 0) {
+        toast.warn("未读取到有效文章正文，请选择非空的 .md 或 .txt 文件")
+        return
+      }
+      const res = await importHistoryArticles(items)
+      toast.success(`已导入 ${res.imported} 篇历史文章（跳过重复 ${res.skipped} 篇），正在让 AI 学习你的写作风格…`)
+      const overview = await fetchWritingAssetOverview().catch(() => null)
+      if (overview) setAssetOverview(overview)
+      if (res.imported > 0) {
+        await analyzePersona()
+      }
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "导入本地历史文章失败"))
+    } finally {
+      setUploadingHistoryFiles(false)
+      if (historyFilesInputRef.current) historyFilesInputRef.current.value = ""
+    }
+  }
 
   async function handleExportUserAssets() {
     setExportingAssets(true)
@@ -1406,15 +1468,45 @@ export default function AccountPage() {
                 <section className="ap-asset-section" aria-labelledby="ap-persona-title">
                   <div className="ap-asset-section-head ap-persona-head">
                     <h3 id="ap-persona-title">账号人设</h3>
-                    <Button variant="plain"
-                      type="button"
-                      className="ap-btn ap-btn--dark"
-                      onClick={() => void analyzePersona()}
-                      disabled={profileLoading || personaAnalyzing}
-                    >
-                      {personaAnalyzing ? <RefreshCw className="ap-spin" size={15} /> : <Brain size={15} />}
-                      {personaAnalyzing ? "分析中…" : "分析历史文章"}
-                    </Button>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        onClick={() => void handleSyncWechatHistoryAndLearn()}
+                        disabled={syncingWechatHistory || personaAnalyzing}
+                        title="一键拉取公众号已发布文章与草稿箱正文入库，并自动提炼你的写作风格"
+                      >
+                        {syncingWechatHistory ? <Loader2 className="ap-spin" size={14} /> : <Download size={14} />}
+                        {syncingWechatHistory ? "同步公众号中…" : "一键拉取公众号文章学风格"}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        onClick={() => historyFilesInputRef.current?.click()}
+                        disabled={uploadingHistoryFiles || personaAnalyzing}
+                        title="批量上传本地 .md / .txt 历史文章，让 AI 学习你的文风"
+                      >
+                        {uploadingHistoryFiles ? <Loader2 className="ap-spin" size={14} /> : <Upload size={14} />}
+                        {uploadingHistoryFiles ? "导入中…" : "上传往期文章"}
+                      </Button>
+                      <Input
+                        ref={historyFilesInputRef}
+                        type="file"
+                        accept=".md,.markdown,.txt,text/markdown,text/plain"
+                        multiple
+                        style={{ display: "none" }}
+                        onChange={e => void handleUploadHistoryFiles(e.target.files)}
+                      />
+                      <Button variant="plain"
+                        type="button"
+                        className="ap-btn ap-btn--dark"
+                        onClick={() => void analyzePersona()}
+                        disabled={profileLoading || personaAnalyzing}
+                      >
+                        {personaAnalyzing ? <RefreshCw className="ap-spin" size={15} /> : <Brain size={15} />}
+                        {personaAnalyzing ? "分析中…" : "分析历史文章"}
+                      </Button>
+                    </div>
                   </div>
                   <div className="ap-persona-status">
                     <label>

@@ -53,6 +53,7 @@ import { CandidateError, createCandidates, listCandidates, parseCandidateInput, 
 import { streamCandidate } from '../utils/candidateGeneration.ts'
 import { buildWritingContext } from '../writingContext.ts'
 import { hasArticleApiKey } from '../utils/providerKeys.ts'
+import { importHistoryArticlesForUser, type HistoryArticleInput } from '../historyImportService.ts'
 
 const router = Router()
 
@@ -312,6 +313,33 @@ router.get('/production-insights', (req, res) => {
   } catch (error) {
     logger.error('ARTICLES', '读取创作反馈失败', { error: error.message, userId: req.user.id })
     res.status(500).json({ error: '读取创作反馈失败' })
+  }
+})
+
+// ── POST /api/articles/import-history（批量上传历史文章供风格学习与知识库） ────
+router.post('/import-history', (req, res) => {
+  try {
+    const rawList = Array.isArray(req.body?.articles) ? req.body.articles : []
+    if (rawList.length === 0) {
+      return res.status(400).json({ error: '请至少提供 1 篇历史文章' })
+    }
+    const items: HistoryArticleInput[] = rawList
+      .filter((item: unknown): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        title: typeof item.title === 'string' ? item.title : '',
+        content: typeof item.content === 'string' ? item.content : '',
+        digest: typeof item.digest === 'string' ? item.digest : '',
+        source: 'local_upload' as const,
+      }))
+    const result = importHistoryArticlesForUser(req.user.id, items)
+    if (result.imported > 0) {
+      const effectiveAi = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id })
+      void triggerBuildIndex(effectiveAi, req.user.id).catch(() => {})
+    }
+    res.json({ success: true, ...result })
+  } catch (error) {
+    logger.error('ARTICLES', '批量导入历史文章失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '导入历史文章失败' })
   }
 })
 
