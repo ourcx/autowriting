@@ -155,13 +155,14 @@ export async function analyzeCreatorPersona(
   userId: string,
   input: PersonaAnalysisInput,
   requestKey?: string,
+  userRole?: "admin" | "user" | string,
 ): Promise<PersonaAnalysisResult> {
   const rawConfig = input.aiConfig
   if (rawConfig !== undefined && (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig))) {
     throw new PersonaAgentInputError("AI 配置不正确")
   }
   const config = withRequestDeepSeekKey(
-    resolveEffectiveAIConfig({ requestConfig: rawConfig, requestDeepSeekKey: requestKey }),
+    resolveEffectiveAIConfig({ role: userRole, userId, requestConfig: rawConfig, requestDeepSeekKey: requestKey }),
     requestKey,
   )
   if (!hasArticleApiKey(config)) throw new PersonaAgentInputError("请先配置文章生成模型的 API Key")

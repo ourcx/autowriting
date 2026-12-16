@@ -12,6 +12,7 @@ import { SERVER_AI_CONFIG, YUANBAO_SEARCH_ENABLED } from "./config.ts"
 import { resolveModelCapabilities } from "../shared/modelCapabilities.ts"
 import { getSetting, setSetting } from "./db.ts"
 import { logger } from "./logger.ts"
+import { hasArticleApiKey } from "./utils/providerKeys.ts"
 import { decryptSecret, encryptSecret, type EncryptedBlob } from "./utils/secretCrypto.ts"
 import type { AIConfig } from "./types.ts"
 import {
@@ -540,6 +541,22 @@ export function resolveEffectiveAIConfig(options: {
   }
   if (typeof options.requestDeepSeekKey === "string" && options.requestDeepSeekKey.trim()) {
     merged.deepseekApiKey = options.requestDeepSeekKey.trim()
+  }
+  // 兜底保护：如果前端浏览器残留的旧 aiConfig（例如过期 articleProvider）导致合并后缺少可用 Key，
+  // 而服务端平台通用写作模型本身已就绪，则自动回退到平台通用模型，避免任何分析/写稿接口误报缺 Key。
+  if (!hasArticleApiKey(merged) && hasArticleApiKey(base)) {
+    merged.articleProvider = base.articleProvider
+    merged.articleModel = base.articleModel
+    merged.articleBaseUrl = base.articleBaseUrl
+    merged.articleApiKey = base.articleApiKey
+    merged.researchModel = base.researchModel
+    merged.polishModel = base.polishModel
+    merged.deepseekApiKey = base.deepseekApiKey
+    merged.zhipuApiKey = base.zhipuApiKey
+    merged.glmApiKey = base.glmApiKey
+    merged.maasApiKey = base.maasApiKey
+    merged.maasBaseUrl = base.maasBaseUrl
+    merged.maasUserEmail = base.maasUserEmail
   }
   return merged
 }

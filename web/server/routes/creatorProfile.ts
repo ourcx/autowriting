@@ -31,7 +31,7 @@ router.get("/assets", (req, res) => {
 
 router.post("/persona/analyze", async (req, res) => {
   try {
-    res.json(await analyzeCreatorPersona(req.user.id, req.body || {}, req.get(DEEPSEEK_KEY_HEADER)))
+    res.json(await analyzeCreatorPersona(req.user.id, req.body || {}, req.get(DEEPSEEK_KEY_HEADER), req.user.role))
   } catch (error: unknown) {
     logger.error("CREATOR_PROFILE", "分析账号人设失败", {
       error: error instanceof Error ? error.message : String(error),
