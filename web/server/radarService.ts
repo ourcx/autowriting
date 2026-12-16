@@ -385,7 +385,7 @@ export async function runRadarScanForUser(params: {
     const shouldRunAgent = params.useAgent !== false && allRealClues.length > 0 && hasArticleApiKey(cfg)
     if (shouldRunAgent) {
       try {
-        const model = createArticleModel(cfg, { temperature: 0.5, maxTokens: 2000 })
+        const { complete } = createArticleModel(cfg)
         const candidateClues = allRealClues.slice(0, 12)
         const clueDigest = candidateClues
           .map((item, i) => [
@@ -416,12 +416,12 @@ export async function runRadarScanForUser(params: {
           "- tags：2 个简短标签数组",
         ].filter(Boolean).join("\n")
 
-        const reply = await model.invoke(prompt)
-        const rawText = typeof reply.content === "string"
-          ? reply.content
-          : Array.isArray(reply.content)
-            ? reply.content.map(part => (typeof part === "string" ? part : "text" in part ? String(part.text) : "")).join("")
-            : ""
+        const reply = await complete({
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.5,
+          stream: false,
+        })
+        const rawText = String(reply.data.choices?.[0]?.message?.content || "")
         const match = rawText.match(/\[[\s\S]*\]/)
         if (match) {
           const parsedAi = JSON.parse(match[0]) as Array<Record<string, unknown>>

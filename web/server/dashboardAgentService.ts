@@ -181,7 +181,7 @@ export async function generateDashboardAgentInsight(params: {
 
   if (hasArticleApiKey(cfg)) {
     try {
-      const model = createArticleModel(cfg, { temperature: 0.45, maxTokens: 1500 })
+      const { complete } = createArticleModel(cfg)
       const prompt = [
         "你是 Dashy（dsh）公众号增长分析 Agent。请根据以下真实后台数据与 RAG 知识库命中素材，输出务实、说人话的增长诊断和下一步选题建议。",
         `账号：${latest.accountName}，周期：${latest.period.start} ~ ${latest.period.end}`,
@@ -200,12 +200,12 @@ export async function generateDashboardAgentInsight(params: {
         "- nextTopics: 对象数组 [{ title, reason }]（2-3条具体下期选题建议）",
       ].filter(Boolean).join("\n")
 
-      const reply = await model.invoke(prompt)
-      const rawText = typeof reply.content === "string"
-        ? reply.content
-        : Array.isArray(reply.content)
-          ? reply.content.map(part => (typeof part === "string" ? part : "text" in part ? String(part.text) : "")).join("")
-          : ""
+      const reply = await complete({
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.45,
+        stream: false,
+      })
+      const rawText = String(reply.data.choices?.[0]?.message?.content || "")
       const match = rawText.match(/\{[\s\S]*\}/)
       if (match) {
         const parsed = JSON.parse(match[0]) as Record<string, unknown>

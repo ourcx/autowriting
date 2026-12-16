@@ -1516,7 +1516,7 @@ router.post('/newspic/compose', async (req, res) => {
   }
 
   try {
-    const model = createArticleModel(cfg, { temperature: 0.6, maxTokens: 900 })
+    const { complete } = createArticleModel(cfg)
     const prompt = [
       '你是公众号「小绿书 / 图片消息」编辑，请写一段真诚、有信息量、适合配图滑动阅读的短图文。',
       `配图数量：${imageCount} 张`,
@@ -1525,8 +1525,12 @@ router.post('/newspic/compose', async (req, res) => {
       ragContext ? `创作者 RAG 知识库参考（保持同一口吻与观点连续性）：\n${ragContext}` : '',
       '严格输出 JSON（不要代码块）：{ "title": "<=30字标题", "content": "200-450字纯文本短正文（分段清晰，可用 #话题标签）", "tags": ["标签1","标签2"] }',
     ].filter(Boolean).join('\n')
-    const reply = await model.invoke(prompt)
-    const rawText = typeof reply.content === 'string' ? reply.content : ''
+    const reply = await complete({
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.6,
+      stream: false,
+    })
+    const rawText = String(reply.data.choices?.[0]?.message?.content || '')
     const match = rawText.match(/\{[\s\S]*\}/)
     if (match) {
       const parsed = JSON.parse(match[0]) as Record<string, unknown>
