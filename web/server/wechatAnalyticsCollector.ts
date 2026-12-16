@@ -19,6 +19,13 @@ interface WechatArticleRow {
   item_idx?: unknown
   total_read_uv?: unknown
   read_uv_ratio?: unknown
+  like_num?: unknown
+  old_like_num?: unknown
+  like_uv?: unknown
+  wow_num?: unknown
+  wow_uv?: unknown
+  comment_num?: unknown
+  comment_count?: unknown
 }
 
 interface WechatArticleListResponse {
@@ -32,7 +39,27 @@ interface WechatDashboardResponse {
   all_article_stat_tendency?: { list?: unknown }
 }
 
+interface WechatUserAnalysisRow {
+  date?: unknown
+  ref_date?: unknown
+  new_user?: unknown
+  cancel_user?: unknown
+  netgain_user?: unknown
+  cumulate_user?: unknown
+}
+
+interface WechatUserAnalysisResponse {
+  base_resp?: { ret?: unknown }
+  category_list?: Array<{ list?: WechatUserAnalysisRow[] }>
+  list?: WechatUserAnalysisRow[]
+}
+
 const collecting = new Set<string>()
+
+function optionalNonNegInt(value: unknown): number | undefined {
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n >= 0 ? n : undefined
+}
 
 function parseArticleRow(row: WechatArticleRow) {
   const title = typeof row.title === "string" ? row.title.trim() : ""
@@ -44,12 +71,101 @@ function parseArticleRow(row: WechatArticleRow) {
   if (!title || !messageId || !itemIndex || !Number.isSafeInteger(readers) || readers < 0 || !Number.isFinite(ratio)) {
     throw new Error("微信文章列表字段发生变化")
   }
+  const likes = optionalNonNegInt(row.like_num ?? row.old_like_num ?? row.like_uv)
+  const wows = optionalNonNegInt(row.wow_num ?? row.wow_uv)
+  const comments = optionalNonNegInt(row.comment_num ?? row.comment_count)
   return {
     id: `${messageId}_${itemIndex}`,
     title,
     publishedAt,
     reads: readers,
     shareOfReads: Math.round((ratio <= 1 ? ratio * 100 : ratio) * 100) / 100,
+    ...(likes !== undefined ? { likes } : {}),
+    ...(wows !== undefined ? { wows } : {}),
+    ...(comments !== undefined ? { comments } : {}),
+  }
+}
+
+async function readWechatFansSummary(page: Page, token: string, startDate: string, endDate: string) {
+  try {
+    const url = new URL("https://mp.weixin.qq.com/misc/useranalysis")
+    url.searchParams.set("begin_date", startDate)
+    url.searchParams.set("end_date", endDate)
+    url.searchParams.set("source", "99999999")
+    url.searchParams.set("token", token)
+    url.searchParams.set("lang", "zh_CN")
+    url.searchParams.set("f", "json")
+    url.searchParams.set("ajax", "1")
+    const resp = await page.context().request.get(url.toString(), { timeout: 10000 })
+    if (!resp.ok()) return undefined
+    const body = await resp.json() as WechatUserAnalysisResponse
+    if (body.base_resp?.ret !== undefined && body.base_resp.ret !== 0) return undefined
+    const rawRows = body.category_list?.[0]?.list ?? body.list ?? []
+    if (!Array.isArray(rawRows) || rawRows.length === 0) return undefined
+    const daily = rawRows.flatMap(row => {
+      const rawDate = typeof row.date === "string"
+        ? row.date.replaceAll("/", "-")
+        : typeof row.ref_date === "string"
+          ? row.ref_date.replaceAll("/", "-")
+          : ""
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return []
+      const newFans = optionalNonNegInt(row.new_user) ?? 0
+      const unfollowFans = optionalNonNegInt(row.cancel_user) ?? 0
+      const netFans = Number.isSafeInteger(Number(row.netgain_user))
+        ? Number(row.netgain_user)
+        : newFans - unfollowFans
+      const cumulateFans = optionalNonNegInt(row.cumulate_user) ?? 0
+      return [{ date: rawDate, newFans, unfollowFans, netFans, cumulateFans }]
+    }).sort((a, b) => a.date.localeCompare(b.date))
+    if (daily.length === 0) return undefined
+    const newFans = daily.reduce((sum, item) => sum + item.newFans, 0)
+    const unfollowFans = daily.reduce((sum, item) => sum + item.unfollowFans, 0)
+    const netFans = daily.reduce((sum, item) => sum + item.netFans, 0)
+    const totalFans = daily[daily.length - 1]?.cumulateFans ?? 0
+    return { totalFans, newFans, unfollowFans, netFans, daily }
+  } catch {
+    return undefined
+  }
+}
+
+async function readWechatAccountHomeMeta(page: Page, token: string) {
+  try {
+    const homeUrl = `https://mp.weixin.qq.com/cgi-bin/home?t=home/index&lang=zh_CN&token=${encodeURIComponent(token)}`
+    const resp = await page.context().request.get(homeUrl, { timeout: 10000 })
+    if (!resp.ok()) return undefined
+    const html = await resp.text()
+    const pickInt = (patterns: RegExp[]): number | undefined => {
+      for (const pattern of patterns) {
+        const match = html.match(pattern)
+        if (match?.[1]) {
+          const val = Number(match[1])
+          if (Number.isSafeInteger(val) && val >= 0) return val
+        }
+      }
+      return undefined
+    }
+    const totalFans = pickInt([/"total_friend_cnt"\s*:\s*(\d+)/, /"user_count"\s*:\s*(\d+)/, /total_user\s*[:=]\s*["']?(\d+)/])
+    const massSendLeft = pickInt([/"mass_send_left"\s*:\s*(\d+)/, /mass_send_left\s*[:=]\s*["']?(\d+)/])
+    const newMessagesCount = pickInt([/"new_msg"\s*:\s*(\d+)/, /new_message\s*[:=]\s*["']?(\d+)/])
+    const draftCount = pickInt([/"draft_cnt"\s*:\s*(\d+)/, /"appmsg_cnt"\s*:\s*(\d+)/])
+    const publishedCount = pickInt([/"publish_cnt"\s*:\s*(\d+)/, /"sent_cnt"\s*:\s*(\d+)/])
+    const serviceTypeMatch = html.match(/"service_type"\s*:\s*(\d+)/)
+    const serviceType = serviceTypeMatch?.[1] === "2" ? "服务号" : serviceTypeMatch?.[1] === "1" ? "订阅号" : undefined
+    const verifyMatch = html.match(/"verify_status"\s*:\s*(\d+)/)
+    const verifyStatus = verifyMatch?.[1] && Number(verifyMatch[1]) > 0 ? "已认证" : undefined
+    return {
+      totalFans,
+      accountMeta: {
+        ...(serviceType ? { serviceType } : {}),
+        ...(verifyStatus ? { verifyStatus } : {}),
+        ...(massSendLeft !== undefined ? { massSendLeft } : {}),
+        ...(draftCount !== undefined ? { draftCount } : {}),
+        ...(publishedCount !== undefined ? { publishedCount } : {}),
+        ...(newMessagesCount !== undefined ? { newMessagesCount } : {}),
+      },
+    }
+  } catch {
+    return undefined
   }
 }
 
@@ -114,7 +230,7 @@ export async function readWechatAnalyticsFromCookies(
     if (dashboardBody.base_resp?.ret !== 0) throw new Error("微信数据概览返回异常")
     const daily = parseWechatDailyMetrics(dashboardBody.all_article_stat_tendency?.list)
     await page.locator('input[placeholder="开始日期"]').first().waitFor({ state: "visible", timeout: 10000 })
-    const [{ articles, nextOffset }, accountName, period, trafficSources] = await Promise.all([
+    const [{ articles, nextOffset }, accountName, period, trafficSources, homeMeta] = await Promise.all([
       readAllArticles(page, sourceUrl),
       page.locator(".account_box-panel-head__nickname").first().textContent(),
       page.locator('input[placeholder="开始日期"], input[placeholder="结束日期"]').evaluateAll(inputs =>
@@ -124,7 +240,27 @@ export async function readWechatAnalyticsFromCookies(
         const match = element.getAttribute("aria-label")?.match(/^([^,]+),\s*(\d+(?:\.\d+)?)%?\.?$/)
         return match ? [{ name: match[1].trim(), percent: Number(match[2]) }] : []
       })),
+      readWechatAccountHomeMeta(page, token),
     ])
+    const fansData = period[0] && period[1]
+      ? await readWechatFansSummary(page, token, period[0], period[1])
+      : undefined
+    const mergedFans = fansData
+      ? {
+          ...fansData,
+          totalFans: fansData.totalFans > 0 ? fansData.totalFans : (homeMeta?.totalFans ?? 0),
+        }
+      : homeMeta?.totalFans !== undefined
+        ? { totalFans: homeMeta.totalFans, newFans: 0, unfollowFans: 0, netFans: 0, daily: [] }
+        : undefined
+    const interaction = {
+      likes: articles.reduce((sum, item) => sum + (item.likes ?? 0), 0),
+      wows: articles.reduce((sum, item) => sum + (item.wows ?? 0), 0),
+      comments: articles.reduce((sum, item) => sum + (item.comments ?? 0), 0),
+      messages: homeMeta?.accountMeta.newMessagesCount ?? 0,
+    }
+    const hasInteraction = interaction.likes > 0 || interaction.wows > 0 || interaction.comments > 0 || interaction.messages > 0
+    const hasAccountMeta = homeMeta && Object.keys(homeMeta.accountMeta).length > 0
     if (options.onRefreshedCookies) {
       const freshCookies = await context.cookies(["https://mp.weixin.qq.com", "https://weixin.qq.com"]).catch(() => [])
       if (freshCookies.length > 0) {
@@ -142,6 +278,9 @@ export async function readWechatAnalyticsFromCookies(
       collection: { complete: nextOffset === 0, nextOffset },
       trafficSources,
       dashboard: { daily },
+      ...(mergedFans ? { fans: mergedFans } : {}),
+      ...(hasInteraction ? { interaction } : {}),
+      ...(hasAccountMeta ? { accountMeta: homeMeta.accountMeta } : {}),
       articles,
     })
   } finally {

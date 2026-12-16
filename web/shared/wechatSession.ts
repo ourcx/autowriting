@@ -10,7 +10,7 @@ export type WechatQrLoginPhase =
   | "cancelled"
   | "error"
 
-export const WECHAT_KEEPALIVE_INTERVAL_OPTIONS = [3, 6, 12, 24] as const
+export const WECHAT_KEEPALIVE_INTERVAL_OPTIONS = [5, 8, 12, 24] as const
 export type WechatKeepAliveIntervalHours = (typeof WECHAT_KEEPALIVE_INTERVAL_OPTIONS)[number]
 
 export interface WechatSessionPublicStatus {
@@ -51,7 +51,7 @@ export const EMPTY_WECHAT_SESSION_STATUS: WechatSessionPublicStatus = {
   accountName: null,
   cookieCount: 0,
   keepAliveEnabled: true,
-  keepAliveIntervalHours: 6,
+  keepAliveIntervalHours: 5,
   connectedAt: null,
   lastKeepAliveAt: null,
   lastUsedAt: null,

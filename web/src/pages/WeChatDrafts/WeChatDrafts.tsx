@@ -1,15 +1,26 @@
-import { Input, SelectField } from "../../components/FormControls/FormControls"
+import { Checkbox, Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import Button from "../../components/Button/Button"
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   RefreshCw, FileText, Layers,
   ExternalLink, Link2, Loader2, Trash2,
-  Send, Image, BookOpen, BarChart2, X, ShieldCheck, Search,
+  Send, Image, BookOpen, BarChart2, X, ShieldCheck, Search, Sparkles, Check,
 } from 'lucide-react'
 import { toast } from '../../components/Toast/Toast'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
-import { fetchJson, fetchWechatSessionStatus, publishWechatDraft, saveArticle } from '../../utils/apiHelpers'
+import {
+  composeWechatNewspic,
+  extractErrorMessage,
+  fetchJson,
+  fetchWechatPublishConfig,
+  fetchWechatSessionStatus,
+  publishWechatDraft,
+  pushWechatNewspicDraft,
+  saveArticle,
+  saveWechatPublishConfig,
+} from '../../utils/apiHelpers'
+import { aiRequestConfig, loadAIConfig } from '../../utils/aiConfig'
 import {
   hasWechatAnalyticsCookies,
   loadWechatAnalyticsCookies,
@@ -17,7 +28,12 @@ import {
   saveWechatPublishOptions,
 } from '../../utils/accountBindings'
 import { useAuth } from '../../store/useAuth'
-import type { WechatBrowserPublishOptions, WechatCommentMode } from '../../../shared/wechatPublish'
+import {
+  DEFAULT_WECHAT_PUBLISH_CONFIG,
+  type WechatBrowserPublishOptions,
+  type WechatCommentMode,
+  type WechatPublishConfig,
+} from '../../../shared/wechatPublish'
 import { articleEditorUrl } from '../../utils/articleNavigation'
 import './WeChatDrafts.css'
 
@@ -105,7 +121,7 @@ interface ArticleStat {
   date:      string
 }
 
-type TabId = 'drafts' | 'published' | 'materials'
+type TabId = 'drafts' | 'published' | 'materials' | 'newspic' | 'config'
 type SortMode = 'recent' | 'oldest' | 'title'
 
 const PAGE_SIZE = 10
@@ -174,11 +190,32 @@ export default function WeChatDrafts() {
 
   const [serverSessionReady, setServerSessionReady] = useState(false)
 
+  /* ── 发图文（小绿书）state ── */
+  const [newspicTitle, setNewspicTitle] = useState('')
+  const [newspicContent, setNewspicContent] = useState('')
+  const [newspicImageIds, setNewspicImageIds] = useState<string[]>([])
+  const [newspicOpenComment, setNewspicOpenComment] = useState(true)
+  const [newspicFansOnly, setNewspicFansOnly] = useState(false)
+  const [newspicComposing, setNewspicComposing] = useState(false)
+  const [newspicPushing, setNewspicPushing] = useState(false)
+  const [newspicRagCount, setNewspicRagCount] = useState<number | null>(null)
+
+  /* ── 公众号发布配置 state ── */
+  const [wxConfig, setWxConfig] = useState<WechatPublishConfig>(DEFAULT_WECHAT_PUBLISH_CONFIG)
+  const [wxConfigSaving, setWxConfigSaving] = useState(false)
+
   /* ── 绑定状态检查 ── */
   useEffect(() => {
     setBound(hasWxCreds())
     fetchWechatSessionStatus()
       .then(s => setServerSessionReady(Boolean(s.connected)))
+      .catch(() => {})
+    fetchWechatPublishConfig()
+      .then(cfg => {
+        setWxConfig(cfg)
+        setNewspicOpenComment(cfg.needOpenComment)
+        setNewspicFansOnly(cfg.onlyFansCanComment)
+      })
       .catch(() => {})
   }, [])
 
@@ -462,7 +499,106 @@ export default function WeChatDrafts() {
     { id: 'drafts'    as TabId, label: '草稿箱',     count: draftTotal },
     { id: 'published' as TabId, label: '已发布',     count: pubTotal },
     { id: 'materials' as TabId, label: '公众号素材', count: matTotal },
+    { id: 'newspic'   as TabId, label: '发图文（小绿书）', count: newspicImageIds.length },
+    { id: 'config'    as TabId, label: '公众号配置', count: 0 },
   ]
+
+  const toggleNewspicImage = (mediaId: string) => {
+    setNewspicImageIds(prev => {
+      if (prev.includes(mediaId)) return prev.filter(id => id !== mediaId)
+      if (prev.length >= 20) {
+        toast.warn('单条图文最多选择 20 张图片')
+        return prev
+      }
+      return [...prev, mediaId]
+    })
+  }
+
+  const handleComposeNewspic = async () => {
+    if (newspicComposing) return
+    if (!newspicTitle.trim() && !newspicContent.trim()) {
+      toast.warn('请先输入图文标题或要点素材')
+      return
+    }
+    setNewspicComposing(true)
+    try {
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const res = await composeWechatNewspic({
+        topic: newspicTitle.trim(),
+        rawNotes: newspicContent.trim(),
+        imageCount: Math.max(1, newspicImageIds.length),
+        aiConfig: aiPayload,
+      })
+      setNewspicTitle(res.title)
+      const tagSuffix = res.tags.length > 0 ? `\n\n${res.tags.map(t => (t.startsWith('#') ? t : `#${t}`)).join(' ')}` : ''
+      setNewspicContent(res.content + (res.content.includes('#') ? '' : tagSuffix))
+      setNewspicRagCount(res.ragUsedCount)
+      toast.success(res.ragUsedCount > 0 ? `已结合 ${res.ragUsedCount} 篇 RAG 知识库素材润色图文` : '图文文案已润色完成')
+    } catch (err) {
+      toast.error(extractErrorMessage(err, '图文文案润色失败'))
+    } finally {
+      setNewspicComposing(false)
+    }
+  }
+
+  const handlePushNewspic = async () => {
+    if (newspicPushing) return
+    if (!newspicTitle.trim()) {
+      toast.warn('请填写图文标题')
+      return
+    }
+    if (newspicImageIds.length === 0) {
+      toast.warn('请先从下方公众号图片素材中勾选至少 1 张图片')
+      return
+    }
+    setNewspicPushing(true)
+    try {
+      const res = await pushWechatNewspicDraft(
+        {
+          title: newspicTitle.trim(),
+          content: newspicContent.trim(),
+          imageMediaIds: newspicImageIds,
+          needOpenComment: newspicOpenComment,
+          onlyFansCanComment: newspicFansOnly,
+        },
+        getWxHeaders(),
+      )
+      toast.success(`已推送 ${res.imageCount} 图小绿书草稿到微信草稿箱`)
+      setNewspicTitle('')
+      setNewspicContent('')
+      setNewspicImageIds([])
+      setTab('drafts')
+      void fetchDrafts(0)
+    } catch (err) {
+      toast.error(extractErrorMessage(err, '推送图文草稿失败'))
+    } finally {
+      setNewspicPushing(false)
+    }
+  }
+
+  const handleSaveWxConfig = async () => {
+    if (wxConfigSaving) return
+    setWxConfigSaving(true)
+    try {
+      const saved = await saveWechatPublishConfig(wxConfig)
+      setWxConfig(saved)
+      if (user) {
+        saveWechatPublishOptions(user.id, {
+          declareOriginal: saved.declareOriginal,
+          commentMode: saved.commentMode,
+          enableAllAds: saved.enableAllAds,
+          notifyFans: saved.notifyFans,
+        })
+      }
+      toast.success('公众号默认发布与互动配置已保存')
+    } catch (err) {
+      toast.error(extractErrorMessage(err, '保存公众号配置失败'))
+    } finally {
+      setWxConfigSaving(false)
+    }
+  }
 
   const isAnyLoading = draftLoading || pubLoading || matLoading
   const activeTotal = tab === 'drafts' ? draftTotal : tab === 'published' ? pubTotal : matTotal
@@ -505,7 +641,13 @@ export default function WeChatDrafts() {
                     role="tab"
                     aria-selected={tab === t.id}
                     className={`wd-tab${tab === t.id ? ' wd-tab--active' : ''}`}
-                    onClick={() => setTab(t.id)}
+                    onClick={() => {
+                      setTab(t.id)
+                      if (t.id === 'newspic' && (!matLoaded || matType !== 'image')) {
+                        setMatType('image')
+                        void fetchMaterials(0, 'image')
+                      }
+                    }}
                   >
                     <span>{t.label}</span>
                     {t.count > 0 && (
@@ -943,6 +1085,227 @@ export default function WeChatDrafts() {
                   </main>
                 )}
               </>
+            )}
+
+            {/* ════════════════════════════════════════
+                发图文（小绿书 / newspic）Tab
+            ════════════════════════════════════════ */}
+            {tab === 'newspic' && (
+              <div className="wd-newspic-wrap">
+                <div className="wd-newspic-form">
+                  <div className="wd-newspic-head">
+                    <div>
+                      <h3>发图文（微信公众号小绿书）</h3>
+                      <p>支持最多 20 张图片滑动展示，结合 RAG 知识库一键润色短图文并直接推送到微信草稿箱。</p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      disabled={newspicComposing}
+                      onClick={() => void handleComposeNewspic()}
+                    >
+                      {newspicComposing ? <Loader2 size={14} className="wd-spin" /> : <Sparkles size={14} />}
+                      {newspicComposing ? 'RAG 润色中…' : 'RAG + AI 润色图文'}
+                    </Button>
+                  </div>
+
+                  {newspicRagCount !== null && newspicRagCount > 0 && (
+                    <div className="wd-newspic-rag-note">
+                      已自动检索并参考知识库中 {newspicRagCount} 篇历史文章语调与素材。
+                    </div>
+                  )}
+
+                  <label className="wd-config-field">
+                    <span>图文标题（最多 64 字）</span>
+                    <Input
+                      value={newspicTitle}
+                      maxLength={64}
+                      onChange={e => setNewspicTitle(e.target.value)}
+                      placeholder="例如：周末探访广州老街区，这 6 个角落最出片"
+                    />
+                  </label>
+
+                  <label className="wd-config-field">
+                    <span>图文正文 / 配文</span>
+                    <Textarea
+                      rows={5}
+                      maxLength={2000}
+                      value={newspicContent}
+                      onChange={e => setNewspicContent(e.target.value)}
+                      placeholder="输入图文配文或要点，点击右上角「RAG + AI 润色图文」自动成稿…"
+                    />
+                  </label>
+
+                  <div className="wd-newspic-checks">
+                    <Checkbox checked={newspicOpenComment} onCheckedChange={setNewspicOpenComment}>
+                      开启读者留言
+                    </Checkbox>
+                    <Checkbox
+                      checked={newspicFansOnly}
+                      disabled={!newspicOpenComment}
+                      onCheckedChange={setNewspicFansOnly}
+                    >
+                      仅关注后可留言
+                    </Checkbox>
+                  </div>
+
+                  <div className="wd-newspic-picker">
+                    <div className="wd-newspic-picker-head">
+                      <strong>选择公众号图片素材（已选 {newspicImageIds.length}/20）</strong>
+                      <div className="wd-newspic-picker-actions">
+                        <Button variant="secondary" onClick={() => navigate('/wechat/materials')}>
+                          上传新图片素材
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={matLoading}
+                          onClick={() => void fetchMaterials(0, 'image')}
+                        >
+                          刷新图片库
+                        </Button>
+                      </div>
+                    </div>
+                    {matLoading && matItems.length === 0 ? (
+                      <div className="wd-loading"><div className="wd-spinner" /><p>加载公众号图片素材…</p></div>
+                    ) : matItems.length === 0 ? (
+                      <p className="wd-config-hint">暂未获取到图片素材，可先前往「素材管理」上传图片后刷新。</p>
+                    ) : (
+                      <div className="wd-newspic-grid">
+                        {matItems.map(item => {
+                          const idx = newspicImageIds.indexOf(item.media_id)
+                          const selected = idx >= 0
+                          const src = wxImg(item.url)
+                          return (
+                            <Button
+                              variant="plain"
+                              key={item.media_id}
+                              type="button"
+                              className={`wd-newspic-img-card${selected ? ' is-selected' : ''}`}
+                              onClick={() => toggleNewspicImage(item.media_id)}
+                            >
+                              {src ? <img src={src} alt={item.name} /> : <Image size={20} />}
+                              <span className="wd-newspic-img-badge">
+                                {selected ? <><Check size={11} /> {idx + 1}</> : '选择'}
+                              </span>
+                            </Button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="wd-newspic-submit">
+                    <Button
+                      variant="brand"
+                      disabled={newspicPushing || !newspicTitle.trim() || newspicImageIds.length === 0}
+                      onClick={() => void handlePushNewspic()}
+                    >
+                      {newspicPushing ? <Loader2 size={14} className="wd-spin" /> : <Send size={14} />}
+                      {newspicPushing ? '推送中…' : '推送小绿书草稿到微信'}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ════════════════════════════════════════
+                公众号默认发布与互动配置 Tab
+            ════════════════════════════════════════ */}
+            {tab === 'config' && (
+              <div className="wd-config-wrap">
+                <div className="wd-config-head">
+                  <h3>微信公众号默认发布配置</h3>
+                  <p>保存后将自动作为草稿推送、发图文（小绿书）及后台发表的默认参数。</p>
+                </div>
+
+                <div className="wd-config-grid">
+                  <label className="wd-config-field">
+                    <span>默认作者名</span>
+                    <Input
+                      value={wxConfig.defaultAuthor}
+                      maxLength={64}
+                      onChange={e => setWxConfig(prev => ({ ...prev, defaultAuthor: e.target.value }))}
+                      placeholder="例如：老东 / 编辑部"
+                    />
+                  </label>
+
+                  <label className="wd-config-field">
+                    <span>默认原文链接（选填）</span>
+                    <Input
+                      value={wxConfig.defaultContentSourceUrl}
+                      maxLength={500}
+                      onChange={e => setWxConfig(prev => ({ ...prev, defaultContentSourceUrl: e.target.value }))}
+                      placeholder="https://..."
+                    />
+                  </label>
+
+                  <label className="wd-config-field">
+                    <span>默认摘要前缀（选填）</span>
+                    <Input
+                      value={wxConfig.defaultDigestPrefix}
+                      maxLength={60}
+                      onChange={e => setWxConfig(prev => ({ ...prev, defaultDigestPrefix: e.target.value }))}
+                      placeholder="例如：【深度观察】"
+                    />
+                  </label>
+
+                  <label className="wd-config-field">
+                    <span>小绿书默认话题标签（选填）</span>
+                    <Input
+                      value={wxConfig.newspicDefaultTags}
+                      maxLength={120}
+                      onChange={e => setWxConfig(prev => ({ ...prev, newspicDefaultTags: e.target.value }))}
+                      placeholder="例如：#城市漫步 #广州大学"
+                    />
+                  </label>
+
+                  <label className="wd-config-field">
+                    <span>发表时默认留言范围</span>
+                    <SelectField
+                      value={wxConfig.commentMode}
+                      onChange={e => setWxConfig(prev => ({ ...prev, commentMode: e.target.value as WechatCommentMode }))}
+                    >
+                      <option value="keep">保持草稿现状</option>
+                      <option value="all">所有人可留言</option>
+                      <option value="fans">仅关注者可留言</option>
+                      <option value="off">关闭留言</option>
+                    </SelectField>
+                  </label>
+                </div>
+
+                <div className="wd-config-toggles">
+                  <Checkbox
+                    checked={wxConfig.declareOriginal}
+                    onCheckedChange={checked => setWxConfig(prev => ({ ...prev, declareOriginal: checked }))}
+                  >
+                    发表时默认开启「声明原创」
+                  </Checkbox>
+                  <Checkbox
+                    checked={wxConfig.enableAllAds}
+                    onCheckedChange={checked => setWxConfig(prev => ({ ...prev, enableAllAds: checked }))}
+                  >
+                    发表时默认开启「流量主全部广告」
+                  </Checkbox>
+                  <Checkbox
+                    checked={wxConfig.needOpenComment}
+                    onCheckedChange={checked => setWxConfig(prev => ({ ...prev, needOpenComment: checked }))}
+                  >
+                    新建草稿 / 小绿书默认开启留言
+                  </Checkbox>
+                  <Checkbox
+                    checked={wxConfig.onlyFansCanComment}
+                    disabled={!wxConfig.needOpenComment}
+                    onCheckedChange={checked => setWxConfig(prev => ({ ...prev, onlyFansCanComment: checked }))}
+                  >
+                    新建草稿 / 小绿书默认仅粉丝可留言
+                  </Checkbox>
+                </div>
+
+                <div className="wd-config-actions">
+                  <Button variant="brand" disabled={wxConfigSaving} onClick={() => void handleSaveWxConfig()}>
+                    {wxConfigSaving ? '保存中…' : '保存公众号配置'}
+                  </Button>
+                </div>
+              </div>
             )}
 
             <footer className="wd-board-footer">

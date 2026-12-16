@@ -29,6 +29,8 @@ import {
 } from "../db.ts"
 import { logger } from "../logger.ts"
 import { authMiddleware } from "../authMiddleware.ts"
+import { getDecryptedPlatformCookies } from "../platformSessionStore.ts"
+import { retrieveRelevant } from "../rag.ts"
 import { markArticleCalendarPublished } from "../editorialCalendarStore.ts"
 import { hasArticleApiKey } from "../utils/providerKeys.ts"
 
@@ -423,6 +425,20 @@ router.post("/article-metadata", async (req, res) => {
   }
 
   try {
+    let ragHint = ""
+    try {
+      const hits = await retrieveRelevant(`${title} ${content.slice(0, 200)}`, {
+        topK: 2,
+        aiConfig,
+        userId: req.user!.id,
+        scoreThreshold: 0.35,
+      })
+      if (hits.length > 0) {
+        ragHint = `\n\n参考创作者知识库历史语调与主题：\n${hits.map(h => `- 《${h.articleTitle || h.articleId}》：${h.content.slice(0, 120)}`).join("\n")}`
+      }
+    } catch {
+      // RAG 降级跳过
+    }
     const { complete } = createArticleModel(aiConfig)
     const response = await complete({
       messages: [
@@ -432,7 +448,7 @@ router.post("/article-metadata", async (req, res) => {
         },
         {
           role: "user",
-          content: `基于这篇长文，生成小红书最终发布信息。要求：标题准确、有吸引力；摘要不超过60字；topics 生成3到5个高相关中文话题词，不带#，不要虚构事实。\n\n标题：${title}\n\n正文：${content}\n\n返回格式：{"title":"", "summary":"", "topics":[""]}`,
+          content: `基于这篇长文，生成小红书最终发布信息。要求：标题准确、有吸引力；摘要不超过60字；topics 生成3到5个高相关中文话题词，不带#，不要虚构事实。${ragHint}\n\n标题：${title}\n\n正文：${content}\n\n返回格式：{"title":"", "summary":"", "topics":[""]}`,
         },
       ],
       temperature: 0.5,
@@ -450,8 +466,10 @@ router.post("/article-metadata", async (req, res) => {
 })
 
 router.post("/publish", async (req, res) => {
-  const cookies = parseCookies(req.body?.cookies)
-  if (!cookies) return res.status(401).json({ error: "未提供小红书 Cookie，请先在用户页绑定账号" })
+  const cookies = parseCookies(req.body?.cookies) ?? getDecryptedPlatformCookies(req.user!.id, "xiaohongshu")
+  if (!cookies || cookies.length === 0) {
+    return res.status(401).json({ error: "未连接小红书账号，请先在「账号与资产」扫码、验证码登录或导入 Cookie" })
+  }
 
   const contentType = parseContentType(req.body?.contentType)
   if (!contentType) return res.status(400).json({ error: "仅支持图文笔记或长文" })

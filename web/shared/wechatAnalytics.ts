@@ -6,6 +6,38 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
 }, "日期不正确")
 const percent = z.number().finite().min(0).max(100)
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+const fanDailySchema = z.object({
+  date,
+  newFans: count,
+  unfollowFans: count,
+  netFans: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+  cumulateFans: count,
+})
+
+const fansSummarySchema = z.object({
+  totalFans: count,
+  newFans: count,
+  unfollowFans: count,
+  netFans: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+  daily: z.array(fanDailySchema).max(366).default([]),
+})
+
+const interactionSummarySchema = z.object({
+  likes: count.default(0),
+  wows: count.default(0),
+  comments: count.default(0),
+  messages: count.default(0),
+})
+
+const accountMetaSchema = z.object({
+  serviceType: z.string().max(40).optional(),
+  verifyStatus: z.string().max(40).optional(),
+  massSendLeft: count.optional(),
+  draftCount: count.optional(),
+  publishedCount: count.optional(),
+  newMessagesCount: count.optional(),
+})
+
 export const wechatAnalyticsSchema = z.object({
   version: z.literal(1),
   source: z.literal("wechat-browser"),
@@ -29,12 +61,18 @@ export const wechatAnalyticsSchema = z.object({
       publishedArticles: count,
     })).max(366),
   }).default({ daily: [] }),
+  fans: fansSummarySchema.optional(),
+  interaction: interactionSummarySchema.optional(),
+  accountMeta: accountMetaSchema.optional(),
   articles: z.array(z.object({
     id: z.string().regex(/^\d+_\d+$/),
     title: z.string().trim().min(1).max(300),
     publishedAt: date,
     reads: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     shareOfReads: percent,
+    likes: count.optional(),
+    wows: count.optional(),
+    comments: count.optional(),
     localArticleId: z.string().max(160).nullable().optional(),
   })).min(1).max(500),
 }).superRefine((value, context) => {

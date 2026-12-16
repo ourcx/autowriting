@@ -20,7 +20,12 @@ router.use(authMiddleware)
 
 const settingsSchema = z.object({
   keepAliveEnabled: z.boolean().optional(),
-  keepAliveIntervalHours: z.union([z.literal(3), z.literal(6), z.literal(12), z.literal(24)]).optional(),
+  keepAliveIntervalHours: z.union([
+    z.literal(5),
+    z.literal(8),
+    z.literal(12),
+    z.literal(24),
+  ]).optional(),
 }).strict()
 
 router.get("/", (req, res) => {
@@ -101,7 +106,7 @@ router.post("/keepalive", async (req, res) => {
 router.patch("/settings", (req, res) => {
   const parsed = settingsSchema.safeParse(req.body)
   if (!parsed.success) {
-    res.status(400).json({ error: "保活设置参数无效（支持 3 / 6 / 12 / 24 小时）" })
+    res.status(400).json({ error: "保活设置参数无效（支持 5 / 8 / 12 / 24 小时，均自带随机波动）" })
     return
   }
   try {

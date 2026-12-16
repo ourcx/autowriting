@@ -14,6 +14,7 @@ import { createHash } from 'crypto'
 import { marked } from 'marked'
 import { logger } from '../logger.js'
 import { authMiddleware } from '../authMiddleware.js'
+import { getDecryptedPlatformCookies } from '../platformSessionStore.ts'
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { prepareToutiaoCoverFile } from '../utils/toutiaoCover.ts'
 import { chooseToutiaoNoCover, submitToutiaoArticle } from '../utils/toutiaoPublish.ts'
@@ -144,12 +145,19 @@ const accountRequests = new Map()
 
 function parseCookies(req) {
   const raw = req.body?.cookies
-  if (!raw) return null
-  try {
-    const cookies = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (!Array.isArray(cookies) || cookies.length === 0) return null
-    return cookies
-  } catch { return null }
+  if (raw) {
+    try {
+      const cookies = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (Array.isArray(cookies) && cookies.length > 0) return cookies
+    } catch {
+      // fall through to hosted session
+    }
+  }
+  if (req.user?.id) {
+    const hosted = getDecryptedPlatformCookies(req.user.id, 'toutiao')
+    if (hosted && hosted.length > 0) return hosted
+  }
+  return null
 }
 
 function normalizeCookies(cookies) {

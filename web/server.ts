@@ -30,7 +30,9 @@ import agentRouter from "./server/routes/agent.ts"
 import creatorProfileRouter from "./server/routes/creatorProfile.ts"
 import wechatAnalyticsRouter from "./server/routes/wechatAnalytics.ts"
 import wechatSessionRouter from "./server/routes/wechatSession.ts"
+import platformSessionRouter from "./server/routes/platformSession.ts"
 import { startWechatSessionKeepAliveWorker } from "./server/wechatSessionManager.ts"
+import { startDashboardAutoRefreshWorker } from "./server/dashboardAgentService.ts"
 import radarRouter from "./server/routes/radar.ts"
 import calendarRouter from "./server/routes/calendar.ts"
 import { validateArticleId } from "./server/articleIdMiddleware.ts"
@@ -134,6 +136,7 @@ app.use("/api/agent", agentRouter)
 app.use("/api/creator-profile", creatorProfileRouter)
 app.use("/api/wechat-analytics", wechatAnalyticsRouter)
 app.use("/api/wechat-session", wechatSessionRouter)
+app.use("/api/platform-session", platformSessionRouter)
 app.use("/api/radar", radarRouter)
 app.use("/api/calendar", calendarRouter)
 app.use("/api/admin", adminRouter)
@@ -209,6 +212,7 @@ for (const t of BUILTIN_TEMPLATES_DATA) { upsertTemplate(t) }
 console.log(`[DB] 内置模板已同步（${BUILTIN_TEMPLATES_DATA.length} 个）`)
 seedBuiltinPrompts()
 startWechatSessionKeepAliveWorker()
+startDashboardAutoRefreshWorker()
 
 app.listen(Number(PORT), HOST, () => {
   logger.info("SERVER", "服务启动成功", { host: HOST, port: PORT, projectRoot: PROJECT_ROOT, draftsDir: DRAFTS_DIR, dbPath: `${CACHE_DIR}/../app.db` })

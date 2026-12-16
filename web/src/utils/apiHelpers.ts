@@ -395,13 +395,45 @@ export interface WechatAnalyticsState {
   message?: string
 }
 
+export interface DashboardAutoRefreshConfig {
+  enabled: boolean
+  intervalHours: number
+  autoAgentInsight: boolean
+}
+
+export interface DashboardAgentInsight {
+  summary: string
+  highlights: string[]
+  opportunities: string[]
+  ragConnections: Array<{ title: string; note: string }>
+  nextTopics: Array<{ title: string; reason: string }>
+  ragUsedCount: number
+  agentModelUsed: boolean
+  snapshotCollectedAt: string | null
+  generatedAt: string
+}
+
 export interface WechatAnalyticsResponse {
   snapshots: WechatAnalyticsSnapshot[]
   state: WechatAnalyticsState
+  autoConfig?: DashboardAutoRefreshConfig
+  agentInsight?: DashboardAgentInsight | null
 }
 
 export async function fetchWechatAnalytics(): Promise<WechatAnalyticsResponse> {
   return (await axios.get("/api/wechat-analytics")).data
+}
+
+export async function updateWechatAnalyticsAutoConfig(
+  patch: Partial<DashboardAutoRefreshConfig>,
+): Promise<DashboardAutoRefreshConfig> {
+  return (await axios.put("/api/wechat-analytics/auto-config", patch)).data
+}
+
+export async function generateWechatAgentInsight(
+  aiConfig?: Record<string, unknown>,
+): Promise<DashboardAgentInsight> {
+  return (await axios.post("/api/wechat-analytics/agent-insight", { aiConfig }, { timeout: 60000 })).data
 }
 
 export async function importWechatAnalytics(snapshot: WechatAnalyticsSnapshot): Promise<WechatAnalyticsSnapshot> {
@@ -413,6 +445,37 @@ import type {
   WechatQrStartResponse,
   WechatSessionPublicStatus,
 } from "../../shared/wechatSession"
+import type { WechatPublishConfig } from "../../shared/wechatPublish"
+
+export async function fetchWechatPublishConfig(): Promise<WechatPublishConfig> {
+  return (await axios.get<WechatPublishConfig>("/api/wechat/publish-config")).data
+}
+
+export async function saveWechatPublishConfig(config: WechatPublishConfig): Promise<WechatPublishConfig> {
+  return (await axios.put<WechatPublishConfig>("/api/wechat/publish-config", config)).data
+}
+
+export async function composeWechatNewspic(input: {
+  topic: string
+  rawNotes: string
+  imageCount: number
+  aiConfig?: Record<string, unknown>
+}): Promise<{ title: string; content: string; tags: string[]; ragUsedCount: number }> {
+  return (await axios.post("/api/wechat/newspic/compose", input, { timeout: 60000 })).data
+}
+
+export async function pushWechatNewspicDraft(
+  input: {
+    title: string
+    content: string
+    imageMediaIds: string[]
+    needOpenComment: boolean
+    onlyFansCanComment: boolean
+  },
+  headers: Record<string, string>,
+): Promise<{ mediaId: string; imageCount: number }> {
+  return (await axios.post("/api/wechat/newspic/draft", input, { headers, timeout: 25000 })).data
+}
 
 export async function fetchWechatSessionStatus(): Promise<WechatSessionPublicStatus> {
   const response = await axios.get<{ session: WechatSessionPublicStatus }>("/api/wechat-session")
@@ -469,10 +532,68 @@ export async function deleteWechatSession(): Promise<WechatSessionPublicStatus> 
   return response.data.session
 }
 
+import type {
+  HostedPlatform,
+  PlatformQrPollResponse,
+  PlatformQrStartResponse,
+  PlatformSessionPublicStatus,
+  PlatformSmsSendResponse,
+  PlatformSmsVerifyResponse,
+} from "../../shared/platformSession"
+
+export async function fetchPlatformSessionStatus(platform: HostedPlatform): Promise<PlatformSessionPublicStatus> {
+  const response = await axios.get<{ session: PlatformSessionPublicStatus }>(`/api/platform-session/${platform}`)
+  return response.data.session
+}
+
+export async function startPlatformQrLogin(platform: HostedPlatform): Promise<PlatformQrStartResponse> {
+  const response = await axios.post<PlatformQrStartResponse>(`/api/platform-session/${platform}/qr/start`, {}, { timeout: 35000 })
+  return response.data
+}
+
+export async function pollPlatformQrLogin(platform: HostedPlatform, loginId: string): Promise<PlatformQrPollResponse> {
+  const response = await axios.get<PlatformQrPollResponse>(`/api/platform-session/${platform}/qr/${encodeURIComponent(loginId)}`)
+  return response.data
+}
+
+export async function cancelPlatformQrLogin(platform: HostedPlatform, loginId: string): Promise<void> {
+  await axios.post(`/api/platform-session/${platform}/qr/${encodeURIComponent(loginId)}/cancel`)
+}
+
+export async function sendPlatformSmsCode(platform: HostedPlatform, phone: string): Promise<PlatformSmsSendResponse> {
+  const response = await axios.post<PlatformSmsSendResponse>(`/api/platform-session/${platform}/sms/send`, { phone }, { timeout: 35000 })
+  return response.data
+}
+
+export async function verifyPlatformSmsCode(
+  platform: HostedPlatform,
+  loginId: string,
+  code: string,
+): Promise<PlatformSmsVerifyResponse> {
+  const response = await axios.post<PlatformSmsVerifyResponse>(
+    `/api/platform-session/${platform}/sms/verify`,
+    { loginId, code },
+    { timeout: 25000 },
+  )
+  return response.data
+}
+
+export async function deletePlatformSession(platform: HostedPlatform): Promise<PlatformSessionPublicStatus> {
+  const response = await axios.delete<{ session: PlatformSessionPublicStatus }>(`/api/platform-session/${platform}`)
+  return response.data.session
+}
+
 export async function collectWechatAnalytics(
   cookies?: string,
-): Promise<{ snapshot: WechatAnalyticsSnapshot; state: WechatAnalyticsState }> {
-  const payload = cookies ? { cookies } : { useServerSession: true }
+  aiConfig?: Record<string, unknown>,
+): Promise<{
+  snapshot: WechatAnalyticsSnapshot
+  state: WechatAnalyticsState
+  agentInsight?: DashboardAgentInsight | null
+}> {
+  const payload = cookies
+    ? { cookies, ...(aiConfig ? { aiConfig } : {}) }
+    : { useServerSession: true, ...(aiConfig ? { aiConfig } : {}) }
   return (await axios.post("/api/wechat-analytics/collect", payload)).data
 }
 
@@ -1054,6 +1175,38 @@ export async function testAIConnection(cfg: AIConfig): Promise<{ ok: boolean; ms
 }
 
 /** 样式管理统一复用登录请求；未填写本地密钥时保留服务端配置。 */
+export async function optimizeWechatCss(
+  css: string,
+  minify = false,
+): Promise<{
+  css: string
+  valid: boolean
+  warnings: string[]
+  stats: { inputBytes: number; outputBytes: number; elapsedMs: number }
+}> {
+  const response = await axios.post("/api/style/optimize-css", { css, minify })
+  return response.data as {
+    css: string
+    valid: boolean
+    warnings: string[]
+    stats: { inputBytes: number; outputBytes: number; elapsedMs: number }
+  }
+}
+
+export async function recommendArticleStyles(
+  query: string,
+  aiConfig?: Record<string, unknown>,
+): Promise<{
+  recommendations: Array<{ id: string; name: string; reason: string }>
+  ragUsedCount: number
+}> {
+  const response = await axios.post("/api/recommend-style", { query, aiConfig }, { timeout: 45000 })
+  return response.data as {
+    recommendations: Array<{ id: string; name: string; reason: string }>
+    ragUsedCount: number
+  }
+}
+
 export async function generateArticleStyle(prompt: string, baseCSS: string, aiConfig: AIConfig): Promise<string> {
   const { data } = await postArticleModel<{ css: string }>("/api/generate-style", {
     prompt, baseCSS, ...(isLocalApiKeyConfigured(aiConfig) ? { aiConfig: aiRequestConfig(aiConfig) } : {}),
@@ -1295,11 +1448,33 @@ export async function readRadarSourceUrl(url: string): Promise<{
   }
 }
 
+export interface RadarAutoConfig {
+  enabled: boolean
+  intervalMinutes: number
+  autoAgentAnalyze: boolean
+  lastAutoRunAt?: string | null
+}
+
+export interface RadarRagReference {
+  title: string
+  score: number
+  snippet: string
+}
+
+export async function updateRadarAutoConfig(patch: Partial<RadarAutoConfig>): Promise<RadarAutoConfig> {
+  const response = await axios.put("/api/radar/auto-config", patch)
+  return response.data as RadarAutoConfig
+}
+
 export async function fetchRadarPitches(): Promise<{
   pitches: RadarPitchCard[]
   scannedAt: string | null
   fetchedCount: number
   usedKeywords?: string[]
+  agentAnalyzed?: boolean
+  ragUsedCount?: number
+  ragReferences?: RadarRagReference[]
+  autoConfig?: RadarAutoConfig
   notice?: string
 }> {
   const response = await axios.get("/api/radar/pitches")
@@ -1308,11 +1483,15 @@ export async function fetchRadarPitches(): Promise<{
     scannedAt: string | null
     fetchedCount: number
     usedKeywords?: string[]
+    agentAnalyzed?: boolean
+    ragUsedCount?: number
+    ragReferences?: RadarRagReference[]
+    autoConfig?: RadarAutoConfig
     notice?: string
   }
 }
 
-export async function scanRadarTopics(aiConfig?: Record<string, unknown>): Promise<{
+export async function scanRadarTopics(aiConfig?: Record<string, unknown>, useAgent = true): Promise<{
   pitches: RadarPitchCard[]
   scannedAt: string
   fetchedCount: number
@@ -1321,11 +1500,14 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>): Promi
   hotBoardCount?: number
   rssCount?: number
   usedKeywords?: string[]
+  agentAnalyzed?: boolean
+  ragUsedCount?: number
+  ragReferences?: RadarRagReference[]
   notice?: string
 }> {
   const response = await axios.post(
     "/api/radar/scan",
-    { aiConfig },
+    { aiConfig, useAgent },
     { timeout: 60000 },
   )
   return response.data as {
@@ -1337,6 +1519,9 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>): Promi
     hotBoardCount?: number
     rssCount?: number
     usedKeywords?: string[]
+    agentAnalyzed?: boolean
+    ragUsedCount?: number
+    ragReferences?: RadarRagReference[]
     notice?: string
   }
 }

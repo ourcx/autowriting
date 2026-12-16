@@ -10,13 +10,15 @@ import {
   X,
   Moon,
   Sun,
+  Sparkles,
+  Search,
 } from "lucide-react"
 import Button from "../../components/Button/Button"
 import { Input, Textarea } from "../../components/FormControls/FormControls"
 import { toast, showConfirm } from "../../components/Toast/Toast"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
-import { generateArticleStyle, extractErrorMessage } from "../../utils/apiHelpers"
-import { loadAIConfig } from "../../utils/aiConfig"
+import { generateArticleStyle, optimizeWechatCss, recommendArticleStyles, extractErrorMessage } from "../../utils/apiHelpers"
+import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
 import {
   type TemplateItem,
   fetchAllTemplates,
@@ -67,6 +69,11 @@ export default function StyleEditor() {
   const [previewMode, setPreviewMode] = useState<"article" | "components">("article")
   const [previewViewport, setPreviewViewport] = useState<"mobile" | "wide">("mobile")
   const [previewDarkMode, setPreviewDarkMode] = useState(false)
+  const [styleQuery, setStyleQuery] = useState("")
+  const [recommending, setRecommending] = useState(false)
+  const [optimizingCss, setOptimizingCss] = useState(false)
+  const [ragRecs, setRagRecs] = useState<Array<{ id: string; name: string; reason: string }>>([])
+  const [ragRecCount, setRagRecCount] = useState(0)
 
   const styleElRef = useRef<HTMLStyleElement | null>(null)
   const cssTextareaRef = useRef<HTMLTextAreaElement>(null)
@@ -278,6 +285,50 @@ export default function StyleEditor() {
     }
   }
 
+  const handleOptimizeCss = async () => {
+    if (optimizingCss || !editCss.trim()) return
+    setOptimizingCss(true)
+    try {
+      const res = await optimizeWechatCss(editCss, false)
+      setEditCss(res.css)
+      setIsDirty(true)
+      if (res.warnings.length > 0) {
+        toast.warn(`清洗完成（${res.stats.elapsedMs}ms），提醒：${res.warnings[0]}`)
+      } else {
+        toast.success(`微信 CSS 校验通过并已规范化（${res.stats.elapsedMs}ms）`)
+      }
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "CSS 清洗校验失败"))
+    } finally {
+      setOptimizingCss(false)
+    }
+  }
+
+  const handleRagRecommend = async () => {
+    if (recommending) return
+    setRecommending(true)
+    try {
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const res = await recommendArticleStyles(styleQuery.trim() || "结合我的知识库历史文章推荐最适合的公众号排版样式", aiPayload)
+      setRagRecs(res.recommendations)
+      setRagRecCount(res.ragUsedCount)
+      if (res.recommendations[0]) {
+        setSelectedId(res.recommendations[0].id)
+      }
+      toast.success(
+        res.ragUsedCount > 0
+          ? `已结合 ${res.ragUsedCount} 篇 RAG 知识库文章推荐 ${res.recommendations.length} 款样式`
+          : `已为你推荐 ${res.recommendations.length} 款样式`,
+      )
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "RAG 样式推荐失败"))
+    } finally {
+      setRecommending(false)
+    }
+  }
+
   return (
     <WorkspaceLayout activePath="/styles" breadcrumb="样式库">
       <div className="se-page">
@@ -288,6 +339,10 @@ export default function StyleEditor() {
             </div>
             <div className="ws-page-actions">
               {isDirty && <span className="se-unsaved" role="status">未保存</span>}
+              <Button variant="secondary" onClick={() => void handleRagRecommend()} disabled={recommending || aiGenerating}>
+                {recommending ? <Loader2 size={14} className="se-spin" /> : <Sparkles size={14} />}
+                {recommending ? "RAG 匹配中…" : "RAG 推荐样式"}
+              </Button>
               {!isBuiltin && (
                 <>
                   <Button variant="ghost" onClick={handleClone} disabled={aiGenerating} title="复制当前样式">
@@ -316,11 +371,46 @@ export default function StyleEditor() {
             {/* Column 1: 样式模板 */}
             <aside className="se-col se-col--list" aria-label="样式模板列表">
               <div className="se-col-head">
-                <h2 className="se-col-title">样式模板</h2>
+                <h2 className="se-col-title">样式模板（{templates.length}）</h2>
               </div>
+              <div className="se-list-search">
+                <Search size={13} />
+                <Input
+                  value={styleQuery}
+                  onChange={e => setStyleQuery(e.target.value)}
+                  placeholder="搜索风格、行业或颜色…"
+                  aria-label="搜索样式模板"
+                />
+              </div>
+              {ragRecs.length > 0 && (
+                <div className="se-rag-rec-box">
+                  <div className="se-rag-rec-head">
+                    <span>RAG 智能推荐{ragRecCount > 0 ? `（参考 ${ragRecCount} 篇）` : ""}</span>
+                    <Button variant="plain" onClick={() => setRagRecs([])} aria-label="收起推荐">
+                      <X size={12} />
+                    </Button>
+                  </div>
+                  {ragRecs.map(rec => (
+                    <Button
+                      key={rec.id}
+                      variant="plain"
+                      className={`se-rag-rec-item${selectedId === rec.id ? " is-active" : ""}`}
+                      onClick={() => setSelectedId(rec.id)}
+                    >
+                      <strong>{rec.name}</strong>
+                      <small>{rec.reason}</small>
+                    </Button>
+                  ))}
+                </div>
+              )}
               <div className="se-list-scroll">
                 {TEMPLATE_CATEGORIES.map(cat => {
-                  const groupItems = templates.filter(t => getTemplateCategory(t.id, t.isBuiltin) === cat.id)
+                  const kw = styleQuery.trim().toLowerCase()
+                  const groupItems = templates.filter(t => {
+                    if (getTemplateCategory(t.id, t.isBuiltin) !== cat.id) return false
+                    if (!kw) return true
+                    return `${t.name} ${t.desc} ${t.id} ${cat.label}`.toLowerCase().includes(kw)
+                  })
                   if (groupItems.length === 0) return null
                   return (
                     <div key={cat.id} className="se-list-group">
@@ -372,6 +462,16 @@ export default function StyleEditor() {
                   )}
                 </div>
                 <div className="se-col-head-right">
+                  <Button
+                    variant="plain"
+                    className="se-ai-trigger"
+                    disabled={optimizingCss || !editCss.trim()}
+                    onClick={() => void handleOptimizeCss()}
+                    title="使用 Rust lightningcss 校验并清洗微信不兼容 CSS"
+                  >
+                    {optimizingCss ? <Loader2 size={12} className="se-spin" /> : <Check size={12} />}
+                    清洗校验
+                  </Button>
                   <Button
                     variant="plain"
                     className={`se-ai-trigger${aiPanelOpen ? " is-open" : ""}`}

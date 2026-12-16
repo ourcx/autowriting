@@ -10,11 +10,16 @@ import { recordTokenUsage, getEffectivePrompt } from '../db.js'
 import { authMiddleware } from '../authMiddleware.ts'
 import { hasArticleApiKey } from '../utils/providerKeys.ts'
 import { logger } from '../logger.ts'
+import { retrieveRelevant } from '../rag.ts'
+import { BUILTIN_TEMPLATES_DATA } from '../builtinTemplates.ts'
+import { sanitizeWechatCss } from '../utils/wechatCssEngine.ts'
 
 const router = Router()
 router.use('/generate-style', authMiddleware)
 router.use('/enhance-layout', authMiddleware)
 router.use('/title-lab', authMiddleware)
+router.use('/recommend-style', authMiddleware)
+router.use('/style/optimize-css', authMiddleware)
 
 // 内置 system prompt（当数据库中没有自定义版本时使用）
 const BUILTIN_STYLE_SYSTEM_PROMPT = `你是一名专业的微信公众号 CSS 设计师，专门为微信公众号文章设计高质量排版样式。
@@ -94,9 +99,24 @@ router.post('/generate-style', async (req, res) => {
     const stylePromptData = getEffectivePrompt('prompt-style-generate')
     const systemPrompt = stylePromptData?.content || BUILTIN_STYLE_SYSTEM_PROMPT
 
+    let ragToneHint = ''
+    try {
+      const hits = await retrieveRelevant(String(prompt).slice(0, 200), {
+        topK: 2,
+        aiConfig,
+        userId: req.user?.id,
+        scoreThreshold: 0.3,
+      })
+      if (hits.length > 0) {
+        ragToneHint = `\n\n**创作者 RAG 知识库历史文章调性参考**：\n${hits.map(h => `- 《${h.articleTitle || h.articleId}》：${h.content.slice(0, 100)}`).join('\n')}`
+      }
+    } catch {
+      // RAG 降级跳过
+    }
+
     const userPrompt = `请根据以下风格要求生成微信公众号文章的 CSS 样式：
 
-**风格描述**：${prompt}
+**风格描述**：${prompt}${ragToneHint}
 
 ${baseCSS ? `**参考已有样式**（理解其颜色体系，按新风格重新生成，不要照抄）：
 \`\`\`css
@@ -131,13 +151,14 @@ ${baseCSS.slice(0, 2000)}
     }
 
     const css = response.data.choices?.[0]?.message?.content?.trim() || ''
-    const cleanCss = css
+    const rawCleanCss = css
       .replace(/^```css\s*/i, '')
       .replace(/^```\s*/i, '')
       .replace(/\s*```\s*$/i, '')
       .trim()
+    const optimized = sanitizeWechatCss(rawCleanCss)
 
-    res.json({ css: cleanCss })
+    res.json({ css: optimized.css || rawCleanCss, warnings: optimized.warnings, stats: optimized.stats })
   } catch (err) {
     logger.error('STYLE', '样式生成失败', { error: err instanceof Error ? err.message : String(err) })
     const message =
@@ -388,6 +409,101 @@ router.post('/title-lab', async (req, res) => {
       || (err instanceof Error ? err.message : '标题生成失败')
     res.status(500).json({ error: message })
   }
+})
+
+// ── POST /api/recommend-style（结合 RAG 知识库推荐最匹配的排版样式） ─────────
+router.post('/recommend-style', async (req, res) => {
+  try {
+    const query = String(req.body?.query || '深度专栏 公众号文章 风格').trim()
+    const aiConfig = resolveEffectiveAIConfig({
+      role: req.user.role,
+      requestConfig: req.body?.aiConfig,
+      requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+    })
+
+    let ragHits: Array<{ title: string; snippet: string }> = []
+    try {
+      const hits = await retrieveRelevant(query.slice(0, 220), {
+        topK: 4,
+        aiConfig,
+        userId: req.user?.id,
+        scoreThreshold: 0.25,
+      })
+      ragHits = hits.map(h => ({
+        title: h.articleTitle || h.articleId || '历史文章',
+        snippet: h.content.replace(/\s+/g, ' ').trim().slice(0, 120),
+      }))
+    } catch {
+      // RAG 降级跳过
+    }
+
+    const catalog = BUILTIN_TEMPLATES_DATA.map(t => `${t.id} | ${t.name} | ${t.desc}`).join('\n')
+    const fallbackIds = ['editorial-emerald', 'silicon-valley', 'song-dynasty']
+    const fallbackRecs = fallbackIds
+      .map(id => BUILTIN_TEMPLATES_DATA.find(t => t.id === id))
+      .filter((t): t is NonNullable<typeof t> => Boolean(t))
+      .map(t => ({ id: t.id, name: t.name, reason: t.desc }))
+
+    if (!hasArticleApiKey(aiConfig) && aiConfig.articleProvider !== 'maas') {
+      return res.json({ recommendations: fallbackRecs, ragUsedCount: ragHits.length })
+    }
+
+    const { complete } = createArticleModel(aiConfig)
+    const response = await complete({
+      messages: [
+        { role: 'system', content: '你是公众号视觉总监。只输出纯 JSON 数组，不要 Markdown 代码块。' },
+        {
+          role: 'user',
+          content: [
+            `请根据用户需求与 RAG 知识库历史内容，从下方样式目录中挑选最契合的 3 款样式：`,
+            `用户描述：${query}`,
+            ragHits.length > 0 ? `RAG 知识库历史文章调性：\n${ragHits.map((h, i) => `${i + 1}. 《${h.title}》：${h.snippet}`).join('\n')}` : '',
+            `可选样式目录（id | 名称 | 简介）：\n${catalog}`,
+            `返回 JSON 数组：[{"id":"样式id","name":"样式名","reason":"<=35字推荐理由"}]`,
+          ].filter(Boolean).join('\n\n'),
+        },
+      ],
+      temperature: 0.4,
+      stream: false,
+    })
+
+    const raw = response.data.choices?.[0]?.message?.content || ''
+    const match = raw.match(/\[[\s\S]*\]/)
+    if (match) {
+      const parsed = JSON.parse(match[0]) as Array<Record<string, unknown>>
+      const valid = parsed
+        .map(item => {
+          const found = BUILTIN_TEMPLATES_DATA.find(t => t.id === String(item.id || ''))
+          if (!found) return null
+          return {
+            id: found.id,
+            name: found.name,
+            reason: String(item.reason || found.desc).slice(0, 80),
+          }
+        })
+        .filter((x): x is { id: string; name: string; reason: string } => Boolean(x))
+        .slice(0, 3)
+      if (valid.length > 0) {
+        return res.json({ recommendations: valid, ragUsedCount: ragHits.length })
+      }
+    }
+
+    res.json({ recommendations: fallbackRecs, ragUsedCount: ragHits.length })
+  } catch (err) {
+    logger.warn('STYLE', 'RAG 样式推荐失败', { error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: '样式推荐失败，请稍后重试' })
+  }
+})
+
+// ── POST /api/style/optimize-css（Rust lightningcss 微信 CSS 清洗与校验） ────
+router.post('/style/optimize-css', (req, res) => {
+  const css = typeof req.body?.css === 'string' ? req.body.css : ''
+  const minify = req.body?.minify === true
+  if (!css.trim()) {
+    return res.status(400).json({ error: '缺少 CSS 内容' })
+  }
+  const result = sanitizeWechatCss(css, { minify })
+  res.json(result)
 })
 
 export default router

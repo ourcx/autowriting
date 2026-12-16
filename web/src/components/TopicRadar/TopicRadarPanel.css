@@ -19,10 +19,9 @@
 }
 
 .trp-layout {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .trp-panel {
@@ -33,13 +32,28 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* ── Left Column: 关注词 ─────────────────────────────────────────────── */
+/* ── Top Bar: 关注词与订阅源（单排横向流式布局） ──────────────────────── */
 
 .trp-sources-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px 18px 20px;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.trp-sources-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.trp-sources-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .trp-panel-head {
@@ -89,6 +103,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 240px;
+  max-width: 340px;
+  flex: 1;
 }
 
 .trp-input {
@@ -147,20 +164,20 @@
 
 .trp-source-list {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .trp-source-item {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 4px 2px 2px;
   border: 1px solid var(--color-hairline-soft);
-  border-radius: var(--rounded-sm);
+  border-radius: var(--rounded-pill);
   background: var(--color-surface);
   transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
@@ -240,9 +257,10 @@
 
 .trp-presets-block {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--color-hairline-soft);
 }
 
@@ -791,6 +809,57 @@
   color: var(--color-body);
   font-size: 13px;
   line-height: 1.55;
+}
+
+.trp-auto-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--color-hairline-soft);
+  font-size: 12.5px;
+}
+
+.trp-auto-controls select {
+  width: auto;
+  min-width: 96px;
+  min-height: 30px;
+  padding: 0 24px 0 8px;
+  font-size: 12px;
+}
+
+.trp-agent-pill,
+.trp-rag-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--rounded-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.trp-agent-pill {
+  background: var(--brand-50);
+  color: var(--brand-800);
+  border: 1px solid var(--brand-200);
+}
+
+.trp-rag-pill {
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+}
+
+.trp-pitch-rag {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--rounded-xs);
+  background: #f5f7ff;
+  border: 1px solid #dbe4ff;
+  color: #3730a3;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .trp-real-source-link {

@@ -14,6 +14,12 @@ import { distillWinningRules, mergeDistilledRulesIntoProfile } from "../../share
 import { wechatAnalyticsSchema } from "../../shared/wechatAnalytics.ts"
 import { parseWechatCookieJson } from "../utils/platformCookies.ts"
 import { getDecryptedWechatSessionCookies } from "../wechatSessionStore.ts"
+import {
+  generateDashboardAgentInsight,
+  getCachedDashboardAgentInsight,
+  getDashboardAutoConfig,
+  saveDashboardAutoConfig,
+} from "../dashboardAgentService.ts"
 
 const router = Router()
 router.use(authMiddleware)
@@ -21,7 +27,38 @@ router.get("/", (req, res) => {
   res.json({
     snapshots: getWechatAnalyticsSnapshots(req.user.id),
     state: getWechatAnalyticsState(req.user.id),
+    autoConfig: getDashboardAutoConfig(req.user.id),
+    agentInsight: getCachedDashboardAgentInsight(req.user.id),
   })
+})
+
+router.get("/auto-config", (req, res) => {
+  res.json(getDashboardAutoConfig(req.user.id))
+})
+
+router.put("/auto-config", (req, res) => {
+  const enabled = typeof req.body?.enabled === "boolean" ? req.body.enabled : undefined
+  const intervalHours = req.body?.intervalHours !== undefined ? Number(req.body.intervalHours) : undefined
+  const autoAgentInsight = typeof req.body?.autoAgentInsight === "boolean" ? req.body.autoAgentInsight : undefined
+  const saved = saveDashboardAutoConfig(req.user.id, { enabled, intervalHours, autoAgentInsight })
+  res.json(saved)
+})
+
+router.post("/agent-insight", async (req, res) => {
+  try {
+    const insight = await generateDashboardAgentInsight({
+      userId: req.user.id,
+      role: req.user.role,
+      aiConfig: req.body?.aiConfig,
+    })
+    res.json(insight)
+  } catch (error: unknown) {
+    logger.error("WECHAT_ANALYTICS", "生成 Dashy Agent 看板洞察失败", {
+      userId: req.user.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    res.status(500).json({ error: "生成数据洞察失败，请稍后重试" })
+  }
 })
 
 router.post("/", (req, res) => {
@@ -61,9 +98,19 @@ router.post("/collect", async (req, res) => {
     const snapshot = await collectWechatAnalytics(req.user.id, cookies, {
       persistRefreshedSession: usingHostedSession,
     })
+    const autoCfg = getDashboardAutoConfig(req.user.id)
+    let agentInsight = getCachedDashboardAgentInsight(req.user.id)
+    if (autoCfg.autoAgentInsight) {
+      agentInsight = await generateDashboardAgentInsight({
+        userId: req.user.id,
+        role: req.user.role,
+        aiConfig: req.body?.aiConfig,
+      }).catch(() => agentInsight)
+    }
     res.json({
       snapshot,
       state: getWechatAnalyticsState(req.user.id),
+      agentInsight,
     })
   } catch (error) {
     res.status(503).json({

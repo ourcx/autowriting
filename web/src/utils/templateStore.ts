@@ -15,6 +15,7 @@ import {
   CSS_RECEIPT_NOTE,
   CSS_SUNSET_FILM,
   DECORATIVE_STYLE_TEMPLATES,
+  DIVERSE_STYLE_TEMPLATES,
   FLAGSHIP_EDITORIAL_TEMPLATES,
   sortTemplatesForDisplay,
 } from "../../shared/defaultStyleTemplates"
@@ -909,6 +910,7 @@ export const CSS_AURORA = `/* ====== 极光紫 ====== */
 
 export const BUILTIN_TEMPLATES: TemplateItem[] = sortTemplatesForDisplay([
   ...FLAGSHIP_EDITORIAL_TEMPLATES,
+  ...DIVERSE_STYLE_TEMPLATES,
   { id: 'best-practice', name: '经典默认', desc: '公众号通用基础排版，正文、列表、代码与表格完整适配', accentColor: '#1e6bb8', css: CSS_BEST_PRACTICE, isBuiltin: true, createdAt: 10, updatedAt: 10 },
   { id: 'eastern-letter', name: '东方笺谱', desc: '现代人文长文，宋体留白与朱砂点睛', accentColor: '#a33a2b', css: CSS_EASTERN_LETTER, isBuiltin: true, createdAt: 11, updatedAt: 11 },
   { id: 'receipt-note', name: '黑白小票', desc: '清单感与打印纸质感，适合教程和复盘', accentColor: '#171717', css: CSS_RECEIPT_NOTE, isBuiltin: true, createdAt: 12, updatedAt: 12 },

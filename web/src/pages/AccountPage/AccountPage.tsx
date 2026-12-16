@@ -7,6 +7,7 @@ import {
   ExternalLink, FileText, GitBranch, Link2, Link2Off, Loader2, Newspaper, QrCode, RefreshCw, Save, ShieldCheck, Sparkles, Terminal, Zap,
 } from "lucide-react"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
+import PlatformAuthPanel from "../../components/PlatformAuthPanel/PlatformAuthPanel"
 import {
   analyzeCreatorPersona, cancelWechatQrLogin, deleteWechatSession, extractErrorMessage,
   fetchCreatorWritingProfile, fetchGlobalMemory, fetchToutiaoAccount, fetchWechatAccount,
@@ -1127,6 +1128,14 @@ export default function AccountPage() {
 
                     {openDrawer === "toutiao" && (
                       <div className="ap-conn-drawer">
+                        <PlatformAuthPanel
+                          platform="toutiao"
+                          platformLabel="今日头条"
+                          onConnected={() => {
+                            setToutiaoBound(true)
+                            void refreshToutiao(true)
+                          }}
+                        />
                         {toutiaoBound ? (
                           <div className="ap-drawer-connected">
                             <div className="ap-account-brief">
@@ -1209,6 +1218,13 @@ export default function AccountPage() {
 
                     {openDrawer === "xiaohongshu" && (
                       <div className="ap-conn-drawer">
+                        <PlatformAuthPanel
+                          platform="xiaohongshu"
+                          platformLabel="小红书"
+                          onConnected={() => {
+                            setXiaohongshuBound(true)
+                          }}
+                        />
                         {xiaohongshuBound ? (
                           <div className="ap-drawer-connected">
                             <div className="ap-account-brief ap-account-brief--plain">

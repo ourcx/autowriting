@@ -36,9 +36,12 @@ import {
   fetchRadarSources,
   scanRadarTopics,
   searchRadarLive,
+  updateRadarAutoConfig,
+  type RadarAutoConfig,
+  type RadarRagReference,
 } from "../../utils/apiHelpers"
 import Button from "../Button/Button"
-import { Input } from "../FormControls/FormControls"
+import { Checkbox, Input, SelectField } from "../FormControls/FormControls"
 import { toast } from "../Toast/Toast"
 import "./TopicRadarPanel.css"
 
@@ -200,12 +203,19 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   const [searchingLive, setSearchingLive] = useState(false)
   const [searchWebAvailable, setSearchWebAvailable] = useState(true)
 
-  // 右侧视图 B：关注词抓真料选题卡
+  // 视图 B：关注词抓真料选题卡 + Dashy Agent (RAG) 自动分析
   const [pitches, setPitches] = useState<RadarPitchCard[]>([])
   const [scannedAt, setScannedAt] = useState<string | null>(null)
   const [fetchedCount, setFetchedCount] = useState(0)
   const [usedKeywords, setUsedKeywords] = useState<string[]>([])
   const [scanNotice, setScanNotice] = useState<string | null>(null)
+  const [agentAnalyzed, setAgentAnalyzed] = useState(false)
+  const [ragReferences, setRagReferences] = useState<RadarRagReference[]>([])
+  const [autoConfig, setAutoConfig] = useState<RadarAutoConfig>({
+    enabled: true,
+    intervalMinutes: 60,
+    autoAgentAnalyze: true,
+  })
   const [scanning, setScanning] = useState(false)
   const [expandedMaterials, setExpandedMaterials] = useState<Record<string, boolean>>({})
 
@@ -225,6 +235,52 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     }
   }, [])
 
+  const handleScanPitches = useCallback(async (options: { silent?: boolean; keepTab?: boolean } = {}) => {
+    if (scanning) return
+    if (!options.keepTab) setRightView("pitches")
+    setScanning(true)
+    try {
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const res = await scanRadarTopics(aiPayload, autoConfig.autoAgentAnalyze)
+      const nextPitches = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
+      setPitches(nextPitches)
+      setScannedAt(res.scannedAt || new Date().toISOString())
+      setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : nextPitches.length)
+      setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
+      setAgentAnalyzed(Boolean(res.agentAnalyzed))
+      setRagReferences(Array.isArray(res.ragReferences) ? res.ragReferences : [])
+      setScanNotice(res.notice || null)
+      setExpandedMaterials({})
+      if (!options.silent) {
+        if (nextPitches.length > 0) {
+          toast.success(
+            res.agentAnalyzed
+              ? `Dashy Agent 已结合 RAG 抓取 ${res.fetchedCount} 条真料，输出 ${nextPitches.length} 个选题`
+              : `已抓取 ${res.fetchedCount} 条真实线索，整理出 ${nextPitches.length} 个可写切入点`,
+          )
+        } else {
+          toast.warn(res.notice || "暂未抓到相关真实新闻线索")
+        }
+      }
+    } catch (error: unknown) {
+      if (!options.silent) toast.error(extractErrorMessage(error, "抓取真实选题失败"))
+    } finally {
+      setScanning(false)
+    }
+  }, [autoConfig.autoAgentAnalyze, scanning])
+
+  const handleUpdateAutoConfig = async (patch: Partial<RadarAutoConfig>) => {
+    try {
+      const saved = await updateRadarAutoConfig(patch)
+      setAutoConfig(saved)
+      toast.success(saved.enabled ? `已开启自动抓取与 Dashy Agent 分析（每 ${saved.intervalMinutes} 分钟）` : "已暂停自动抓取")
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, "保存自动抓取设置失败"))
+    }
+  }
+
   useEffect(() => {
     let active = true
     const init = async () => {
@@ -242,10 +298,34 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         const cleanPitches = (Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
           .filter(item => !isLegacyFakeRadarPitch(item))
         setPitches(cleanPitches)
-        setScannedAt(cleanPitches.length > 0 ? (pitchesRes.scannedAt ?? null) : null)
+        const nextScannedAt = cleanPitches.length > 0 ? (pitchesRes.scannedAt ?? null) : null
+        setScannedAt(nextScannedAt)
         setFetchedCount(cleanPitches.length > 0 && typeof pitchesRes.fetchedCount === "number" ? pitchesRes.fetchedCount : 0)
         setUsedKeywords(Array.isArray(pitchesRes.usedKeywords) ? pitchesRes.usedKeywords : [])
+        setAgentAnalyzed(Boolean(pitchesRes.agentAnalyzed))
+        setRagReferences(Array.isArray(pitchesRes.ragReferences) ? pitchesRes.ragReferences : [])
         setScanNotice(pitchesRes.notice || null)
+        if (pitchesRes.autoConfig) {
+          setAutoConfig(pitchesRes.autoConfig)
+          const intervalMs = pitchesRes.autoConfig.intervalMinutes * 60_000
+          const lastMs = nextScannedAt ? Date.parse(nextScannedAt) : 0
+          if (pitchesRes.autoConfig.enabled && (!nextScannedAt || !Number.isFinite(lastMs) || Date.now() - lastMs >= intervalMs)) {
+            void scanRadarTopics(
+              Object.fromEntries(Object.entries(aiRequestConfig(loadAIConfig()))),
+              pitchesRes.autoConfig.autoAgentAnalyze,
+            ).then(res => {
+              if (!active) return
+              const fresh = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
+              setPitches(fresh)
+              setScannedAt(res.scannedAt || new Date().toISOString())
+              setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : fresh.length)
+              setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
+              setAgentAnalyzed(Boolean(res.agentAnalyzed))
+              setRagReferences(Array.isArray(res.ragReferences) ? res.ragReferences : [])
+              setScanNotice(res.notice || null)
+            }).catch(() => {})
+          }
+        }
 
         setHotItems(Array.isArray(hotRes.items) ? hotRes.items : [])
         setHotUpdatedAt(hotRes.updatedAt || null)
@@ -261,6 +341,17 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
       active = false
     }
   }, [])
+
+  // 页面内定时自动刷新热榜与 Dashy Agent 选题分析
+  useEffect(() => {
+    if (!autoConfig.enabled) return
+    const ms = Math.max(15, autoConfig.intervalMinutes) * 60_000
+    const timer = window.setInterval(() => {
+      void loadHotTrends(false)
+      void handleScanPitches({ silent: true, keepTab: true })
+    }, ms)
+    return () => window.clearInterval(timer)
+  }, [autoConfig.enabled, autoConfig.intervalMinutes, handleScanPitches, loadHotTrends])
 
   const handleAddKeyword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -392,34 +483,6 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     setSearchResults([])
   }
 
-  const handleScanPitches = async () => {
-    if (scanning) return
-    setRightView("pitches")
-    setScanning(true)
-    try {
-      const aiPayload: Record<string, unknown> = Object.fromEntries(
-        Object.entries(aiRequestConfig(loadAIConfig())),
-      )
-      const res = await scanRadarTopics(aiPayload)
-      const nextPitches = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
-      setPitches(nextPitches)
-      setScannedAt(res.scannedAt || new Date().toISOString())
-      setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : nextPitches.length)
-      setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
-      setScanNotice(res.notice || null)
-      setExpandedMaterials({})
-      if (nextPitches.length > 0) {
-        toast.success(`已抓取 ${res.fetchedCount} 条真实线索，整理出 ${nextPitches.length} 个可写切入点`)
-      } else {
-        toast.warn(res.notice || "暂未抓到相关真实新闻线索")
-      }
-    } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, "抓取真实选题失败"))
-    } finally {
-      setScanning(false)
-    }
-  }
-
   const handleCreate = async (id: string, pitch: RadarPitchCard) => {
     if (creatingId) return
     setCreatingId(id)
@@ -439,45 +502,69 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   return (
     <section className="trp-root" aria-label="实时热点与选题雷达">
       <div className="trp-layout">
-        {/* ── 左侧：关注词与订阅源 ── */}
-        <aside className="trp-panel trp-sources-panel" aria-label="关注词管理">
-          <div className="trp-panel-head">
+        {/* ── 顶部横向栏：关注词与自动 Agent 抓取配置（单栏流式布局） ── */}
+        <section className="trp-panel trp-sources-panel" aria-label="关注词与自动抓取管理">
+          <div className="trp-sources-top-row">
             <div className="trp-panel-title-wrap">
-              <h3 className="trp-panel-title">关注词</h3>
+              <h3 className="trp-panel-title">关注词与订阅</h3>
               <span className="trp-count-pill">{sources.length}/{MAX_RADAR_SOURCES}</span>
             </div>
-            <Button
-              variant="ghost"
-              type="button"
-              className="trp-rss-toggle-btn"
-              onClick={() => setShowRssForm(v => !v)}
-              title="添加自定义 RSS 订阅源"
-            >
-              <Rss size={12} aria-hidden="true" />
-              {showRssForm ? "收起 RSS" : "+ RSS"}
-            </Button>
-          </div>
 
-          <form className="trp-quick-kw-form" onSubmit={e => void handleAddKeyword(e)}>
-            <Input
-              id={`${formIdPrefix}-kw`}
-              className="trp-input"
-              value={keywordInput}
-              onChange={e => setKeywordInput(e.target.value)}
-              placeholder="输入领域词或热点词，回车添加…"
-              maxLength={40}
-              disabled={addingSource || sources.length >= MAX_RADAR_SOURCES}
-            />
-            <Button
-              variant="secondary"
-              type="submit"
-              className="trp-kw-add-btn"
-              disabled={addingSource || !keywordInput.trim() || sources.length >= MAX_RADAR_SOURCES}
-              aria-label="添加关注词"
-            >
-              {addingSource ? <Loader2 size={14} className="trp-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
-            </Button>
-          </form>
+            <div className="trp-sources-controls">
+              <form className="trp-quick-kw-form" onSubmit={e => void handleAddKeyword(e)}>
+                <Input
+                  id={`${formIdPrefix}-kw`}
+                  className="trp-input"
+                  value={keywordInput}
+                  onChange={e => setKeywordInput(e.target.value)}
+                  placeholder="输入领域词或热点词，回车添加…"
+                  maxLength={40}
+                  disabled={addingSource || sources.length >= MAX_RADAR_SOURCES}
+                />
+                <Button
+                  variant="secondary"
+                  type="submit"
+                  className="trp-kw-add-btn"
+                  disabled={addingSource || !keywordInput.trim() || sources.length >= MAX_RADAR_SOURCES}
+                  aria-label="添加关注词"
+                >
+                  {addingSource ? <Loader2 size={14} className="trp-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+                </Button>
+              </form>
+
+              <Button
+                variant="ghost"
+                type="button"
+                className="trp-rss-toggle-btn"
+                onClick={() => setShowRssForm(v => !v)}
+                title="添加自定义 RSS 订阅源"
+              >
+                <Rss size={12} aria-hidden="true" />
+                {showRssForm ? "收起 RSS" : "+ RSS"}
+              </Button>
+
+              <div className="trp-auto-controls">
+                <Checkbox
+                  checked={autoConfig.enabled}
+                  onCheckedChange={checked => void handleUpdateAutoConfig({ enabled: checked })}
+                >
+                  自动抓取 + dsh Agent 分析
+                </Checkbox>
+                <SelectField
+                  aria-label="自动抓取频率"
+                  value={autoConfig.intervalMinutes}
+                  disabled={!autoConfig.enabled}
+                  onChange={e => void handleUpdateAutoConfig({ intervalMinutes: Number(e.target.value) })}
+                >
+                  <option value={15}>每 15 分钟</option>
+                  <option value={30}>每 30 分钟</option>
+                  <option value={60}>每 1 小时</option>
+                  <option value={180}>每 3 小时</option>
+                  <option value={360}>每 6 小时</option>
+                </SelectField>
+              </div>
+            </div>
+          </div>
 
           {showRssForm && (
             <form className="trp-add-form" onSubmit={e => void handleAddRss(e)}>
@@ -581,9 +668,9 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               </div>
             </div>
           )}
-        </aside>
+        </section>
 
-        {/* ── 右侧：实时热榜 / 联网实搜 / 关键词选题 ── */}
+        {/* ── 下方全宽主面板：实时热榜 / 联网实搜 / Dashy Agent 关键词选题 ── */}
         <div className="trp-panel trp-work-panel">
           <div className="trp-work-head">
             <div className="trp-view-switch" role="tablist" aria-label="热点视图切换">
@@ -874,6 +961,12 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                       {usedKeywords.map(kw => (
                         <span key={kw} className="trp-used-kw-chip">{kw}</span>
                       ))}
+                      {agentAnalyzed && (
+                        <span className="trp-agent-pill">dsh Agent 已分析</span>
+                      )}
+                      {ragReferences.length > 0 && (
+                        <span className="trp-rag-pill">RAG 关联 {ragReferences.length} 篇知识库素材</span>
+                      )}
                     </div>
                   )}
                   <div className="trp-pitch-list">
@@ -902,6 +995,12 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                               </div>
                               <h4 className="trp-pitch-title">{pitch.title}</h4>
                               <p className="trp-pitch-diff">{pitch.differentiation}</p>
+                              {pitch.ragConnection && (
+                                <p className="trp-pitch-rag">
+                                  <strong>RAG 知识库联动：</strong>
+                                  {pitch.ragConnection}
+                                </p>
+                              )}
 
                               {sourceHref && (
                                 <a

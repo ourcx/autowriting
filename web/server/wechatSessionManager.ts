@@ -26,7 +26,7 @@ const WECHAT_USER_AGENT =
 const QR_SESSION_TTL_MS = 180_000 // 3 分钟超时自动回收浏览器
 const QR_POLL_INTERVAL_MS = 1_200
 const MAX_CONCURRENT_QR_SESSIONS = 3
-const KEEPALIVE_TICK_MS = 30 * 60 * 1000 // 每 30 分钟扫描一次到期会话
+const KEEPALIVE_TICK_MS = 30 * 60 * 1000 // 每 30 分钟检查一次随机到期会话（默认 5 小时 + 随机波动）
 
 interface PendingQrSession {
   loginId: string
@@ -431,29 +431,42 @@ export async function keepAliveWechatSession(
   let collectedSetCookies: Cookie[] = []
   let currentUrl = WECHAT_HOME_URL
   let foundToken = false
+  let extractedToken = ""
   let redirectedToLogin = false
 
-  try {
-    for (let hop = 0; hop < 4; hop++) {
+  const fetchWithRetry = async (url: string, cookieList: Cookie[]): Promise<Response> => {
+    let lastErr: unknown
+    for (let attempt = 0; attempt < 2; attempt++) {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 12_000)
-      let response: Response
       try {
-        response = await doFetch(currentUrl, {
+        return await doFetch(url, {
           method: "GET",
           redirect: "manual",
           signal: controller.signal,
           headers: {
-            Cookie: buildCookieHeader(workingCookies),
+            Cookie: buildCookieHeader(cookieList),
             "User-Agent": WECHAT_USER_AGENT,
             Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
             Referer: WECHAT_HOME_URL,
           },
         })
+      } catch (err) {
+        lastErr = err
+        if (attempt === 0) {
+          await new Promise(resolve => setTimeout(resolve, 1_500))
+        }
       } finally {
         clearTimeout(timer)
       }
+    }
+    throw lastErr
+  }
+
+  try {
+    for (let hop = 0; hop < 4; hop++) {
+      const response = await fetchWithRetry(currentUrl, workingCookies)
 
       const rawSetCookies = extractSetCookiesFromHeaders(response.headers)
       if (rawSetCookies.length > 0) {
@@ -472,8 +485,10 @@ export async function keepAliveWechatSession(
           redirectedToLogin = true
           break
         }
-        if (/[?&]token=\d+/i.test(nextUrl.toString())) {
+        const tokenMatch = nextUrl.toString().match(/[?&]token=(\d+)/i)
+        if (tokenMatch?.[1]) {
           foundToken = true
+          extractedToken = tokenMatch[1]
         }
         if (/cgi-bin\/login|\/loginpage/i.test(nextUrl.pathname)) {
           redirectedToLogin = true
@@ -484,12 +499,34 @@ export async function keepAliveWechatSession(
       }
 
       const html = await response.text()
+      const htmlTokenMatch = html.match(/[?&]token=(\d+)/i)
+      if (htmlTokenMatch?.[1]) {
+        extractedToken = htmlTokenMatch[1]
+      }
       if (/[?&]token=\d+|wx\.cgiData|account_box-panel-head__nickname|cgi-bin\/home\?t=home\/index/i.test(html)) {
         foundToken = true
       } else if (/login__type__container__scan|scanloginqrcode|请使用微信扫描二维码登录/i.test(html)) {
         redirectedToLogin = true
       }
       break
+    }
+
+    // 二次心跳：若前面的跳转链路尚未访问过后台首页，则主动用 token 访问一次以触发续期
+    if (foundToken && !redirectedToLogin && extractedToken && !/cgi-bin\/home/i.test(currentUrl)) {
+      try {
+        const heartbeatUrl = `https://mp.weixin.qq.com/cgi-bin/home?t=home/index&lang=zh_CN&token=${extractedToken}`
+        const hbResp = await fetchWithRetry(heartbeatUrl, workingCookies)
+        const hbSetCookies = extractSetCookiesFromHeaders(hbResp.headers)
+        if (hbSetCookies.length > 0) {
+          const parsedHb = parseSetCookieHeaders(hbSetCookies, "mp.weixin.qq.com")
+          if (parsedHb.length > 0) {
+            collectedSetCookies = [...collectedSetCookies, ...parsedHb]
+            workingCookies = [...workingCookies, ...parsedHb]
+          }
+        }
+      } catch {
+        // 二次心跳失败不影响主保活结果
+      }
     }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
@@ -544,6 +581,11 @@ export async function runKeepAliveSweep(): Promise<void> {
   try {
     const dueUsers = listKeepAliveDueUserIds()
     for (const userId of dueUsers) {
+      // 模拟人工访问节律：每次保活前加入 3~45 秒随机延迟（测试环境跳过）
+      if (process.env.NODE_ENV !== "test") {
+        const staggerMs = 3_000 + Math.floor(Math.random() * 42_000)
+        await new Promise(resolve => setTimeout(resolve, staggerMs))
+      }
       await keepAliveWechatSession(userId)
     }
   } catch (error) {
@@ -562,7 +604,7 @@ export function startWechatSessionKeepAliveWorker(): void {
     void runKeepAliveSweep()
   }, KEEPALIVE_TICK_MS)
   keepAliveWorkerTimer.unref()
-  logger.info(LOG_MODULE, "微信后台会话定时保活引擎已启动", {
+  logger.info(LOG_MODULE, "微信后台会话定时保活引擎已启动（默认 5 小时 + 随机波动）", {
     tickMinutes: KEEPALIVE_TICK_MS / 60_000,
   })
 }

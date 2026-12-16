@@ -10,9 +10,18 @@ import {
 } from "../shared/wechatSession.ts"
 
 const SESSION_KEY_PREFIX = "wechat_backend_session:"
-const DEFAULT_KEEPALIVE_HOURS = 6
-const ALLOWED_KEEPALIVE_HOURS = new Set([3, 6, 12, 24])
+const DEFAULT_KEEPALIVE_HOURS = 5
+const ALLOWED_KEEPALIVE_HOURS = new Set([3, 5, 8, 12, 24])
 const ALLOWED_COOKIE_HOSTS = new Set(["mp.weixin.qq.com", "weixin.qq.com", "qq.com"])
+// 在基准间隔上叠加 [-20 分钟, +40 分钟] 随机抖动，避免固定整点请求特征
+const JITTER_MIN_MS = -20 * 60 * 1000
+const JITTER_MAX_MS = 40 * 60 * 1000
+
+function computeNextKeepAliveIso(baseMs: number, intervalHours: number): string {
+  const jitterMs = Math.floor(JITTER_MIN_MS + Math.random() * (JITTER_MAX_MS - JITTER_MIN_MS))
+  const nextMs = baseMs + intervalHours * 3600 * 1000 + jitterMs
+  return new Date(Math.max(baseMs + 60_000, nextMs)).toISOString()
+}
 
 interface StoredWechatBackendSession {
   version: 1
@@ -24,6 +33,7 @@ interface StoredWechatBackendSession {
   keepAliveIntervalHours: number
   connectedAt: string | null
   lastKeepAliveAt: string | null
+  nextKeepAliveAt?: string | null
   lastUsedAt: string | null
   lastError: string | null
   cookiesEncrypted: EncryptedBlob | null
@@ -67,6 +77,7 @@ function readStoredSession(userId: string): StoredWechatBackendSession | null {
     keepAliveIntervalHours: normalizeKeepAliveHours(record.keepAliveIntervalHours),
     connectedAt: typeof record.connectedAt === "string" ? record.connectedAt : null,
     lastKeepAliveAt: typeof record.lastKeepAliveAt === "string" ? record.lastKeepAliveAt : null,
+    nextKeepAliveAt: typeof record.nextKeepAliveAt === "string" ? record.nextKeepAliveAt : null,
     lastUsedAt: typeof record.lastUsedAt === "string" ? record.lastUsedAt : null,
     lastError: typeof record.lastError === "string" ? record.lastError.slice(0, 240) : null,
     cookiesEncrypted: record.cookiesEncrypted && typeof record.cookiesEncrypted === "object"
@@ -226,7 +237,11 @@ export function saveWechatSession(
     throw new Error("未检测到有效的微信公众平台 Cookie")
   }
   const previous = readStoredSession(userId)
-  const now = new Date().toISOString()
+  const nowMs = Date.now()
+  const now = new Date(nowMs).toISOString()
+  const intervalHours = normalizeKeepAliveHours(
+    input.keepAliveIntervalHours ?? previous?.keepAliveIntervalHours,
+  )
   const next: StoredWechatBackendSession = {
     version: 1,
     status: "active",
@@ -234,11 +249,10 @@ export function saveWechatSession(
     accountName: normalizeAccountName(input.accountName) ?? previous?.accountName ?? null,
     cookieCount: validated.length,
     keepAliveEnabled: input.keepAliveEnabled ?? previous?.keepAliveEnabled ?? true,
-    keepAliveIntervalHours: normalizeKeepAliveHours(
-      input.keepAliveIntervalHours ?? previous?.keepAliveIntervalHours,
-    ),
+    keepAliveIntervalHours: intervalHours,
     connectedAt: now,
     lastKeepAliveAt: now,
+    nextKeepAliveAt: computeNextKeepAliveIso(nowMs, intervalHours),
     lastUsedAt: now,
     lastError: null,
     cookiesEncrypted: encryptSecret(JSON.stringify(validated)),
@@ -265,13 +279,17 @@ export function mergeRefreshedWechatCookies(
   if (merged.length === 0) {
     return toPublicStatus(previous)
   }
-  const now = new Date().toISOString()
+  const nowMs = Date.now()
+  const now = new Date(nowMs).toISOString()
   const next: StoredWechatBackendSession = {
     ...previous,
     status: "active",
     accountName: normalizeAccountName(options.accountName) ?? previous.accountName,
     cookieCount: merged.length,
     lastKeepAliveAt: options.touchKeepAlive ? now : previous.lastKeepAliveAt,
+    nextKeepAliveAt: options.touchKeepAlive
+      ? computeNextKeepAliveIso(nowMs, previous.keepAliveIntervalHours)
+      : previous.nextKeepAliveAt,
     lastUsedAt: options.touchUsed ? now : previous.lastUsedAt,
     lastError: null,
     cookiesEncrypted: encryptSecret(JSON.stringify(merged)),
@@ -304,16 +322,18 @@ export function updateWechatSessionKeepAlive(
   if (!previous || previous.status === "none") {
     throw new Error("请先连接微信后台会话，再配置定时保活")
   }
+  const nextInterval = input.keepAliveIntervalHours !== undefined
+    ? normalizeKeepAliveHours(input.keepAliveIntervalHours)
+    : previous.keepAliveIntervalHours
+  const baseMs = previous.lastKeepAliveAt ? Date.parse(previous.lastKeepAliveAt) : Date.now()
   const next: StoredWechatBackendSession = {
     ...previous,
     keepAliveEnabled:
       typeof input.keepAliveEnabled === "boolean"
         ? input.keepAliveEnabled
         : previous.keepAliveEnabled,
-    keepAliveIntervalHours:
-      input.keepAliveIntervalHours !== undefined
-        ? normalizeKeepAliveHours(input.keepAliveIntervalHours)
-        : previous.keepAliveIntervalHours,
+    keepAliveIntervalHours: nextInterval,
+    nextKeepAliveAt: computeNextKeepAliveIso(Number.isFinite(baseMs) ? baseMs : Date.now(), nextInterval),
   }
   setSetting(sessionKey(userId), next)
   return toPublicStatus(next)
@@ -349,6 +369,11 @@ export function listKeepAliveDueUserIds(nowMs = Date.now()): string[] {
     if (!stored || stored.status !== "active" || !stored.keepAliveEnabled || !stored.cookiesEncrypted) {
       continue
     }
+    const nextMs = stored.nextKeepAliveAt ? Date.parse(stored.nextKeepAliveAt) : Number.NaN
+    if (Number.isFinite(nextMs)) {
+      if (nowMs >= nextMs) due.push(userId)
+      continue
+    }
     const lastMs = stored.lastKeepAliveAt ? Date.parse(stored.lastKeepAliveAt) : 0
     const intervalMs = stored.keepAliveIntervalHours * 3600 * 1000
     if (!Number.isFinite(lastMs) || nowMs - lastMs >= intervalMs) {
@@ -356,4 +381,19 @@ export function listKeepAliveDueUserIds(nowMs = Date.now()): string[] {
     }
   }
   return due
+}
+
+export function listActiveWechatSessionUserIds(): string[] {
+  const all = getAllSettings()
+  const active: string[] = []
+  for (const key of Object.keys(all)) {
+    if (!key.startsWith(SESSION_KEY_PREFIX)) continue
+    const userId = key.slice(SESSION_KEY_PREFIX.length)
+    if (!userId) continue
+    const stored = readStoredSession(userId)
+    if (stored && stored.status === "active" && stored.cookiesEncrypted && stored.cookieCount > 0) {
+      active.push(userId)
+    }
+  }
+  return active
 }

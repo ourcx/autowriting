@@ -1,0 +1,138 @@
+.pap-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-md);
+  background: var(--neutral-50);
+}
+
+.pap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pap-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.pap-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--rounded-xs);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pap-tab.is-active {
+  border-color: var(--brand-600);
+  background: var(--brand-50);
+  color: var(--brand-800);
+}
+
+.pap-connected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--rounded-pill);
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-800);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pap-disconnect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  color: #dc2626;
+  font-size: 11.5px;
+}
+
+.pap-qr-idle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pap-qr-stage {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pap-qr-img {
+  width: 152px;
+  height: 152px;
+  object-fit: contain;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  padding: 6px;
+}
+
+.pap-qr-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.pap-qr-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pap-sms-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pap-sms-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pap-sms-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pap-msg {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.pap-spin {
+  animation: pap-spin 0.85s linear infinite;
+}
+
+@keyframes pap-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

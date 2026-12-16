@@ -3,7 +3,7 @@
  * 严格兼容 mp.weixin.qq.com 清洗规则与手机 375px 黄金阅读宽度（每行 20–22 字）。
  */
 
-export type TemplateCategory = "editorial" | "column" | "creative" | "custom"
+export type TemplateCategory = "editorial" | "tech" | "business" | "column" | "creative" | "custom"
 
 export interface TemplateCategoryMeta {
   id: TemplateCategory
@@ -13,8 +13,10 @@ export interface TemplateCategoryMeta {
 
 export const TEMPLATE_CATEGORIES: TemplateCategoryMeta[] = [
   { id: "editorial", label: "精选刊物", desc: "对标一线深度专栏与现代杂志，深色模式友好" },
-  { id: "column", label: "经典专栏", desc: "人文、资讯与结构化长文样式" },
-  { id: "creative", label: "创意手账", desc: "高辨识度彩纸、票根与活力装饰风" },
+  { id: "tech", label: "科技极客", desc: "终端极客、AI 论文、硬件评测与硅谷产品风" },
+  { id: "business", label: "商业财经", desc: "黑金投研、经济学人、创投备忘录与数据洞察" },
+  { id: "column", label: "经典专栏", desc: "东方美学、人文叙事、资讯与结构化长文样式" },
+  { id: "creative", label: "创意手账", desc: "包豪斯、时尚画报、漫画分镜与活力装饰风" },
   { id: "custom", label: "我的样式", desc: "个人新建或 AI 定制的自定义 CSS 模板" },
 ]
 
@@ -964,7 +966,388 @@ export const FLAGSHIP_EDITORIAL_TEMPLATES: EditorialThemeTemplate[] = [
   }),
 ]
 
+export const DIVERSE_STYLE_TEMPLATES: EditorialThemeTemplate[] = [
+  // ── 科技极客 (tech) ──
+  buildEditorialTheme({
+    id: "cyber-terminal",
+    name: "赛博终端",
+    desc: "极客技术与开源项目风，电光青色高亮与命令行胶囊章节",
+    order: 201,
+    accent: "#0891b2",
+    accentSoft: "#ecfeff",
+    accentBorder: "#a5f3fc",
+    ink: "#0f172a",
+    body: "#1e293b",
+    muted: "#64748b",
+    paper: "#ffffff",
+    surface: "#f8fafc",
+    hairline: "#e2e8f0",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif',
+    headingFont: '"SFMono-Regular", Menlo, "PingFang SC", monospace',
+    lineHeight: 1.8,
+    letterSpacing: "0.025em",
+    details: `
+#wemd h2 { padding: 8px 12px; background: #0f172a; color: #f8fafc; border-left: 4px solid #06b6d4; border-radius: 6px; }
+#wemd h2 .chapter-num { background: #164e63; color: #67e8f9; border-color: #0891b2; }
+#wemd blockquote.multiquote-1 { background: #f0fdfa; border-left: 3px solid #0891b2; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "silicon-valley",
+    name: "硅谷周刊",
+    desc: "现代 SaaS 与科技评论风，冷静靛蓝与利落无衬线层次",
+    order: 202,
+    accent: "#4f46e5",
+    accentSoft: "#eef2ff",
+    accentBorder: "#c7d2fe",
+    ink: "#111827",
+    body: "#374151",
+    muted: "#6b7280",
+    paper: "#ffffff",
+    surface: "#f9fafb",
+    hairline: "#e5e7eb",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif',
+    lineHeight: 1.82,
+    letterSpacing: "0.03em",
+    details: `
+#wemd h1 { border-bottom: 2px solid #4f46e5; padding-bottom: 12px; }
+#wemd h2 { padding-left: 12px; border-left: 4px solid #4f46e5; }
+#wemd mark.wx-highlight { background: #eef2ff; color: #312e81; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "ai-lab-report",
+    name: "AI 实验室",
+    desc: "适合大模型论文拆解与技术白皮书，紫蓝学术卡片与结构化导语",
+    order: 203,
+    accent: "#7c3aed",
+    accentSoft: "#f5f3ff",
+    accentBorder: "#ddd6fe",
+    ink: "#1e1b4b",
+    body: "#312e81",
+    muted: "#6d28d9",
+    paper: "#ffffff",
+    surface: "#faf5ff",
+    hairline: "#ede9fe",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    lineHeight: 1.84,
+    letterSpacing: "0.035em",
+    details: `
+#wemd h2 { border-bottom: 1px solid #ddd6fe; padding-bottom: 8px; }
+#wemd p.lead-paragraph { border-left: 4px solid #7c3aed; background: #f5f3ff; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "hardware-spec",
+    name: "硬件评测",
+    desc: "数码开箱与工业设计评测风，钛金灰搭配信号橙高反差标尺",
+    order: 204,
+    accent: "#ea580c",
+    accentSoft: "#fff7ed",
+    accentBorder: "#fed7aa",
+    ink: "#18181b",
+    body: "#27272a",
+    muted: "#71717a",
+    paper: "#ffffff",
+    surface: "#fafafa",
+    hairline: "#e4e4e7",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    lineHeight: 1.8,
+    letterSpacing: "0.03em",
+    details: `
+#wemd h2 { border-top: 2px solid #18181b; padding-top: 10px; }
+#wemd h2 .chapter-num { background: #ea580c; color: #ffffff; border-color: #ea580c; }
+`,
+  }),
+
+  // ── 商业财经 (business) ──
+  buildEditorialTheme({
+    id: "wallstreet-gold",
+    name: "华尔街黑金",
+    desc: "高端金融与宏观投研风，深曜石标题搭配香槟金分隔线",
+    order: 205,
+    accent: "#a16207",
+    accentSoft: "#fefce8",
+    accentBorder: "#fde047",
+    ink: "#1c1917",
+    body: "#292524",
+    muted: "#78716c",
+    paper: "#ffffff",
+    surface: "#fafaf9",
+    hairline: "#e7e5e4",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '"Songti SC", Georgia, "PingFang SC", serif',
+    lineHeight: 1.86,
+    letterSpacing: "0.04em",
+    details: `
+#wemd h1 { border-bottom: 2px solid #a16207; padding-bottom: 12px; }
+#wemd h2 { border-bottom: 1px solid #d6d3d1; padding-bottom: 8px; }
+#wemd blockquote.multiquote-1 { background: #fefce8; border-left: 3px solid #a16207; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "economist-red",
+    name: "经济学人红",
+    desc: "经典国际财经周刊风，标志性猩红顶栏与克制衬线标题",
+    order: 206,
+    accent: "#b91c1c",
+    accentSoft: "#fef2f2",
+    accentBorder: "#fecaca",
+    ink: "#111827",
+    body: "#1f2937",
+    muted: "#6b7280",
+    paper: "#ffffff",
+    surface: "#f9fafb",
+    hairline: "#e5e7eb",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '"Songti SC", Georgia, serif',
+    lineHeight: 1.85,
+    letterSpacing: "0.035em",
+    details: `
+#wemd h1 { border-top: 4px solid #b91c1c; padding-top: 14px; }
+#wemd h2 { color: #b91c1c; border-bottom: 1px solid #fecaca; padding-bottom: 6px; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "vc-memo",
+    name: "创投备忘录",
+    desc: "适合创始人来信、复盘与商业洞察，深海蓝与暖象牙白底",
+    order: 207,
+    accent: "#1d4ed8",
+    accentSoft: "#eff6ff",
+    accentBorder: "#bfdbfe",
+    ink: "#0f172a",
+    body: "#334155",
+    muted: "#64748b",
+    paper: "#ffffff",
+    surface: "#f8fafc",
+    hairline: "#e2e8f0",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    lineHeight: 1.84,
+    letterSpacing: "0.035em",
+    details: `
+#wemd p.lead-paragraph { background: #eff6ff; border-left: 3px solid #1d4ed8; }
+#wemd h2 { padding-left: 10px; border-left: 3px solid #1d4ed8; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "earnings-ledger",
+    name: "深度财报",
+    desc: "适合财报拆解、行业数据与对比分析，深黛绿表格与清晰指标卡",
+    order: 208,
+    accent: "#0f766e",
+    accentSoft: "#f0fdfa",
+    accentBorder: "#99f6e4",
+    ink: "#134e4a",
+    body: "#1f2937",
+    muted: "#64748b",
+    paper: "#ffffff",
+    surface: "#f8fafc",
+    hairline: "#cbd5e1",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    lineHeight: 1.8,
+    letterSpacing: "0.03em",
+    details: `
+#wemd h2 { background: #f0fdfa; padding: 8px 12px; border-left: 4px solid #0f766e; border-radius: 4px; }
+`,
+  }),
+
+  // ── 东方美学与文化 (column) ──
+  buildEditorialTheme({
+    id: "song-dynasty",
+    name: "宋韵美学",
+    desc: "雅致天青与素宣留白，适合文化随笔、书评与慢阅读长文",
+    order: 209,
+    accent: "#4d7c73",
+    accentSoft: "#f2f7f5",
+    accentBorder: "#c5dcd6",
+    ink: "#1f2a27",
+    body: "#34403c",
+    muted: "#70807a",
+    paper: "#ffffff",
+    surface: "#f7faf9",
+    hairline: "#dfeae6",
+    fontFamily: '"Songti SC", "STSong", "PingFang SC", serif',
+    headingFont: '"Songti SC", "STSong", Georgia, serif',
+    lineHeight: 1.94,
+    letterSpacing: "0.06em",
+    details: `
+#wemd h1 { text-align: center; padding-bottom: 14px; border-bottom: 1px solid #c5dcd6; }
+#wemd h2 { text-align: center; letter-spacing: 0.08em; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "dunhuang-ochre",
+    name: "敦煌赭石",
+    desc: "取色矿物赭红与暖羊皮纸，厚重文化底蕴与历史叙事感",
+    order: 210,
+    accent: "#9a3412",
+    accentSoft: "#fff7ed",
+    accentBorder: "#fdba74",
+    ink: "#291a12",
+    body: "#3f2e24",
+    muted: "#7c6558",
+    paper: "#ffffff",
+    surface: "#fdf8f3",
+    hairline: "#ead9ca",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '"Songti SC", "PingFang SC", serif',
+    lineHeight: 1.88,
+    letterSpacing: "0.05em",
+    details: `
+#wemd h2 { border-bottom: 2px solid #9a3412; padding-bottom: 6px; display: inline-block; }
+#wemd blockquote.multiquote-1 { background: #fdf8f3; border-left: 3px solid #9a3412; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "bamboo-scroll",
+    name: "竹简清雅",
+    desc: "青竹苔绿与书斋感排版，适合国学、茶道、治愈与生活美学",
+    order: 211,
+    accent: "#3f6212",
+    accentSoft: "#f7fee7",
+    accentBorder: "#bef264",
+    ink: "#1a2e05",
+    body: "#36412c",
+    muted: "#657159",
+    paper: "#ffffff",
+    surface: "#fafdf5",
+    hairline: "#e2ecd5",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '"Songti SC", "PingFang SC", serif',
+    lineHeight: 1.9,
+    letterSpacing: "0.05em",
+    details: `
+#wemd h2 { padding-left: 12px; border-left: 3px solid #3f6212; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "botanical-press",
+    name: "植物标本",
+    desc: "博物志与自然笔记风格，深林墨绿与博物馆铭牌式标题",
+    order: 212,
+    accent: "#166534",
+    accentSoft: "#f0fdf4",
+    accentBorder: "#bbf7d0",
+    ink: "#14532d",
+    body: "#2c3a30",
+    muted: "#647a6b",
+    paper: "#ffffff",
+    surface: "#f7fcf9",
+    hairline: "#dcfce7",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '"Songti SC", "PingFang SC", serif',
+    lineHeight: 1.88,
+    letterSpacing: "0.045em",
+    details: `
+#wemd h2 { border: 1px solid #bbf7d0; background: #f0fdf4; padding: 8px 14px; border-radius: 6px; }
+`,
+  }),
+
+  // ── 创意视觉与生活方式 (creative) ──
+  buildEditorialTheme({
+    id: "bauhaus-pop",
+    name: "包豪斯几何",
+    desc: "红蓝黄三原色几何秩序与利落黑线，适合设计、艺术与先锋观点",
+    order: 213,
+    accent: "#dc2626",
+    accentSoft: "#fef2f2",
+    accentBorder: "#18181b",
+    ink: "#09090b",
+    body: "#27272a",
+    muted: "#52525b",
+    paper: "#ffffff",
+    surface: "#fefce8",
+    hairline: "#18181b",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif',
+    lineHeight: 1.8,
+    letterSpacing: "0.03em",
+    details: `
+#wemd h1 { border-left: 6px solid #dc2626; padding-left: 12px; }
+#wemd h2 { border-bottom: 3px solid #09090b; padding-bottom: 6px; }
+#wemd h2 .chapter-num { background: #2563eb; color: #ffffff; border-color: #09090b; border-radius: 0; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "magazine-vogue",
+    name: "时尚画报",
+    desc: "高对比潮流杂志排版，玫瑰金点缀与大留白摄影画册感",
+    order: 214,
+    accent: "#be185d",
+    accentSoft: "#fdf2f8",
+    accentBorder: "#fbcfe8",
+    ink: "#18181b",
+    body: "#3f3f46",
+    muted: "#71717a",
+    paper: "#ffffff",
+    surface: "#fdf2f8",
+    hairline: "#f4d5e5",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '"Didot", "Songti SC", Georgia, serif',
+    lineHeight: 1.88,
+    letterSpacing: "0.05em",
+    details: `
+#wemd h1 { text-align: center; font-size: 25px; letter-spacing: 0.04em; }
+#wemd h2 { text-align: center; padding: 8px 0; border-top: 1px solid #18181b; border-bottom: 1px solid #18181b; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "nordic-hygge",
+    name: "北欧暖木",
+    desc: "燕麦暖白与陶土橘棕，温暖松弛的家居、咖啡与生活方式风格",
+    order: 215,
+    accent: "#c2410c",
+    accentSoft: "#fff7ed",
+    accentBorder: "#fed7aa",
+    ink: "#292524",
+    body: "#44403c",
+    muted: "#78716c",
+    paper: "#ffffff",
+    surface: "#faf6f1",
+    hairline: "#e7dfd5",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    lineHeight: 1.88,
+    letterSpacing: "0.045em",
+    details: `
+#wemd h2 { background: #faf6f1; padding: 8px 14px; border-radius: 10px; border-left: 4px solid #c2410c; }
+#wemd img { border-radius: 14px; }
+`,
+  }),
+  buildEditorialTheme({
+    id: "comic-zine",
+    name: "漫画分镜",
+    desc: "鲜明 2px 粗黑描边与明黄徽章，适合二次元、校园、趣味科普",
+    order: 216,
+    accent: "#d97706",
+    accentSoft: "#fef3c7",
+    accentBorder: "#18181b",
+    ink: "#18181b",
+    body: "#27272a",
+    muted: "#52525b",
+    paper: "#ffffff",
+    surface: "#fffbeb",
+    hairline: "#18181b",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    headingFont: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+    lineHeight: 1.82,
+    letterSpacing: "0.035em",
+    details: `
+#wemd h2 { border: 2px solid #18181b; background: #fef3c7; padding: 8px 12px; border-radius: 8px; }
+#wemd blockquote.multiquote-1 { border: 2px solid #18181b; background: #fffbeb; border-radius: 8px; }
+`,
+  }),
+]
+
 const EDITORIAL_ID_SET = new Set(FLAGSHIP_EDITORIAL_TEMPLATES.map(t => t.id))
+const TECH_ID_SET = new Set(["cyber-terminal", "silicon-valley", "ai-lab-report", "hardware-spec"])
+const BUSINESS_ID_SET = new Set(["wallstreet-gold", "economist-red", "vc-memo", "earnings-ledger"])
 const CREATIVE_ID_SET = new Set([
   "lime-gazette",
   "orange-soda",
@@ -985,20 +1368,28 @@ const CREATIVE_ID_SET = new Set([
   "lemon",
   "sunset",
   "aurora",
+  "bauhaus-pop",
+  "magazine-vogue",
+  "nordic-hygge",
+  "comic-zine",
 ])
 
 export function getTemplateCategory(id: string, isBuiltin: boolean): TemplateCategory {
   if (!isBuiltin) return "custom"
   if (EDITORIAL_ID_SET.has(id)) return "editorial"
+  if (TECH_ID_SET.has(id)) return "tech"
+  if (BUSINESS_ID_SET.has(id)) return "business"
   if (CREATIVE_ID_SET.has(id)) return "creative"
   return "column"
 }
 
 const CATEGORY_ORDER: Record<TemplateCategory, number> = {
   editorial: 0,
-  column: 1,
-  creative: 2,
-  custom: 3,
+  tech: 1,
+  business: 2,
+  column: 3,
+  creative: 4,
+  custom: 5,
 }
 
 const EDITORIAL_ORDER = new Map(FLAGSHIP_EDITORIAL_TEMPLATES.map((t, idx) => [t.id, idx]))

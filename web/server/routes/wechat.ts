@@ -22,6 +22,15 @@ import { authMiddleware } from '../authMiddleware.ts'
 import { readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArticleWorkflow, recordArticleWorkflowEvent } from '../articleStorage.ts'
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { draftFingerprint } from '../productionJournal.ts'
+import { getSetting, setSetting } from '../db.ts'
+import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
+import { hasArticleApiKey } from '../utils/providerKeys.ts'
+import { createArticleModel } from '../utils/index.ts'
+import { retrieveRelevant } from '../rag.ts'
+import {
+  DEFAULT_WECHAT_PUBLISH_CONFIG,
+  wechatPublishConfigSchema,
+} from '../../shared/wechatPublish.ts'
 import {
   publishWechatDraftInBrowser,
   WechatPublishOutcomeUnknownError,
@@ -1452,6 +1461,153 @@ router.get('/article-stats', async (req, res) => {
   } catch (err) {
     logger.error(WECHAT, '获取文章统计失败', { error: err.message })
     res.status(500).json({ error: err.message })
+  }
+})
+
+// ── GET / PUT /api/wechat/publish-config（公众号默认发布与互动配置） ─────────
+router.get('/publish-config', (req, res) => {
+  const raw = getSetting(`wechat_publish_config:${req.user.id}`)
+  const parsed = wechatPublishConfigSchema.safeParse(raw ?? {})
+  res.json(parsed.success ? parsed.data : { ...DEFAULT_WECHAT_PUBLISH_CONFIG })
+})
+
+router.put('/publish-config', (req, res) => {
+  const parsed = wechatPublishConfigSchema.safeParse(req.body ?? {})
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || '公众号发布配置格式不正确' })
+  }
+  setSetting(`wechat_publish_config:${req.user.id}`, parsed.data)
+  res.json(parsed.data)
+})
+
+// ── POST /api/wechat/newspic/compose（RAG + AI 润色小绿书 / 公众号图文文案） ─
+router.post('/newspic/compose', async (req, res) => {
+  const topic = String(req.body?.topic || '').trim()
+  const rawNotes = String(req.body?.rawNotes || '').trim()
+  const imageCount = Math.max(1, Math.min(20, Number(req.body?.imageCount) || 3))
+  if (!topic && !rawNotes) {
+    return res.status(400).json({ error: '请先输入图文主题或素材要点' })
+  }
+  const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: req.body?.aiConfig })
+  let ragContext = ''
+  let ragUsedCount = 0
+  try {
+    const hits = await retrieveRelevant(`${topic} ${rawNotes}`.slice(0, 260), {
+      topK: 3,
+      aiConfig: cfg,
+      userId: req.user.id,
+      scoreThreshold: 0.32,
+    })
+    ragUsedCount = hits.length
+    if (hits.length > 0) {
+      ragContext = hits.map((h, i) => `${i + 1}. 《${h.articleTitle || h.articleId}》：${h.content.slice(0, 140)}`).join('\n')
+    }
+  } catch {
+    // RAG 降级跳过
+  }
+
+  if (!hasArticleApiKey(cfg)) {
+    return res.json({
+      title: (topic || rawNotes.slice(0, 24)).slice(0, 32),
+      content: rawNotes || `围绕「${topic}」整理了 ${imageCount} 张实拍/图解，欢迎在评论区交流你的看法。`,
+      tags: topic ? [topic.slice(0, 12)] : ['图文分享'],
+      ragUsedCount,
+    })
+  }
+
+  try {
+    const model = createArticleModel(cfg, { temperature: 0.6, maxTokens: 900 })
+    const prompt = [
+      '你是公众号「小绿书 / 图片消息」编辑，请写一段真诚、有信息量、适合配图滑动阅读的短图文。',
+      `配图数量：${imageCount} 张`,
+      topic ? `主题：${topic}` : '',
+      rawNotes ? `用户素材：${rawNotes}` : '',
+      ragContext ? `创作者 RAG 知识库参考（保持同一口吻与观点连续性）：\n${ragContext}` : '',
+      '严格输出 JSON（不要代码块）：{ "title": "<=30字标题", "content": "200-450字纯文本短正文（分段清晰，可用 #话题标签）", "tags": ["标签1","标签2"] }',
+    ].filter(Boolean).join('\n')
+    const reply = await model.invoke(prompt)
+    const rawText = typeof reply.content === 'string' ? reply.content : ''
+    const match = rawText.match(/\{[\s\S]*\}/)
+    if (match) {
+      const parsed = JSON.parse(match[0]) as Record<string, unknown>
+      return res.json({
+        title: String(parsed.title || topic || '图文分享').slice(0, 64),
+        content: String(parsed.content || rawNotes).slice(0, 2000),
+        tags: Array.isArray(parsed.tags) ? parsed.tags.map(String).slice(0, 5) : [],
+        ragUsedCount,
+      })
+    }
+    res.json({ title: topic || '图文分享', content: rawText.trim() || rawNotes, tags: [], ragUsedCount })
+  } catch (err) {
+    logger.warn(WECHAT, 'RAG 图文文案润色失败', { error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: '图文文案润色失败，请稍后重试' })
+  }
+})
+
+// ── POST /api/wechat/newspic/draft（推送公众号「发图文 / 小绿书」草稿） ───────
+router.post('/newspic/draft', async (req, res) => {
+  const creds = getCredentials(req)
+  if (!creds) return res.status(401).json({ error: '请先在「账号与资产」中配置公众号 AppID 和 AppSecret' })
+  const title = String(req.body?.title || '').trim()
+  const content = String(req.body?.content || '').trim()
+  const imageMediaIds = Array.isArray(req.body?.imageMediaIds)
+    ? req.body.imageMediaIds.map((x: unknown) => String(x || '').trim()).filter(Boolean).slice(0, 20)
+    : []
+  if (!title) return res.status(400).json({ error: '请填写图文标题' })
+  if (imageMediaIds.length === 0) return res.status(400).json({ error: '请至少选择或上传 1 张图片素材' })
+
+  try {
+    const token = await getAccessToken(creds.appId, creds.appSecret)
+    const article = {
+      article_type: 'newspic',
+      title: title.slice(0, 64),
+      content: content.slice(0, 2000),
+      need_open_comment: req.body?.needOpenComment === false ? 0 : 1,
+      only_fans_can_comment: req.body?.onlyFansCanComment ? 1 : 0,
+      image_info: {
+        image_list: imageMediaIds.map((id: string) => ({ image_media_id: id })),
+      },
+    }
+    const resp = await axios.post(
+      'https://api.weixin.qq.com/cgi-bin/draft/add',
+      { articles: [article] },
+      { params: { access_token: token }, timeout: 20000 },
+    )
+    if (resp.data.errcode && resp.data.errcode !== 0) {
+      return res.status(400).json({ error: `[${resp.data.errcode}] ${resp.data.errmsg}` })
+    }
+    logger.info(WECHAT, '小绿书/图文草稿推送成功', { mediaId: resp.data.media_id, imageCount: imageMediaIds.length })
+    res.json({ mediaId: resp.data.media_id, imageCount: imageMediaIds.length })
+  } catch (err) {
+    logger.error(WECHAT, '推送小绿书/图文草稿失败', { error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: err instanceof Error ? err.message : '推送图文草稿失败' })
+  }
+})
+
+// ── PUT /api/wechat/draft/:mediaId（原地更新已有微信草稿） ────────────────────
+router.put('/draft/:mediaId', async (req, res) => {
+  const creds = getCredentials(req)
+  if (!creds) return res.status(401).json({ error: '未提供公众号凭据' })
+  const mediaId = String(req.params.mediaId || '').trim()
+  if (!mediaId) return res.status(400).json({ error: '缺少草稿 media_id' })
+  try {
+    const token = await getAccessToken(creds.appId, creds.appSecret)
+    const resp = await axios.post(
+      'https://api.weixin.qq.com/cgi-bin/draft/update',
+      {
+        media_id: mediaId,
+        index: Number(req.body?.index) || 0,
+        articles: req.body?.article ?? {},
+      },
+      { params: { access_token: token }, timeout: 20000 },
+    )
+    if (resp.data.errcode && resp.data.errcode !== 0) {
+      return res.status(400).json({ error: `[${resp.data.errcode}] ${resp.data.errmsg}` })
+    }
+    res.json({ success: true, mediaId })
+  } catch (err) {
+    logger.error(WECHAT, '更新微信草稿失败', { mediaId, error: err instanceof Error ? err.message : String(err) })
+    res.status(500).json({ error: err instanceof Error ? err.message : '更新草稿失败' })
   }
 })
 

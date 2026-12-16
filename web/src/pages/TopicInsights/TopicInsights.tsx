@@ -10,6 +10,7 @@ import {
   Link2,
   RefreshCw,
   Search,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react"
@@ -41,11 +42,15 @@ import {
   fetchArticleList,
   fetchWechatAnalytics,
   fetchWechatSessionStatus,
+  generateWechatAgentInsight,
   importWechatAnalytics,
   readRadarSourceUrl,
   saveArticle,
+  updateWechatAnalyticsAutoConfig,
+  type DashboardAgentInsight,
   type WechatAnalyticsState,
 } from "../../utils/apiHelpers"
+import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
 import TopicRadarPanel from "../../components/TopicRadar/TopicRadarPanel"
 import { EvergreenWorkshopPanel, WinningRulesCard } from "../../components/GrowthWorkshop/GrowthWorkshopPanel"
 import type { EvergreenCandidate, RadarPitchCard } from "../../../shared/growthEngine"
@@ -153,16 +158,19 @@ export default function TopicInsights() {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [chartTab, setChartTab] = useState<"daily" | "sources">("daily")
+  const [chartTab, setChartTab] = useState<"daily" | "fans" | "sources">("daily")
 
   const [drafts, setDrafts] = useState<Array<{ id: string; title: string }>>([])
   const [articlePage, setArticlePage] = useState(1)
   const [activeLinkArticleId, setActiveLinkArticleId] = useState<string | null>(null)
   const [draftQuery, setDraftQuery] = useState("")
-  const [config, setConfig] = useState<WechatAnalyticsRefreshConfig>({ enabled: false, intervalHours: 24 })
+  const [config, setConfig] = useState<WechatAnalyticsRefreshConfig>({ enabled: true, intervalHours: 6 })
   const [state, setState] = useState<WechatAnalyticsState>({ status: "idle" })
+  const [agentInsight, setAgentInsight] = useState<DashboardAgentInsight | null>(null)
+  const [analyzingInsight, setAnalyzingInsight] = useState(false)
   const [cookieBound, setCookieBound] = useState(false)
   const [serverSessionConnected, setServerSessionConnected] = useState(false)
+  const [keepAliveHint, setKeepAliveHint] = useState<string>("")
 
   const snapshot = snapshots[index]
   const analysis = useMemo(() => (snapshot ? analyzeTopic(snapshot, keyword) : null), [snapshot, keyword])
@@ -217,6 +225,15 @@ export default function TopicInsights() {
     [snapshot],
   )
 
+  const fansChartData = useMemo(
+    () =>
+      (snapshot?.fans?.daily ?? []).map(item => ({
+        ...item,
+        label: formatAxisDate(item.date),
+      })),
+    [snapshot],
+  )
+
   const recommendPct = useMemo(() => {
     const found = snapshot?.trafficSources.find(item => item.name === "推荐")
     return found ? `${found.percent.toFixed(1)}%` : "—"
@@ -231,11 +248,26 @@ export default function TopicInsights() {
       ])
       setSnapshots(response.snapshots)
       setState(response.state)
+      if (response.agentInsight) setAgentInsight(response.agentInsight)
       setDrafts(draftList)
       const hasHosted = Boolean(hostedStatus?.connected)
       setServerSessionConnected(hasHosted)
-      if (userId) {
+      setKeepAliveHint(
+        hostedStatus?.connected
+          ? hostedStatus.keepAliveEnabled
+            ? `微信保活每 ${hostedStatus.keepAliveIntervalHours}h`
+            : "微信已连接"
+          : "",
+      )
+      if (response.autoConfig) {
+        setConfig({
+          enabled: response.autoConfig.enabled,
+          intervalHours: response.autoConfig.intervalHours,
+        })
+      } else if (userId) {
         setConfig(loadWechatAnalyticsRefreshConfig(userId))
+      }
+      if (userId) {
         setCookieBound(hasHosted || hasWechatAnalyticsCookies(userId))
       } else {
         setCookieBound(hasHosted)
@@ -266,7 +298,13 @@ export default function TopicInsights() {
     setBusy(true)
     setState(previous => ({ ...previous, status: "collecting", message: "正在读取微信后台" }))
     try {
-      const response = await collectWechatAnalytics(serverSessionConnected ? undefined : localCookies)
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const response = await collectWechatAnalytics(
+        serverSessionConnected ? undefined : localCookies,
+        aiPayload,
+      )
       setSnapshots(previous => [
         response.snapshot,
         ...previous.filter(
@@ -277,6 +315,7 @@ export default function TopicInsights() {
         ),
       ])
       setState(response.state)
+      if (response.agentInsight) setAgentInsight(response.agentInsight)
       setIndex(0)
       setError("")
       toast.success(
@@ -292,10 +331,31 @@ export default function TopicInsights() {
   }, [load, navigate, serverSessionConnected, userId])
 
   const updateConfig = (next: WechatAnalyticsRefreshConfig) => {
-    if (!userId) return
-    saveWechatAnalyticsRefreshConfig(userId, next)
+    if (userId) saveWechatAnalyticsRefreshConfig(userId, next)
     setConfig(next)
-    toast.success(next.enabled ? "已开启页面内定时刷新" : "已暂停定时刷新")
+    void updateWechatAnalyticsAutoConfig({
+      enabled: next.enabled,
+      intervalHours: next.intervalHours,
+      autoAgentInsight: true,
+    }).catch(() => {})
+    toast.success(next.enabled ? `已开启看板定时自动刷新（每 ${next.intervalHours} 小时）` : "已暂停定时刷新")
+  }
+
+  const runAgentInsight = async () => {
+    if (analyzingInsight) return
+    setAnalyzingInsight(true)
+    try {
+      const aiPayload: Record<string, unknown> = Object.fromEntries(
+        Object.entries(aiRequestConfig(loadAIConfig())),
+      )
+      const result = await generateWechatAgentInsight(aiPayload)
+      setAgentInsight(result)
+      toast.success("Dashy Agent 已结合 RAG 知识库完成数据分析")
+    } catch (caught) {
+      toast.error(extractErrorMessage(caught, "Agent 数据分析失败"))
+    } finally {
+      setAnalyzingInsight(false)
+    }
   }
 
   useEffect(() => {
@@ -492,7 +552,33 @@ export default function TopicInsights() {
               </Button>
             </div>
             {workspaceTab === "analytics" && (
-              <span className="topic-tabs-status">{syncCaption}</span>
+              <div className="topic-tabs-right">
+                {cookieBound && (
+                  <div className="topic-auto-bar">
+                    <Checkbox
+                      checked={config.enabled}
+                      onCheckedChange={checked => updateConfig({ ...config, enabled: checked })}
+                    >
+                      定时刷新
+                    </Checkbox>
+                    <SelectField
+                      aria-label="看板定时刷新间隔"
+                      value={config.intervalHours}
+                      disabled={!config.enabled}
+                      onChange={event => updateConfig({ ...config, intervalHours: Number(event.target.value) })}
+                    >
+                      <option value={1}>每 1 小时</option>
+                      <option value={2}>每 2 小时</option>
+                      <option value={3}>每 3 小时</option>
+                      <option value={6}>每 6 小时</option>
+                      <option value={12}>每 12 小时</option>
+                      <option value={24}>每天</option>
+                    </SelectField>
+                  </div>
+                )}
+                {keepAliveHint && <span className="topic-keepalive-pill">{keepAliveHint}</span>}
+                <span className="topic-tabs-status">{syncCaption}</span>
+              </div>
             )}
           </nav>
 
@@ -611,8 +697,8 @@ export default function TopicInsights() {
             />
           ) : snapshot && analysis ? (
             <div className="topic-stack">
-              {/* ── Top Row: Unified Single White 3-Column KPI Bar ── */}
-              <section className="topic-kpi-bar" aria-label="核心表现指标">
+              {/* ── Top Row: Unified Single White KPI Bar ── */}
+              <section className={`topic-kpi-bar${snapshot.fans || snapshot.interaction ? " is-extended" : ""}`} aria-label="核心表现指标">
                 <div className="topic-kpi-cell">
                   <span className="topic-kpi-label">
                     {dailyMetrics.length ? "累计阅读" : "阅读中位数"}
@@ -648,13 +734,40 @@ export default function TopicInsights() {
                   </strong>
                   <span className="topic-kpi-sub">范围：{snapshot.accountName}</span>
                 </div>
+
+                {snapshot.fans && (
+                  <div className="topic-kpi-cell">
+                    <span className="topic-kpi-label">总粉丝 / 期间净增</span>
+                    <strong className="topic-kpi-value">
+                      {snapshot.fans.totalFans.toLocaleString()}
+                    </strong>
+                    <span className="topic-kpi-sub">
+                      新关 +{snapshot.fans.newFans} · 取关 -{snapshot.fans.unfollowFans} · 净增 {snapshot.fans.netFans >= 0 ? `+${snapshot.fans.netFans}` : snapshot.fans.netFans}
+                    </span>
+                  </div>
+                )}
+
+                {snapshot.interaction && (
+                  <div className="topic-kpi-cell">
+                    <span className="topic-kpi-label">赞 / 在看 / 留言</span>
+                    <strong className="topic-kpi-value">
+                      {(snapshot.interaction.likes + snapshot.interaction.wows + snapshot.interaction.comments).toLocaleString()}
+                    </strong>
+                    <span className="topic-kpi-sub">
+                      赞 {snapshot.interaction.likes} · 在看 {snapshot.interaction.wows} · 留言 {snapshot.interaction.comments}
+                      {snapshot.accountMeta?.massSendLeft !== undefined ? ` · 今日剩 ${snapshot.accountMeta.massSendLeft} 次群发` : ""}
+                    </span>
+                  </div>
+                )}
               </section>
 
-              {/* ── Middle Row: 2:1 Split (Daily Performance + Topic Task) ── */}
+              {/* ── Middle Section: Single-Column Full-Width Stack ── */}
               <div className="topic-mid-grid">
                 <section className="topic-card topic-chart-card" aria-label="每日表现">
                   <div className="topic-card-head">
-                    <h2 className="topic-card-title">每日表现</h2>
+                    <h2 className="topic-card-title">
+                      {chartTab === "daily" ? "每日表现" : chartTab === "fans" ? "粉丝增长趋势" : "阅读来源分布"}
+                    </h2>
                     <div className="topic-chart-head-right">
                       {chartTab === "daily" ? (
                         <div className="topic-legend" aria-label="图例">
@@ -667,16 +780,34 @@ export default function TopicInsights() {
                             分享
                           </span>
                         </div>
+                      ) : chartTab === "fans" ? (
+                        <span className="topic-chart-sub">每日新关注与净增粉丝</span>
                       ) : (
                         <span className="topic-chart-sub">各渠道阅读人数占比</span>
+                      )}
+                      <Button
+                        variant="plain"
+                        className={`topic-chart-tab-btn${chartTab === "daily" ? " is-active" : ""}`}
+                        onClick={() => setChartTab("daily")}
+                      >
+                        阅读趋势
+                      </Button>
+                      {fansChartData.length > 0 && (
+                        <Button
+                          variant="plain"
+                          className={`topic-chart-tab-btn${chartTab === "fans" ? " is-active" : ""}`}
+                          onClick={() => setChartTab("fans")}
+                        >
+                          粉丝增长
+                        </Button>
                       )}
                       {sourceChartData.length > 0 && (
                         <Button
                           variant="plain"
                           className={`topic-chart-tab-btn${chartTab === "sources" ? " is-active" : ""}`}
-                          onClick={() => setChartTab(t => (t === "daily" ? "sources" : "daily"))}
+                          onClick={() => setChartTab("sources")}
                         >
-                          {chartTab === "daily" ? "阅读来源" : "返回趋势"}
+                          阅读来源
                         </Button>
                       )}
                     </div>
@@ -742,6 +873,36 @@ export default function TopicInsights() {
                         </Button>
                       </div>
                     )
+                  ) : chartTab === "fans" && fansChartData.length > 0 ? (
+                    <div className="topic-chart-frame">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={fansChartData}
+                          barGap={4}
+                          barCategoryGap="26%"
+                          margin={{ top: 10, right: 8, left: -6, bottom: 0 }}
+                        >
+                          <CartesianGrid horizontal={false} stroke="#f2f2ef" />
+                          <XAxis
+                            dataKey="label"
+                            axisLine={{ stroke: "#eaeae5" }}
+                            tickLine={false}
+                            interval="preserveStartEnd"
+                            tick={{ fontSize: 11, fill: "#6f6f67" }}
+                            dy={6}
+                          />
+                          <YAxis
+                            axisLine={false}
+                            tickLine={false}
+                            width={48}
+                            tick={{ fontSize: 11, fill: "#9d9d94" }}
+                          />
+                          <Tooltip />
+                          <Bar dataKey="newFans" name="新增关注" fill={CHART_COLORS.readers} radius={[3, 3, 0, 0]} maxBarSize={22} />
+                          <Bar dataKey="netFans" name="净增粉丝" fill={CHART_COLORS.sharers} radius={[3, 3, 0, 0]} maxBarSize={22} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
                   ) : (
                     <div className="topic-chart-frame">
                       <ResponsiveContainer width="100%" height="100%">
@@ -788,6 +949,87 @@ export default function TopicInsights() {
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
+                  )}
+                </section>
+
+                {/* ── Dashy (dsh) Agent + RAG 自动数据洞察 ── */}
+                <section className="topic-card topic-agent-card" aria-label="Dashy Agent 与 RAG 数据洞察">
+                  <div className="topic-card-head">
+                    <div className="topic-agent-head-left">
+                      <h2 className="topic-card-title">Dashy (dsh) Agent 数据洞察</h2>
+                      {agentInsight && (
+                        <span className="topic-rag-badge">
+                          RAG 联动 {agentInsight.ragUsedCount} 篇知识库素材
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      disabled={analyzingInsight}
+                      onClick={() => void runAgentInsight()}
+                    >
+                      <Sparkles size={13} />
+                      {analyzingInsight ? "Agent 分析中…" : "重新分析"}
+                    </Button>
+                  </div>
+
+                  {agentInsight ? (
+                    <div className="topic-agent-body">
+                      <p className="topic-agent-summary">{agentInsight.summary}</p>
+                      <div className="topic-agent-cols">
+                        {agentInsight.highlights.length > 0 && (
+                          <div className="topic-agent-col">
+                            <h3>核心亮点</h3>
+                            <ul>
+                              {agentInsight.highlights.map((item, idx) => <li key={idx}>{item}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                        {agentInsight.opportunities.length > 0 && (
+                          <div className="topic-agent-col">
+                            <h3>可执行优化</h3>
+                            <ul>
+                              {agentInsight.opportunities.map((item, idx) => <li key={idx}>{item}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                      {agentInsight.ragConnections.length > 0 && (
+                        <div className="topic-agent-rag-list">
+                          <h3>知识库 RAG 可复用素材</h3>
+                          <ul>
+                            {agentInsight.ragConnections.map((conn, idx) => (
+                              <li key={idx}>
+                                <strong>《{conn.title}》</strong>：{conn.note}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {agentInsight.nextTopics.length > 0 && (
+                        <div className="topic-agent-topics">
+                          {agentInsight.nextTopics.map((topic, idx) => (
+                            <Button
+                              key={idx}
+                              variant="secondary"
+                              className="topic-agent-topic-chip"
+                              onClick={() => {
+                                setQuestion(topic.title)
+                                setMaterials(prev => (prev ? `${prev}\n${topic.reason}` : topic.reason))
+                                toast.info("已填入下方选题任务，可直接创建写作任务")
+                              }}
+                              title={topic.reason}
+                            >
+                              + 采纳选题：{topic.title}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="topic-agent-empty">
+                      点击右上角「重新分析」，Dashy Agent 将结合公众号多维表现与 RAG 知识库给出增长建议与下期选题。
+                    </p>
                   )}
                 </section>
 

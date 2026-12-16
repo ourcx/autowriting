@@ -23,6 +23,7 @@ import { formatWechatAudienceEvidence, getWechatAnalyticsSnapshots } from "./wec
 import { getExampleArticles } from "./db.ts"
 import { resolveEmbeddingApiKey } from "./utils/providerKeys.ts"
 import { hasZhipuKnowledge, retrieveZhipuKnowledge } from "./utils/zhipuKnowledge.ts"
+import { buildBm25Index, searchBm25Index, type Bm25Index } from "./utils/ragBm25.ts"
 
 // 本地 HuggingFace 向量模型已下线（避免服务器内存飙升），全站统一使用远端 Embedding API。
 
@@ -110,7 +111,32 @@ export function normalizeEmbeddingBaseUrl(baseURL: string): string {
   return baseURL.trim().replace(/\/+$/, "").replace(/\/embeddings$/i, "")
 }
 
-type EmbeddingResponse = { data?: Array<{ embedding: number[] }> }
+type EmbeddingResponse = { data?: Array<{ index?: number; embedding: number[] }> }
+
+const EMBEDDING_REQUEST_TIMEOUT_MS = 30_000
+const VECTOR_CACHE_FILE = "vector_cache.json"
+
+function hashChunkContent(text: string): string {
+  return crypto.createHash("sha256").update(text).digest("hex").slice(0, 24)
+}
+
+function loadVectorCache(indexDir: string, expectedEmbedKey: string): Record<string, number[]> {
+  const meta = loadIndexMeta(indexDir)
+  if (!meta || meta.embedKey !== expectedEmbedKey) return {}
+  const cachePath = path.join(indexDir, VECTOR_CACHE_FILE)
+  if (!fs.existsSync(cachePath)) return {}
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cachePath, "utf-8")) as unknown
+    if (!parsed || typeof parsed !== "object") return {}
+    return parsed as Record<string, number[]>
+  } catch {
+    return {}
+  }
+}
+
+function saveVectorCache(indexDir: string, cache: Record<string, number[]>): void {
+  fs.writeFileSync(path.join(indexDir, VECTOR_CACHE_FILE), JSON.stringify(cache))
+}
 
 class RawEmbeddings extends Embeddings {
   apiKey: string
@@ -123,7 +149,7 @@ class RawEmbeddings extends Embeddings {
   batchDelayMs: number
   _cacheKey?: string
 
-  constructor({ apiKey, baseURL, model, dimensions, instruction, extraHeaders = {}, batchSize = 4, batchDelayMs = 1000 }: RawEmbeddingsOptions) {
+  constructor({ apiKey, baseURL, model, dimensions, instruction, extraHeaders = {}, batchSize = 16, batchDelayMs = 200 }: RawEmbeddingsOptions) {
     super({})
     this.apiKey = apiKey
     this.baseURL = normalizeEmbeddingBaseUrl(baseURL)
@@ -138,16 +164,84 @@ class RawEmbeddings extends Embeddings {
   async embedQuery(text: string): Promise<number[]> { return this._embedWithRetry(text) }
 
   async embedDocuments(texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return []
     const results: number[][] = []
-    for (let i = 0; i < texts.length; i += this.batchSize) {
-      const batch = texts.slice(i, i + this.batchSize)
-      const vecs = await Promise.all(batch.map((t) => this._embedWithRetry(t)))
+    const step = Math.max(1, Math.min(32, this.batchSize || 16))
+    for (let i = 0; i < texts.length; i += step) {
+      const batch = texts.slice(i, i + step)
+      let vecs: number[][]
+      if (batch.length > 1) {
+        try {
+          vecs = await this._embedBatchWithRetry(batch)
+        } catch (batchErr: unknown) {
+          logger.warn("RAG", "批量 Embedding 接口降级为逐条请求", {
+            batchSize: batch.length,
+            error: batchErr instanceof Error ? batchErr.message.slice(0, 120) : String(batchErr),
+          })
+          vecs = await Promise.all(batch.map((t) => this._embedWithRetry(t)))
+        }
+      } else {
+        vecs = [await this._embedWithRetry(batch[0])]
+      }
       results.push(...vecs)
-      if (i + this.batchSize < texts.length) {
+      if (i + step < texts.length && this.batchDelayMs > 0) {
         await sleep(this.batchDelayMs)
       }
     }
     return results
+  }
+
+  async _embedBatchWithRetry(texts: string[], maxRetries = 3): Promise<number[][]> {
+    const RETRY_DELAYS = [500, 2000, 8000]
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await this._embedBatch(texts)
+      } catch (e: unknown) {
+        const err = e as Error
+        const is429 = err.message?.startsWith("429")
+        const is503 = err.message?.startsWith("503")
+        const isTimeout = /timeout|abort/i.test(err.message || "")
+        const isBalanceExhausted = is429 && /余额不足|无可用资源包|insufficient|quota/i.test(err.message)
+        if (isBalanceExhausted) {
+          throw new Error(
+            `Embedding API 配额已用完（429 Too Many Requests）。\n请检查对应服务商余额，或在「AI 平台配置 → 向量知识库 RAG」更换远端 Embedding 接口。\n原始错误：${err.message}`
+          )
+        }
+        if ((!is429 && !is503 && !isTimeout) || attempt === maxRetries) {
+          throw e
+        }
+        const delay = RETRY_DELAYS[attempt]
+        logger.warn("RAG", `批量 Embedding 请求重试（${attempt + 1}/${maxRetries}）`, {
+          reason: err.message.slice(0, 80),
+          delayMs: delay,
+        })
+        await sleep(delay)
+      }
+    }
+    throw new Error("unreachable")
+  }
+
+  async _embedBatch(texts: string[]): Promise<number[][]> {
+    const body: Record<string, unknown> = { model: this.model, input: texts }
+    if (this.dimensions) body.dimensions = this.dimensions
+    if (this.instruction) body.instruction = this.instruction
+
+    const url = inBrowserModelSession() ? browserModelEndpoint(this.baseURL, "/embeddings") : undefined
+    const data = url
+      ? await browserModelJson<EmbeddingResponse>(url, body, EMBEDDING_REQUEST_TIMEOUT_MS)
+      : await this._requestEmbedding(body)
+
+    const items = Array.isArray(data?.data) ? data.data : []
+    if (items.length !== texts.length) {
+      throw new Error(`批量 Embedding 返回数量不匹配（期望 ${texts.length}，实际 ${items.length}）`)
+    }
+    const sorted = items
+      .map((item, idx) => ({ order: typeof item.index === "number" ? item.index : idx, embedding: item.embedding }))
+      .sort((a, b) => a.order - b.order)
+    if (sorted.some(item => !Array.isArray(item.embedding))) {
+      throw new Error("批量 Embedding 返回向量格式异常")
+    }
+    return sorted.map(item => item.embedding)
   }
 
   async _embedWithRetry(text: string, maxRetries = 3): Promise<number[]> {
@@ -159,6 +253,7 @@ class RawEmbeddings extends Embeddings {
         const err = e as Error
         const is429 = err.message?.startsWith("429")
         const is503 = err.message?.startsWith("503")
+        const isTimeout = /timeout|abort/i.test(err.message || "")
 
         // 余额不足 / 配额耗尽是永久性错误，不重试（避免浪费 10 秒）
         const isBalanceExhausted = is429 && /余额不足|无可用资源包|insufficient|quota/i.test(err.message)
@@ -169,7 +264,7 @@ class RawEmbeddings extends Embeddings {
           )
         }
 
-        if ((!is429 && !is503) || attempt === maxRetries) {
+        if ((!is429 && !is503 && !isTimeout) || attempt === maxRetries) {
           if (is429) {
             throw new Error(
               `Embedding API 被限流（429 Too Many Requests），已重试 ${maxRetries} 次仍失败。\n请调小批并发或调大批次延迟后重试。\n原始错误：${err.message}`
@@ -192,7 +287,7 @@ class RawEmbeddings extends Embeddings {
 
     const url = inBrowserModelSession() ? browserModelEndpoint(this.baseURL, "/embeddings") : undefined
     const data = url
-      ? await browserModelJson<EmbeddingResponse>(url, body, 20_000)
+      ? await browserModelJson<EmbeddingResponse>(url, body, EMBEDDING_REQUEST_TIMEOUT_MS)
       : await this._requestEmbedding(body)
     const vec = data?.data?.[0]?.embedding
     if (!Array.isArray(vec)) throw new Error("Embedding API 返回格式异常：" + JSON.stringify(data))
@@ -200,22 +295,34 @@ class RawEmbeddings extends Embeddings {
   }
 
   private async _requestEmbedding(body: Record<string, unknown>): Promise<EmbeddingResponse> {
-    const resp = await fetch(`${this.baseURL}/embeddings`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${this.apiKey}`,
-        ...this.extraHeaders,
-      },
-      body: JSON.stringify(body),
-    })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), EMBEDDING_REQUEST_TIMEOUT_MS)
+    try {
+      const resp = await fetch(`${this.baseURL}/embeddings`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${this.apiKey}`,
+          ...this.extraHeaders,
+        },
+        body: JSON.stringify(body),
+      })
 
-    if (!resp.ok) {
-      const err = await resp.text()
-      throw new Error(`${resp.status} [${resp.statusText}] ${err}`)
+      if (!resp.ok) {
+        const err = await resp.text()
+        throw new Error(`${resp.status} [${resp.statusText}] ${err}`)
+      }
+
+      return await resp.json() as EmbeddingResponse
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        throw new Error(`Embedding API 请求超时（>${EMBEDDING_REQUEST_TIMEOUT_MS / 1000}s）`)
+      }
+      throw err
+    } finally {
+      clearTimeout(timer)
     }
-
-    return await resp.json() as EmbeddingResponse
   }
 }
 
@@ -235,8 +342,8 @@ function getRemoteEmbeddings(cfg: AIConfig): RawEmbeddings | null {
   const model = (cfg.embeddingModel || "text-embedding-3-small") as string
   const dimensions = cfg.embeddingDimensions as number | undefined
   const instruction = cfg.embeddingInstruction as string | undefined
-  const batchSize = (cfg.embeddingBatchSize || 4) as number
-  const batchDelayMs = (cfg.embeddingBatchDelayMs || 1000) as number
+  const batchSize = (cfg.embeddingBatchSize || 16) as number
+  const batchDelayMs = (cfg.embeddingBatchDelayMs ?? 200) as number
 
   let extraHeaders: Record<string, string> = {}
   if (cfg.embeddingExtraHeaders) {
@@ -385,20 +492,53 @@ export async function buildIndex(
 
   const finalIndexDir = getUserIndexDir(userId)
   const indexDir = options.atomic ? `${finalIndexDir}.staging-${crypto.randomUUID()}` : finalIndexDir
+  const embedKey = getEmbeddingKey(resolveEffectiveAIConfig({ requestConfig: aiConfig }))
   let dims: number | string = "?"
+  let cacheHits = 0
+  let cacheMisses = 0
   try {
     fs.mkdirSync(indexDir, { recursive: true })
-    const vectorStore = await HNSWLib.fromDocuments(langchainDocs, embeddings)
+
+    // 增量复用已有 Chunk 向量缓存（仅在 embedKey 完全一致时生效）
+    const existingCache = loadVectorCache(finalIndexDir, embedKey)
+    const docHashes = langchainDocs.map(doc => hashChunkContent(doc.pageContent))
+    const missIndices: number[] = []
+    const missTexts: string[] = []
+    for (let i = 0; i < langchainDocs.length; i++) {
+      const cachedVec = existingCache[docHashes[i]]
+      if (Array.isArray(cachedVec) && cachedVec.length > 0) {
+        cacheHits++
+      } else {
+        missIndices.push(i)
+        missTexts.push(langchainDocs[i].pageContent)
+      }
+    }
+    cacheMisses = missTexts.length
+
+    const freshVectors = missTexts.length > 0 ? await embeddings.embedDocuments(missTexts) : []
+    const nextCache: Record<string, number[]> = {}
+    const allVectors: number[][] = new Array(langchainDocs.length)
+    let freshCursor = 0
+    for (let i = 0; i < langchainDocs.length; i++) {
+      const hash = docHashes[i]
+      const cachedVec = existingCache[hash]
+      const vec = (Array.isArray(cachedVec) && cachedVec.length > 0)
+        ? cachedVec
+        : freshVectors[freshCursor++]
+      allVectors[i] = vec
+      nextCache[hash] = vec
+    }
+
+    const vectorStore = new HNSWLib(embeddings, { space: "cosine" })
+    await vectorStore.addVectors(allVectors, langchainDocs)
     await vectorStore.save(indexDir)
 
     saveChunkStore(indexDir, langchainDocs)
+    saveVectorCache(indexDir, nextCache)
 
-    try {
-      const sample = await embeddings.embedQuery("维度探测")
-      dims = sample.length
-    } catch { /* 忽略 */ }
-
-    const embedKey = getEmbeddingKey(resolveEffectiveAIConfig({ requestConfig: aiConfig }))
+    if (allVectors[0]?.length) {
+      dims = allVectors[0].length
+    }
 
     saveIndexMeta(indexDir, {
       embedKey,
@@ -410,14 +550,18 @@ export async function buildIndex(
       docs: rawDocs.length,
     })
     if (options.atomic) replaceDirectoryAtomically(indexDir, finalIndexDir)
+    invalidateRagMemoryCache(finalIndexDir)
   } catch (error) {
     if (options.atomic && fs.existsSync(indexDir)) fs.rmSync(indexDir, { recursive: true, force: true })
     throw error
   }
 
-  logger.info("RAG", `索引构建完成：${rawDocs.length} 篇 / ${langchainDocs.length} chunks / 维度 ${dims} / 模型 ${model}`)
+  logger.info(
+    "RAG",
+    `索引构建完成：${rawDocs.length} 篇 / ${langchainDocs.length} chunks（缓存命中 ${cacheHits}，新算 ${cacheMisses}）/ 维度 ${dims} / 模型 ${model}`,
+  )
 
-  return { indexed: rawDocs.length, chunks: langchainDocs.length, dimensions: dims, model, embedMode: mode }
+  return { indexed: rawDocs.length, chunks: langchainDocs.length, cacheHits, cacheMisses, dimensions: dims, model, embedMode: mode }
 }
 
 // ── 查询预处理：提取检索关键词 ───────────────────────────────────────────────
@@ -536,10 +680,60 @@ export function buildCandidateSearchQuery(task: string, materials = ""): string 
 // ── 关键词全文检索 ─────────────────────────────────────────────────────────────
 
 const CHUNK_STORE_FILE = "chunk_store.json"
+const MAX_CACHED_INDEXES = 12
 
 interface ChunkStoreItem {
   content: string
   metadata: { source: string; dir: string; type: string }
+}
+
+interface RagMemoryCacheEntry {
+  versionTag: string
+  chunks: ChunkStoreItem[]
+  bm25: Bm25Index
+  vectorStore?: HNSWLib
+  vectorEmbedKey?: string
+}
+
+const ragMemoryCache = new Map<string, RagMemoryCacheEntry>()
+
+export function invalidateRagMemoryCache(indexDir?: string): void {
+  if (indexDir) {
+    ragMemoryCache.delete(indexDir)
+  } else {
+    ragMemoryCache.clear()
+  }
+}
+
+function getIndexVersionTag(indexDir: string): string {
+  const metaPath = path.join(indexDir, META_FILE)
+  const chunkPath = path.join(indexDir, CHUNK_STORE_FILE)
+  const metaMtime = fs.existsSync(metaPath) ? Math.floor(fs.statSync(metaPath).mtimeMs) : 0
+  const chunkMtime = fs.existsSync(chunkPath) ? Math.floor(fs.statSync(chunkPath).mtimeMs) : 0
+  return `${metaMtime}:${chunkMtime}`
+}
+
+function getOrLoadRagCache(indexDir: string): RagMemoryCacheEntry {
+  const versionTag = getIndexVersionTag(indexDir)
+  const existing = ragMemoryCache.get(indexDir)
+  if (existing && existing.versionTag === versionTag) {
+    // LRU 刷新顺序
+    ragMemoryCache.delete(indexDir)
+    ragMemoryCache.set(indexDir, existing)
+    return existing
+  }
+  const chunks = loadChunkStore(indexDir)
+  const entry: RagMemoryCacheEntry = {
+    versionTag,
+    chunks,
+    bm25: buildBm25Index(chunks),
+  }
+  if (ragMemoryCache.size >= MAX_CACHED_INDEXES) {
+    const oldestKey = ragMemoryCache.keys().next().value
+    if (oldestKey) ragMemoryCache.delete(oldestKey)
+  }
+  ragMemoryCache.set(indexDir, entry)
+  return entry
 }
 
 function saveChunkStore(indexDir: string, docs: Document[]): void {
@@ -556,29 +750,39 @@ function loadChunkStore(indexDir: string): ChunkStoreItem[] {
   try { return JSON.parse(fs.readFileSync(p, "utf-8")) as ChunkStoreItem[] } catch { return [] }
 }
 
-function keywordSearch(query: string, chunks: ChunkStoreItem[], topK: number): SearchResult[] {
+function keywordSearch(query: string, chunks: ChunkStoreItem[], topK: number, cachedBm25?: Bm25Index, types?: string[]): SearchResult[] {
   if (!chunks.length) return []
+  const index = cachedBm25 ?? buildBm25Index(chunks)
+  const allowedTypes = types?.length ? new Set(types) : undefined
+  const hits = searchBm25Index(index, query, topK, allowedTypes)
+  if (hits.length > 0) {
+    return hits.map(({ chunk, normalizedScore }) => ({
+      content: chunk.content,
+      source: chunk.metadata.source,
+      type: chunk.metadata.type,
+      dir: chunk.metadata.dir,
+      score: 0,
+      kwScore: normalizedScore,
+    }))
+  }
 
+  // 兜底：极短或纯符号查询时回退子串匹配
   const keywords = extractKeywords(query)
   if (keywords.length === 0) return []
-
   const kwLower = keywords.map((k) => k.toLowerCase())
+  const filteredChunks = allowedTypes ? chunks.filter(c => allowedTypes.has(c.metadata.type)) : chunks
 
-  const scored = chunks.map((chunk) => {
+  const scored = filteredChunks.map((chunk) => {
     const content = chunk.content.toLowerCase()
-    let hits = 0
+    let hitsCount = 0
     let totalOccurrences = 0
     for (const kw of kwLower) {
       if (content.includes(kw)) {
-        hits++
-        // 计算出现次数，多次出现加权
-        const occurrences = content.split(kw).length - 1
-        totalOccurrences += occurrences
+        hitsCount++
+        totalOccurrences += content.split(kw).length - 1
       }
     }
-    // 命中率（主权重）+ 出现频次加权（辅助权重）
-    const hitRate = hits / kwLower.length
-    // 词频只能放大已经覆盖到的关键词，避免“信息”等单个常见词重复出现就拿到高分。
+    const hitRate = hitsCount / kwLower.length
     const freqBonus = Math.min(totalOccurrences / Math.max(kwLower.length * 3, 1), 0.15) * hitRate
     const score = hitRate * 0.85 + freqBonus
     return { chunk, score }
@@ -715,8 +919,8 @@ export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, ai
     }
   }
 
-  const chunks = loadChunkStore(indexDir).filter((chunk) => !types?.length || types.includes(chunk.metadata.type))
-  const kwResults = keywordSearch(query, chunks, topK)
+  const cacheEntry = getOrLoadRagCache(indexDir)
+  const kwResults = keywordSearch(query, cacheEntry.chunks, topK, cacheEntry.bm25, types)
   const keywordFallback = (): SearchResult[] => combineSearchResults(
     cloudResults,
     formatLocalResults(mergeResults([], kwResults, threshold).slice(0, topK)),
@@ -756,7 +960,16 @@ export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, ai
   }
 
   try {
-    const vectorStore = await HNSWLib.load(indexDir, embeddings)
+    const embedCacheKey = getEmbeddingKey(cfg)
+    let vectorStore = cacheEntry.vectorStore
+    if (!vectorStore || cacheEntry.vectorEmbedKey !== embedCacheKey) {
+      vectorStore = await HNSWLib.load(indexDir, embeddings)
+      cacheEntry.vectorStore = vectorStore
+      cacheEntry.vectorEmbedKey = embedCacheKey
+    } else {
+      // 复用内存常驻 HNSWLib 索引，仅同步最新的 embeddings 实例
+      vectorStore.embeddings = embeddings
+    }
     // 候选文章面板只检索正文，避免每篇都相似的任务模板和素材说明挤占结果。
     const typeFilter = types?.length
       ? (doc: Document) => types.includes(String(doc.metadata.type))

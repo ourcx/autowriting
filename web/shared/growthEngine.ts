@@ -52,6 +52,8 @@ export interface RadarPitchCard {
   matchedKeyword?: string
   publishedAt?: string
   generatedAt: string
+  ragConnection?: string
+  agentAnalyzed?: boolean
 }
 
 export interface DistilledRuleItem {

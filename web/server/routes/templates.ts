@@ -9,6 +9,7 @@
 import { Router } from 'express'
 import { listTemplates, upsertTemplate, deleteTemplate, getTemplate } from '../db.js'
 import { authMiddleware } from '../authMiddleware.ts'
+import { sanitizeWechatCss } from '../utils/wechatCssEngine.ts'
 
 const router = Router()
 router.use(authMiddleware)
@@ -40,8 +41,10 @@ router.post('/', (req, res) => {
     if (!name || !css) return res.status(400).json({ error: '模板名称和 CSS 不能为空' })
     const now = Date.now()
     const templateId = id || `custom-${now}`
-    upsertTemplate({ id: templateId, name, desc, accentColor, css, isBuiltin: false, createdAt: now, updatedAt: now })
-    res.json(getTemplate(templateId))
+    const optimized = sanitizeWechatCss(String(css))
+    const finalCss = optimized.css || String(css)
+    upsertTemplate({ id: templateId, name, desc, accentColor, css: finalCss, isBuiltin: false, createdAt: now, updatedAt: now })
+    res.json({ ...getTemplate(templateId), cssWarnings: optimized.warnings })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
