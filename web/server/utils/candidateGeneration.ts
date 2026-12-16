@@ -41,7 +41,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
     const q = getUserQuota(userId)
     throw new CandidateError(`您的免费试用额度已用完（已用 ${q.used}/${q.total} 篇），请联系管理员增加额度`, 402)
   }
-  const resolved = resolveEffectiveAIConfig({ role: userRole, requestConfig: rawConfig, requestDeepSeekKey: requestKey })
+  const resolved = resolveEffectiveAIConfig({ role: userRole, userId, requestConfig: rawConfig, requestDeepSeekKey: requestKey })
   const config = userRole === "user" ? resolved : withRequestDeepSeekKey(resolved, requestKey)
   if (!hasArticleApiKey(config)) throw new CandidateError("平台 AI 服务暂未配置完成，请联系管理员在管理后台配置")
   const release = acquireCandidate(userId, id)

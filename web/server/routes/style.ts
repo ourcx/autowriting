@@ -84,7 +84,7 @@ router.post('/generate-style', async (req, res) => {
     const { prompt, baseCSS, aiConfig: clientAiConfig } = req.body
     if (!prompt) return res.status(400).json({ error: '缺少 prompt 参数' })
 
-    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: clientAiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(aiConfig) && aiConfig.articleProvider !== 'maas') {
       return res.status(400).json({ error: '未配置 AI API Key' })
@@ -362,6 +362,7 @@ router.post('/title-lab', async (req, res) => {
 
     const aiConfig = resolveEffectiveAIConfig({
       role: req.user.role,
+      userId: req.user.id,
       requestConfig: req.body?.aiConfig,
       requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
     })
@@ -417,6 +418,7 @@ router.post('/recommend-style', async (req, res) => {
     const query = String(req.body?.query || '深度专栏 公众号文章 风格').trim()
     const aiConfig = resolveEffectiveAIConfig({
       role: req.user.role,
+      userId: req.user.id,
       requestConfig: req.body?.aiConfig,
       requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
     })

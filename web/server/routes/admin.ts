@@ -18,9 +18,10 @@ import { adminSchemas, validateBody } from '../validation.ts'
 import { logger } from '../logger.ts'
 import {
   listUsers, setUserDisabled, findUserById,
-  createUser, findUserByUsername, updateUserPassword, deleteUser,
+  createUser, findUserByUsername, updateUserPassword,
   getUserQuota, setUserQuota,
 } from '../db.js'
+import { purgeUserLifecycle } from '../userLifecycleService.ts'
 import {
   getPlatformAIConfigDecrypted,
   getPlatformAIConfigMasked,
@@ -239,11 +240,11 @@ router.delete('/users/:id', (req, res) => {
     const user = findUserById(id)
     if (!user) return res.status(404).json({ error: '用户不存在' })
 
-    deleteUser(id)
-    res.json({ success: true })
+    const purge = purgeUserLifecycle(id)
+    res.json({ success: true, purge })
   } catch (error) {
-    console.error('[Admin] 删除用户失败:', error)
-    res.status(500).json({ error: error.message })
+    logger.error('ADMIN', '删除用户失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '删除失败' })
   }
 })
 

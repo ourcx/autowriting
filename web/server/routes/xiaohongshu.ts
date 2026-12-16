@@ -1,5 +1,4 @@
 import { DEEPSEEK_KEY_HEADER } from "../../shared/aiPreferences.ts"
-import { withRequestDeepSeekKey } from "../deepseekCredentials.ts"
 import { Router } from "express"
 import path from "path"
 import { chromium, type Cookie } from "playwright"
@@ -29,6 +28,7 @@ import {
 } from "../db.ts"
 import { logger } from "../logger.ts"
 import { authMiddleware } from "../authMiddleware.ts"
+import { resolveEffectiveAIConfig } from "../aiPlatformConfig.ts"
 import { getDecryptedPlatformCookies } from "../platformSessionStore.ts"
 import { retrieveRelevant } from "../rag.ts"
 import { markArticleCalendarPublished } from "../editorialCalendarStore.ts"
@@ -412,7 +412,12 @@ router.get("/records", (req, res) => {
 router.post("/article-metadata", async (req, res) => {
   const title = String(req.body?.title || "").trim()
   const content = normalizeText(req.body?.content, ARTICLE_CONTENT_MAX_LENGTH)
-  const aiConfig = withRequestDeepSeekKey(req.body?.aiConfig ?? {}, req.get(DEEPSEEK_KEY_HEADER))
+  const aiConfig = resolveEffectiveAIConfig({
+    role: req.user!.role,
+    userId: req.user!.id,
+    requestConfig: req.body?.aiConfig,
+    requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+  })
   if (!title || !content) return res.status(400).json({ error: "标题和正文不能为空" })
   if (isTitleOverSafetyLimit(title)) {
     return res.status(400).json({ error: `标题异常过长，最多 ${TITLE_SAFETY_MAX_LENGTH} 个字` })

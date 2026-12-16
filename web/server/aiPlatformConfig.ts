@@ -38,6 +38,146 @@ import {
 } from "../shared/platformAiConfig.ts"
 
 export const PLATFORM_AI_CONFIG_SETTING_KEY = "platform_ai_config"
+const USER_RAG_CONFIG_PREFIX = "user_rag_config:"
+
+export function isUserRagConfigPrivateKey(key: string): boolean {
+  return key.startsWith(USER_RAG_CONFIG_PREFIX)
+}
+
+interface StoredUserRagConfig {
+  version: 1
+  rag: PlatformRagConfig
+  secrets: {
+    embeddingApiKey?: EncryptedBlob
+    zhipuKnowledgeApiKey?: EncryptedBlob
+  }
+  updatedAt: string | null
+}
+
+export interface UserRagConfigDecrypted {
+  rag: PlatformRagConfig
+  embeddingApiKey: string
+  zhipuKnowledgeApiKey: string
+  updatedAt: string | null
+}
+
+export interface UserRagConfigMaskedView {
+  canEdit: boolean
+  isolated: boolean
+  rag: PlatformRagConfig
+  secrets: {
+    embeddingApiKey: SecretStatus
+    zhipuApiKey: SecretStatus
+  }
+  ragReady: boolean
+  cloudReady: boolean
+  updatedAt: string | null
+}
+
+function userRagKey(userId: string): string {
+  return `${USER_RAG_CONFIG_PREFIX}${userId}`
+}
+
+export function getUserRagConfigDecrypted(userId?: string, role?: "admin" | "user"): UserRagConfigDecrypted {
+  if (role === "admin") {
+    const platform = getPlatformAIConfigDecrypted()
+    const effectiveZhipu = platform.secrets.zhipuApiKey || platform.secrets.glmApiKey
+    return {
+      rag: platform.rag,
+      embeddingApiKey: platform.secrets.embeddingApiKey || (platform.rag.embeddingBaseUrl.includes("bigmodel.cn") ? effectiveZhipu : ""),
+      zhipuKnowledgeApiKey: effectiveZhipu,
+      updatedAt: platform.updatedAt,
+    }
+  }
+  if (!userId) {
+    return {
+      rag: { ...DEFAULT_PLATFORM_RAG, allowLocalFallback: false },
+      embeddingApiKey: "",
+      zhipuKnowledgeApiKey: "",
+      updatedAt: null,
+    }
+  }
+  const raw = getSetting(userRagKey(userId))
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      rag: { ...DEFAULT_PLATFORM_RAG, allowLocalFallback: false },
+      embeddingApiKey: "",
+      zhipuKnowledgeApiKey: "",
+      updatedAt: null,
+    }
+  }
+  const stored = raw as Partial<StoredUserRagConfig>
+  return {
+    rag: { ...DEFAULT_PLATFORM_RAG, ...(stored.rag || {}), allowLocalFallback: false },
+    embeddingApiKey: decryptSecret(stored.secrets?.embeddingApiKey) || "",
+    zhipuKnowledgeApiKey: decryptSecret(stored.secrets?.zhipuKnowledgeApiKey) || "",
+    updatedAt: typeof stored.updatedAt === "string" ? stored.updatedAt : null,
+  }
+}
+
+export function getUserRagConfigMasked(userId?: string, role?: "admin" | "user"): UserRagConfigMaskedView {
+  const full = getUserRagConfigDecrypted(userId, role)
+  const cloudReady =
+    full.rag.zhipuKnowledgeMode !== "off"
+    && Boolean(full.rag.zhipuKnowledgeIds.trim())
+    && Boolean(full.zhipuKnowledgeApiKey)
+  return {
+    canEdit: true,
+    isolated: role !== "admin",
+    rag: full.rag,
+    secrets: {
+      embeddingApiKey: maskSecret(full.embeddingApiKey),
+      zhipuApiKey: maskSecret(full.zhipuKnowledgeApiKey),
+    },
+    ragReady: Boolean(full.embeddingApiKey),
+    cloudReady,
+    updatedAt: full.updatedAt,
+  }
+}
+
+export function saveUserRagConfig(
+  userId: string,
+  role: "admin" | "user",
+  input: {
+    rag?: Partial<PlatformRagConfig>
+    embeddingApiKey?: string
+    clearEmbeddingApiKey?: boolean
+    zhipuKnowledgeApiKey?: string
+    clearZhipuKnowledgeApiKey?: boolean
+  },
+): UserRagConfigMaskedView {
+  if (role === "admin") {
+    savePlatformAIConfig({
+      rag: { ...(input.rag || {}), allowLocalFallback: false },
+      ...(input.embeddingApiKey ? { secrets: { embeddingApiKey: input.embeddingApiKey } } : {}),
+      ...(input.clearEmbeddingApiKey ? { clearSecrets: ["embeddingApiKey"] } : {}),
+    })
+    return getUserRagConfigMasked(userId, "admin")
+  }
+
+  const existingRaw = getSetting(userRagKey(userId))
+  const existing = existingRaw && typeof existingRaw === "object" ? (existingRaw as Partial<StoredUserRagConfig>) : null
+  const current = getUserRagConfigDecrypted(userId, "user")
+  const nextSecrets: StoredUserRagConfig["secrets"] = { ...(existing?.secrets || {}) }
+
+  if (input.clearEmbeddingApiKey) delete nextSecrets.embeddingApiKey
+  if (input.embeddingApiKey && input.embeddingApiKey.trim()) {
+    nextSecrets.embeddingApiKey = encryptSecret(input.embeddingApiKey.trim())
+  }
+  if (input.clearZhipuKnowledgeApiKey) delete nextSecrets.zhipuKnowledgeApiKey
+  if (input.zhipuKnowledgeApiKey && input.zhipuKnowledgeApiKey.trim()) {
+    nextSecrets.zhipuKnowledgeApiKey = encryptSecret(input.zhipuKnowledgeApiKey.trim())
+  }
+
+  const nextStored: StoredUserRagConfig = {
+    version: 1,
+    rag: { ...current.rag, ...(input.rag || {}), allowLocalFallback: false },
+    secrets: nextSecrets,
+    updatedAt: new Date().toISOString(),
+  }
+  setSetting(userRagKey(userId), nextStored)
+  return getUserRagConfigMasked(userId, "user")
+}
 
 interface StoredPlatformConfig {
   version: 1
@@ -360,13 +500,35 @@ export function platformConfigToFlatAIConfig(cfg: DecryptedPlatformConfig = getP
  * - Admin / 内部测试调用：在平台配置基础上允许显式非空字段临时覆盖（兼容连通性测试与自动化单测）。
  */
 export function resolveEffectiveAIConfig(options: {
-  role?: "admin" | "user"
+  role?: "admin" | "user" | string
+  userId?: string
   requestConfig?: unknown
   requestDeepSeekKey?: string
 } = {}): AIConfig {
   const base = platformConfigToFlatAIConfig()
   if (options.role === "user") {
-    return base
+    // 共享管理员的 AI 写作/生图/搜索配置，但彻底隔离知识库 RAG（不共享管理员的 Embedding Key 与智谱云知识库）
+    const userRag = getUserRagConfigDecrypted(options.userId, "user")
+    const dim = Number.parseInt(userRag.rag.embeddingDimensions, 10)
+    const batchSize = Number.parseInt(userRag.rag.embeddingBatchSize, 10)
+    const batchDelay = Number.parseInt(userRag.rag.embeddingBatchDelayMs, 10)
+    return {
+      ...base,
+      ragIsolated: true,
+      embeddingApiKey: userRag.embeddingApiKey,
+      embeddingBaseUrl: userRag.rag.embeddingBaseUrl,
+      embeddingModel: userRag.rag.embeddingModel,
+      embeddingDimensions: Number.isFinite(dim) && dim > 0 ? dim : undefined,
+      embeddingInstruction: userRag.rag.embeddingInstruction,
+      embeddingBatchSize: Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 16,
+      embeddingBatchDelayMs: Number.isFinite(batchDelay) && batchDelay >= 0 ? batchDelay : 200,
+      allowLocalEmbeddingFallback: false,
+      zhipuKnowledgeMode: userRag.rag.zhipuKnowledgeMode,
+      zhipuKnowledgeIds: userRag.rag.zhipuKnowledgeIds,
+      zhipuKnowledgeRecallMethod: userRag.rag.zhipuKnowledgeRecallMethod,
+      zhipuKnowledgeRerank: userRag.rag.zhipuKnowledgeRerank,
+      zhipuKnowledgeApiKey: userRag.zhipuKnowledgeApiKey,
+    }
   }
   const merged: AIConfig = { ...base }
   if (options.requestConfig && typeof options.requestConfig === "object" && !Array.isArray(options.requestConfig)) {

@@ -411,7 +411,7 @@ router.post('/:articleId', (req, res) => {
       const oldHash = _articleContentHash.get(key)
       if (newHash !== oldHash) {
         _articleContentHash.set(key, newHash)
-        const effectiveRagCfg = resolveEffectiveAIConfig()
+        const effectiveRagCfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id })
         if (effectiveRagCfg.embeddingApiKey || effectiveRagCfg.allowLocalEmbeddingFallback) {
           triggerBuildIndex(effectiveRagCfg, req.user.id).catch(() => {})
         }
@@ -503,7 +503,7 @@ router.post('/:articleId/generate', async (req, res) => {
       return res.status(402).json({ error: `您的免费试用额度已用完（已用 ${q.used}/${q.total} 篇），请联系管理员增加额度` })
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
       return res.status(400).json({ error: '平台 AI 服务暂未配置完成，请联系管理员在管理后台完成配置' })
@@ -659,7 +659,7 @@ router.post('/:articleId/generate/stream', async (req, res) => {
       return res.end()
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
       send('error', { message: '平台 AI 服务暂未配置完成，请联系管理员在管理后台完成配置' })
@@ -859,7 +859,7 @@ router.post('/:articleId/analyze', async (req, res) => {
       return res.end()
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     // ── 1. RAG 检索（进度提示）──────────────────────────────────────────────
     send('progress', { step: 'rag', message: '正在检索往期相似文章...' })
@@ -1107,7 +1107,7 @@ router.post('/:articleId/inline-edit', async (req, res) => {
       return res.status(400).json({ error: '选中内容太短' })
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
     const { model, complete } = createArticleModel(cfg)
 
     // 全文上下文块（截断到 3000 字，避免超 token）
@@ -1201,7 +1201,7 @@ router.post('/:articleId/outline', async (req, res) => {
       return res.status(400).json({ error: '任务要求内容太短，请先填写任务要求' })
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
     const { model, complete } = createArticleModel(cfg)
 
     // 写作规范：可选注入，没配置就跳过
@@ -1261,7 +1261,7 @@ router.post('/:articleId/refine-materials', async (req, res) => {
       return res.status(400).json({ error: '素材内容太少，无法整理' })
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
     const { model, complete } = createArticleModel(cfg)
 
     // 从数据库读取素材整理提示词（支持用户自定义覆盖）
@@ -1354,7 +1354,7 @@ router.post('/:articleId/deai/stream', async (req, res) => {
       return res.end()
     }
 
-    const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
 
     if (!hasArticleApiKey(cfg) && cfg.articleProvider !== 'maas') {
       send('error', { message: '平台 AI 服务暂未配置完成，请联系管理员在管理后台完成配置' })

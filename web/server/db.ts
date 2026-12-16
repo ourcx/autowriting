@@ -90,6 +90,7 @@ db.exec(`
     token_version      INTEGER NOT NULL DEFAULT 0,
     article_quota      INTEGER NOT NULL DEFAULT 5,
     article_quota_used INTEGER NOT NULL DEFAULT 0,
+    last_active_at     TEXT,
     created_at         TEXT NOT NULL
   );
 
@@ -323,6 +324,10 @@ function addMissingColumns(): void {
       db.exec("ALTER TABLE users ADD COLUMN article_quota_used INTEGER NOT NULL DEFAULT 0")
       console.log("[DB] 添加 users.article_quota_used 列")
     }
+    if (!usersInfo.some((col) => col.name === "last_active_at")) {
+      db.exec("ALTER TABLE users ADD COLUMN last_active_at TEXT")
+      console.log("[DB] 添加 users.last_active_at 列")
+    }
 
     const coverHistoryInfo = db.prepare("PRAGMA table_info(cover_history)").all() as Array<{ name: string }>
     if (!coverHistoryInfo.some((col) => col.name === "user_id")) {
@@ -358,6 +363,12 @@ function addMissingColumns(): void {
     if (xiaohongshuPublishInfo.length > 0 && !xiaohongshuPublishInfo.some((col) => col.name === "content_type")) {
       db.exec("ALTER TABLE xiaohongshu_publish_records ADD COLUMN content_type TEXT NOT NULL DEFAULT 'image_note'")
       console.log("[DB] 添加 xiaohongshu_publish_records.content_type 列")
+    }
+
+    const templatesInfo = db.prepare("PRAGMA table_info(style_templates)").all() as Array<{ name: string }>
+    if (templatesInfo.length > 0 && !templatesInfo.some((col) => col.name === "user_id")) {
+      db.exec("ALTER TABLE style_templates ADD COLUMN user_id TEXT")
+      console.log("[DB] 添加 style_templates.user_id 列")
     }
   } catch (e: unknown) {
     console.warn("[DB] 添加缺失列失败:", (e as Error).message)
@@ -590,19 +601,59 @@ export function findUserByUsername(username: string): DbUserRow | null {
 }
 
 export function findUserById(id: string): DbUserRow | null {
-  return (db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, created_at FROM users WHERE id = ?").get(id) as DbUserRow) || null
+  return (db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, last_active_at, created_at FROM users WHERE id = ?").get(id) as DbUserRow) || null
 }
 
 export function createUser(id: string, username: string, passwordHash: string, role = "user", initialQuota = 5): void {
   const quota = role === "admin" ? -1 : Math.max(0, Math.round(initialQuota))
+  const now = new Date().toISOString()
   db.prepare(`
-    INSERT INTO users (id, username, password_hash, role, disabled, article_quota, article_quota_used, created_at)
-    VALUES (?, ?, ?, ?, 0, ?, 0, ?)
-  `).run(id, username, passwordHash, role, quota, new Date().toISOString())
+    INSERT INTO users (id, username, password_hash, role, disabled, article_quota, article_quota_used, last_active_at, created_at)
+    VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)
+  `).run(id, username, passwordHash, role, quota, now, now)
 }
 
 export function listUsers(): DbUserRow[] {
-  return db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, created_at FROM users ORDER BY created_at ASC").all() as DbUserRow[]
+  return db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, last_active_at, created_at FROM users ORDER BY created_at ASC").all() as DbUserRow[]
+}
+
+const _lastActivityTouchMs = new Map<string, number>()
+const ACTIVITY_TOUCH_THROTTLE_MS = 10 * 60 * 1000
+const DEFAULT_SCHEDULER_INACTIVE_DAYS = Math.max(
+  1,
+  Number.parseInt(process.env.SCHEDULER_INACTIVE_DAYS || "14", 10) || 14,
+)
+
+export function touchUserActivity(userId: string, nowIso?: string, force = false): void {
+  if (!userId) return
+  const nowMs = nowIso ? Date.parse(nowIso) : Date.now()
+  if (!force) {
+    const prev = _lastActivityTouchMs.get(userId) || 0
+    if (Number.isFinite(nowMs) && nowMs - prev < ACTIVITY_TOUCH_THROTTLE_MS) return
+  }
+  const iso = nowIso || new Date().toISOString()
+  _lastActivityTouchMs.set(userId, Number.isFinite(nowMs) ? nowMs : Date.now())
+  db.prepare("UPDATE users SET last_active_at = ? WHERE id = ?").run(iso, userId)
+}
+
+export function isUserEligibleForBackgroundTasks(
+  userId: string,
+  options: { inactiveDays?: number; nowMs?: number } = {},
+): { eligible: boolean; reason?: "not_found" | "disabled" | "inactive"; role?: "admin" | "user" } {
+  const user = findUserById(userId)
+  if (!user) return { eligible: false, reason: "not_found" }
+  if (user.disabled) return { eligible: false, reason: "disabled" }
+  const inactiveDays = Math.max(1, options.inactiveDays ?? DEFAULT_SCHEDULER_INACTIVE_DAYS)
+  const nowMs = options.nowMs ?? Date.now()
+  const refIso = user.last_active_at || user.created_at
+  const refMs = refIso ? Date.parse(refIso) : NaN
+  if (Number.isFinite(refMs) && nowMs - refMs > inactiveDays * 86_400_000) {
+    return { eligible: false, reason: "inactive" }
+  }
+  return {
+    eligible: true,
+    role: user.role === "admin" ? "admin" : "user",
+  }
 }
 
 export function getUserQuota(userId: string): { total: number; used: number; remaining: number | null; unlimited: boolean } {
@@ -655,7 +706,47 @@ export function revokeUserTokens(id: string): void {
 }
 
 export function deleteUser(id: string): void {
+  _lastActivityTouchMs.delete(id)
   db.prepare("DELETE FROM users WHERE id=?").run(id)
+}
+
+export function purgeUserDatabaseRecords(userId: string): { deletedSettings: number; deletedRows: number } {
+  if (!userId || userId.includes("/") || userId.includes("\\") || userId.includes("..")) {
+    return { deletedSettings: 0, deletedRows: 0 }
+  }
+  const suffix = `:${userId}`
+  let deletedSettings = 0
+  let deletedRows = 0
+  const runPurge = db.transaction(() => {
+    const tablesWithUserId = [
+      "cover_history",
+      "image_library",
+      "xiaohongshu_publish_records",
+      "analyses",
+      "token_usage",
+      "cron_jobs",
+      "article_scores",
+      "cron_logs",
+    ]
+    for (const table of tablesWithUserId) {
+      const r = db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId)
+      deletedRows += r.changes
+    }
+    const tplRes = db.prepare("DELETE FROM style_templates WHERE is_builtin = 0 AND user_id = ?").run(userId)
+    deletedRows += tplRes.changes
+
+    const allSettings = db.prepare("SELECT key FROM settings").all() as Array<{ key: string }>
+    const delSetting = db.prepare("DELETE FROM settings WHERE key = ?")
+    for (const row of allSettings) {
+      if (row.key.endsWith(suffix)) {
+        deletedSettings += delSetting.run(row.key).changes
+      }
+    }
+    _lastActivityTouchMs.delete(userId)
+    db.prepare("DELETE FROM users WHERE id = ?").run(userId)
+  })
+  runPurge()
+  return { deletedSettings, deletedRows }
 }
 
 // ── 预编译语句 ────────────────────────────────────────────────────────────────
@@ -725,12 +816,15 @@ const stmts = {
   `),
 
   insertTemplate: db.prepare(`
-    INSERT OR REPLACE INTO style_templates (id, name, description, accent_color, css, is_builtin, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT OR REPLACE INTO style_templates (id, name, description, accent_color, css, is_builtin, created_at, updated_at, user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `),
   listTemplates: db.prepare("SELECT * FROM style_templates ORDER BY is_builtin DESC, created_at ASC"),
+  listTemplatesForUser: db.prepare("SELECT * FROM style_templates WHERE is_builtin = 1 OR user_id = ? ORDER BY is_builtin DESC, created_at ASC"),
   deleteTemplate: db.prepare("DELETE FROM style_templates WHERE id = ? AND is_builtin = 0"),
+  deleteTemplateForUser: db.prepare("DELETE FROM style_templates WHERE id = ? AND is_builtin = 0 AND user_id = ?"),
   getTemplate: db.prepare("SELECT * FROM style_templates WHERE id = ?"),
+  getTemplateForUser: db.prepare("SELECT * FROM style_templates WHERE id = ? AND (is_builtin = 1 OR user_id = ?)"),
 
   getSetting: db.prepare("SELECT value FROM settings WHERE key = ?"),
   setSetting: db.prepare(`
@@ -986,26 +1080,32 @@ export function listAnalyses(articleId: string) {
 
 // ── CSS 模板 ──────────────────────────────────────────────────────────────────
 
-export function upsertTemplate(t: StyleTemplate): void {
+export function upsertTemplate(t: StyleTemplate & { userId?: string | null }): void {
   stmts.insertTemplate.run(
     t.id, t.name, t.desc || "", t.accentColor || "",
     t.css, t.isBuiltin ? 1 : 0, t.createdAt || Date.now(), t.updatedAt || Date.now(),
+    t.isBuiltin ? null : (t.userId ?? null),
   )
 }
 
-export function listTemplates(): StyleTemplate[] {
-  return (stmts.listTemplates.all() as DbTemplateRow[]).map((r) => ({
+export function listTemplates(userId?: string): StyleTemplate[] {
+  const rows = (userId ? stmts.listTemplatesForUser.all(userId) : stmts.listTemplates.all()) as DbTemplateRow[]
+  return rows.map((r) => ({
     id: r.id, name: r.name, desc: r.description || "", accentColor: r.accent_color || "",
     css: r.css, isBuiltin: r.is_builtin === 1, createdAt: r.created_at, updatedAt: r.updated_at,
   }))
 }
 
-export function deleteTemplate(id: string): void {
-  stmts.deleteTemplate.run(id)
+export function deleteTemplate(id: string, userId?: string): void {
+  if (userId) {
+    stmts.deleteTemplateForUser.run(id, userId)
+  } else {
+    stmts.deleteTemplate.run(id)
+  }
 }
 
-export function getTemplate(id: string): StyleTemplate | null {
-  const row = stmts.getTemplate.get(id) as DbTemplateRow | undefined
+export function getTemplate(id: string, userId?: string): StyleTemplate | null {
+  const row = (userId ? stmts.getTemplateForUser.get(id, userId) : stmts.getTemplate.get(id)) as DbTemplateRow | undefined
   if (!row) return null
   return { id: row.id, name: row.name, desc: row.description || "", accentColor: row.accent_color || "", css: row.css, isBuiltin: row.is_builtin === 1, createdAt: row.created_at, updatedAt: row.updated_at }
 }

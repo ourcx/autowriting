@@ -1,6 +1,6 @@
 import axios from 'axios'
 import type { AIConfig } from '../types.ts'
-import { resolveZhipuApiKey } from './providerKeys.ts'
+import { resolveZhipuKnowledgeApiKey } from './providerKeys.ts'
 
 export interface ZhipuKnowledgeResult {
   content: string
@@ -51,7 +51,7 @@ export function mapZhipuKnowledgeRows(rows: ZhipuKnowledgeRow[]): ZhipuKnowledge
 export function hasZhipuKnowledge(config: AIConfig): boolean {
   return config.zhipuKnowledgeMode !== 'off'
     && normalizeKnowledgeIds(config.zhipuKnowledgeIds).length > 0
-    && Boolean(resolveZhipuApiKey(config))
+    && Boolean(resolveZhipuKnowledgeApiKey(config))
 }
 
 export async function retrieveZhipuKnowledge(
@@ -59,7 +59,7 @@ export async function retrieveZhipuKnowledge(
   config: AIConfig,
   topK = 6,
 ): Promise<ZhipuKnowledgeResult[]> {
-  const apiKey = resolveZhipuApiKey(config)
+  const apiKey = resolveZhipuKnowledgeApiKey(config)
   const knowledgeIds = normalizeKnowledgeIds(config.zhipuKnowledgeIds)
   if (!apiKey || knowledgeIds.length === 0) return []
 

@@ -40,9 +40,17 @@ export function hasArticleApiKey(config: AIConfig): boolean {
     : Boolean(resolveArticleApiKey(config))
 }
 
+export function resolveZhipuKnowledgeApiKey(config: AIConfig): string {
+  const explicit = clean(config.zhipuKnowledgeApiKey)
+  if (explicit) return explicit
+  if (config.ragIsolated === true) return ""
+  return resolveZhipuApiKey(config)
+}
+
 export function resolveEmbeddingApiKey(config: AIConfig): string {
   const explicit = clean(config.embeddingApiKey)
   if (explicit) return explicit
+  if (config.ragIsolated === true) return ""
   if (isZhipuEndpoint(config.embeddingBaseUrl) || /^embedding-[23]$/i.test(clean(config.embeddingModel))) {
     return resolveZhipuApiKey(config)
   }

@@ -1,4 +1,4 @@
-import { getSetting, setSetting } from "./db.ts"
+import { getSetting, isUserEligibleForBackgroundTasks, setSetting } from "./db.ts"
 import { logger } from "./logger.ts"
 import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
 import { hasArticleApiKey } from "./utils/providerKeys.ts"
@@ -128,7 +128,7 @@ export async function generateDashboardAgentInsight(params: {
   const shareRate = totalReads > 0 ? ((totalShares / totalReads) * 100).toFixed(2) : "0"
   const topSource = latest.trafficSources.slice().sort((a, b) => b.percent - a.percent)[0]
 
-  const cfg = resolveEffectiveAIConfig({ role, requestConfig: aiConfig })
+  const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
 
   // RAG 检索：用头部高阅读文章标题去知识库捞取相关历史稿件与素材
   let ragHits: Array<{ title: string; snippet: string; score: number }> = []
@@ -256,6 +256,11 @@ async function runDashboardSchedulerSweep(): Promise<void> {
     // 1. 微信数据看板自动定时刷新 + 自动 Dashy Agent 洞察
     const activeWechatUsers = listActiveWechatSessionUserIds()
     for (const userId of activeWechatUsers) {
+      const eligibility = isUserEligibleForBackgroundTasks(userId)
+      if (!eligibility.eligible) {
+        logger.debug(LOG_MODULE, "跳过非活跃/已禁用用户的看板定时刷新", { userId, reason: eligibility.reason })
+        continue
+      }
       const cfg = getDashboardAutoConfig(userId)
       if (!cfg.enabled) continue
       const state = getWechatAnalyticsState(userId)
@@ -269,7 +274,7 @@ async function runDashboardSchedulerSweep(): Promise<void> {
       try {
         await collectWechatAnalytics(userId, cookies, { persistRefreshedSession: true })
         if (cfg.autoAgentInsight) {
-          await generateDashboardAgentInsight({ userId, role: "user" })
+          await generateDashboardAgentInsight({ userId, role: eligibility.role || "user" })
         }
         logger.info(LOG_MODULE, "看板后台定时同步完成", { userId })
       } catch (err: unknown) {
@@ -283,8 +288,13 @@ async function runDashboardSchedulerSweep(): Promise<void> {
     // 2. 选题雷达自动抓取 + Dashy Agent (RAG) 自动分析
     const dueRadarUsers = listRadarAutoDueUserIds(nowMs)
     for (const userId of dueRadarUsers) {
+      const eligibility = isUserEligibleForBackgroundTasks(userId)
+      if (!eligibility.eligible) {
+        logger.debug(LOG_MODULE, "跳过非活跃/已禁用用户的选题雷达自动巡航", { userId, reason: eligibility.reason })
+        continue
+      }
       try {
-        await runRadarScanForUser({ userId, role: "user", useAgent: true })
+        await runRadarScanForUser({ userId, role: eligibility.role || "user", useAgent: true })
         logger.info(LOG_MODULE, "选题雷达自动抓取与 Agent 分析完成", { userId })
       } catch (err: unknown) {
         logger.warn(LOG_MODULE, "选题雷达自动巡航失败", {

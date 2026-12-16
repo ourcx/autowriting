@@ -8,7 +8,7 @@ import jwt from "jsonwebtoken"
 import { timingSafeEqual } from "node:crypto"
 import type { Response, NextFunction } from "express"
 import { AGENT_API_KEY, AGENT_USERNAME } from "./config.ts"
-import { findUserById, findUserByUsername } from "./db.ts"
+import { findUserById, findUserByUsername, touchUserActivity } from "./db.ts"
 import { logger } from "./logger.ts"
 import { JWT_SECRET } from "./routes/auth.ts"
 import { bindBrowserModelSession } from "./browserModel.ts"
@@ -98,6 +98,7 @@ export function authMiddleware(req: AuthedRequest, res: Response, next: NextFunc
     }
     req.authType = "jwt"
     req.user = { id: user.id, username: user.username, role: user.role as "admin" | "user" }
+    touchUserActivity(user.id)
     bindBrowserModelSession(req, res, next)
   } catch {
     res.status(401).json({ error: "Token 无效或已过期，请重新登录" })

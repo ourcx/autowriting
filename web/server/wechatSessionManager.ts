@@ -1,6 +1,7 @@
 import crypto from "crypto"
 import { chromium, type Browser, type BrowserContext, type Cookie, type Page, type Response as PlaywrightResponse } from "playwright"
 import { logger } from "./logger.ts"
+import { isUserEligibleForBackgroundTasks } from "./db.ts"
 import {
   filterWechatCookies,
   getDecryptedWechatSessionCookies,
@@ -581,6 +582,11 @@ export async function runKeepAliveSweep(): Promise<void> {
   try {
     const dueUsers = listKeepAliveDueUserIds()
     for (const userId of dueUsers) {
+      const eligibility = isUserEligibleForBackgroundTasks(userId)
+      if (!eligibility.eligible) {
+        logger.debug(LOG_MODULE, "跳过非活跃/已禁用用户的微信保活", { userId, reason: eligibility.reason })
+        continue
+      }
       // 模拟人工访问节律：每次保活前加入 3~45 秒随机延迟（测试环境跳过）
       if (process.env.NODE_ENV !== "test") {
         const staggerMs = 3_000 + Math.floor(Math.random() * 42_000)

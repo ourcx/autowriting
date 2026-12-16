@@ -84,8 +84,10 @@ export interface AIConfig {
   allowLocalEmbeddingFallback?: boolean
   zhipuKnowledgeMode?: 'off' | 'remote' | 'hybrid'
   zhipuKnowledgeIds?: string | string[]
+  zhipuKnowledgeApiKey?: string
   zhipuKnowledgeRecallMethod?: 'embedding' | 'keyword' | 'mixed'
   zhipuKnowledgeRerank?: boolean
+  ragIsolated?: boolean
   [key: string]: unknown
 }
 
@@ -364,6 +366,7 @@ export interface DbUserRow {
   token_version: number
   article_quota?: number
   article_quota_used?: number
+  last_active_at?: string | null
   created_at: string
 }
 

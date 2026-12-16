@@ -3,16 +3,16 @@ import Button from "../../components/Button/Button"
 import { ClipboardEvent, FormEvent, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import {
-  AlertCircle, BarChart3, BookOpen, Brain, Check, CheckCircle2, ClipboardPaste, Copy, Database, Eye, EyeOff,
-  ExternalLink, FileText, GitBranch, Link2, Link2Off, Loader2, Newspaper, QrCode, RefreshCw, Save, ShieldCheck, Sparkles, Terminal, Zap,
+  AlertCircle, BarChart3, BookOpen, Brain, Check, CheckCircle2, ClipboardPaste, Copy, Database, Download, Eye, EyeOff,
+  ExternalLink, FileText, GitBranch, Link2, Link2Off, Loader2, Newspaper, QrCode, RefreshCw, Save, ShieldCheck, Sparkles, Terminal, Upload, Zap,
 } from "lucide-react"
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import PlatformAuthPanel from "../../components/PlatformAuthPanel/PlatformAuthPanel"
 import {
-  analyzeCreatorPersona, cancelWechatQrLogin, deleteWechatSession, extractErrorMessage,
+  analyzeCreatorPersona, cancelWechatQrLogin, deleteWechatSession, exportUserAssetsBundle, extractErrorMessage,
   fetchCreatorWritingProfile, fetchGlobalMemory, fetchToutiaoAccount, fetchWechatAccount,
   fetchWechatPublishedForPersona, fetchWechatSessionStatus, fetchWritingAssetOverview,
-  importWechatSessionCookies, pollWechatQrLogin, saveCreatorWritingProfile, saveGlobalMemory,
+  importUserAssetsBundle, importWechatSessionCookies, pollWechatQrLogin, saveCreatorWritingProfile, saveGlobalMemory,
   startWechatQrLogin, triggerWechatSessionKeepAlive, updateWechatSessionSettings,
   type PersonaPublishedArticle, type ToutiaoAccount, type WechatAccount, type WritingAssetOverview,
 } from "../../utils/apiHelpers"
@@ -244,6 +244,57 @@ export default function AccountPage() {
   const [profileSaving, setProfileSaving] = useState(false)
   const [personaAnalyzing, setPersonaAnalyzing] = useState(false)
   const [personaAnalysisSources, setPersonaAnalysisSources] = useState("")
+  const [exportingAssets, setExportingAssets] = useState(false)
+  const [importingAssets, setImportingAssets] = useState(false)
+  const assetImportInputRef = useRef<HTMLInputElement | null>(null)
+
+  async function handleExportUserAssets() {
+    setExportingAssets(true)
+    try {
+      const bundle = await exportUserAssetsBundle()
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json;charset=utf-8" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      const stamp = new Date().toISOString().slice(0, 10)
+      a.href = url
+      a.download = `dashy-assets-${user?.username || "account"}-${stamp}.json`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      toast.success(`已导出 ${bundle.articles.length} 篇文章、${bundle.customTemplates.length} 套自定义样式及写作档案`)
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "导出个人资产失败"))
+    } finally {
+      setExportingAssets(false)
+    }
+  }
+
+  async function handleImportAssetFile(file: File | null) {
+    if (!file) return
+    setImportingAssets(true)
+    try {
+      const text = await file.text()
+      const parsed: unknown = JSON.parse(text)
+      const result = await importUserAssetsBundle(parsed, false)
+      toast.success(
+        `导入完成：文章 +${result.articlesImported}（跳过 ${result.articlesSkipped}），样式 +${result.templatesImported}（跳过 ${result.templatesSkipped}）`,
+      )
+      const [profile, memory, overview] = await Promise.all([
+        fetchCreatorWritingProfile().catch(() => null),
+        fetchGlobalMemory().catch(() => null),
+        fetchWritingAssetOverview().catch(() => null),
+      ])
+      if (profile) setWritingProfile(profile)
+      if (typeof memory === "string") setGlobalMemory(memory)
+      if (overview) setAssetOverview(overview)
+    } catch (error) {
+      toast.error(extractErrorMessage(error, "导入失败：请确认选择的是 Dashy 导出的 JSON 资产包"))
+    } finally {
+      setImportingAssets(false)
+      if (assetImportInputRef.current) assetImportInputRef.current.value = ""
+    }
+  }
 
   const refreshWechat = useCallback(async () => {
     if (!loadWechatCredentials()) return
@@ -1555,6 +1606,42 @@ export default function AccountPage() {
                     <Button variant="plain" onClick={() => navigate("/")}><span className="ap-asset-link-icon"><GitBranch size={17} /></span><span className="ap-asset-link-copy"><strong>候选池</strong><small>{assetOverview?.summary.candidateCount ?? 0} 篇候选，在对应文章中选用</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
                     <Button variant="plain" onClick={() => navigate("/insights")}><span className="ap-asset-link-icon"><BarChart3 size={17} /></span><span className="ap-asset-link-copy"><strong>高低表现文章</strong><small>{assetOverview?.summary.highPerformanceCount ?? 0} 篇高表现，{assetOverview?.summary.lowPerformanceCount ?? 0} 篇低表现</small></span><ExternalLink size={14} className="ap-asset-link-arrow" /></Button>
                   </div>
+                  <div className="ap-asset-section-head" style={{ marginTop: 20 }}>
+                    <div>
+                      <span>资产迁移与备份</span>
+                      <h4>个人资产包导出 / 导入</h4>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        disabled={exportingAssets}
+                        onClick={() => void handleExportUserAssets()}
+                      >
+                        {exportingAssets ? <Loader2 size={14} className="ap-spin" /> : <Download size={14} />}
+                        {exportingAssets ? "导出中…" : "导出全部资产"}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        disabled={importingAssets}
+                        onClick={() => assetImportInputRef.current?.click()}
+                      >
+                        {importingAssets ? <Loader2 size={14} className="ap-spin" /> : <Upload size={14} />}
+                        {importingAssets ? "导入中…" : "导入资产包"}
+                      </Button>
+                      <Input
+                        ref={assetImportInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        style={{ display: "none" }}
+                        onChange={e => void handleImportAssetFile(e.target.files?.[0] || null)}
+                      />
+                    </div>
+                  </div>
+                  <p className="ap-asset-note">
+                    导出包含你的文章草稿、自定义排版样式、六层写作 DNA、长期记忆与雷达关注源（不含任何 API Key 或平台 Cookie）；导入默认跳过已有同名文章与样式，不会覆盖现有内容。
+                  </p>
                 </section>
               )}
 

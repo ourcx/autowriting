@@ -113,6 +113,8 @@ export default function RagPage() {
 
   const [embKeyInput, setEmbKeyInput] = useState('')
   const [clearEmbKey, setClearEmbKey] = useState(false)
+  const [zhipuKeyInput, setZhipuKeyInput] = useState('')
+  const [clearZhipuKey, setClearZhipuKey] = useState(false)
   const [embUrl, setEmbUrl] = useState('https://open.bigmodel.cn/api/paas/v4')
   const [embModel, setEmbModel] = useState('embedding-3')
   const [embDims, setEmbDims] = useState('')
@@ -151,6 +153,8 @@ export default function RagPage() {
     setKnowledgeRerank(payload.rag.zhipuKnowledgeRerank !== false)
     setEmbKeyInput('')
     setClearEmbKey(false)
+    setZhipuKeyInput('')
+    setClearZhipuKey(false)
     setEmbDirty(false)
   }, [])
 
@@ -205,12 +209,12 @@ export default function RagPage() {
   const canEdit = Boolean(syncedConfig?.canEdit)
   const usesZhipuEndpoint = embUrl.includes('open.bigmodel.cn') || /^embedding-[23]$/i.test(embModel)
   const hasSavedEmbKey = Boolean(syncedConfig?.secrets.embeddingApiKey.configured) && !clearEmbKey
-  const hasSavedZhipuKey = Boolean(syncedConfig?.secrets.zhipuApiKey.configured)
-  const ragReady = Boolean(syncedConfig?.ragReady) || Boolean(embKeyInput.trim()) || (usesZhipuEndpoint && hasSavedZhipuKey)
+  const hasSavedZhipuKey = Boolean(syncedConfig?.secrets.zhipuApiKey.configured) && !clearZhipuKey
+  const ragReady = Boolean(syncedConfig?.ragReady) || Boolean(embKeyInput.trim()) || (!syncedConfig?.isolated && usesZhipuEndpoint && hasSavedZhipuKey)
   const cloudReady =
     knowledgeMode !== 'off' &&
     Boolean(knowledgeIds.trim()) &&
-    hasSavedZhipuKey
+    (hasSavedZhipuKey || Boolean(zhipuKeyInput.trim()))
 
   async function handleSaveConfig() {
     if (!canEdit) {
@@ -235,11 +239,17 @@ export default function RagPage() {
         },
         ...(embKeyInput.trim() ? { embeddingApiKey: embKeyInput.trim() } : {}),
         ...(clearEmbKey ? { clearEmbeddingApiKey: true } : {}),
+        ...(zhipuKeyInput.trim() ? { zhipuKnowledgeApiKey: zhipuKeyInput.trim() } : {}),
+        ...(clearZhipuKey ? { clearZhipuKnowledgeApiKey: true } : {}),
       })
       hydrateFromServer(saved)
       void fetchServerStatus()
       void fetchStatus()
-      toast.success('知识库配置已保存，并与「AI 平台配置」实时同步')
+      toast.success(
+        syncedConfig?.isolated
+          ? '个人知识库配置已保存（与管理员及其他用户完全隔离）'
+          : '知识库配置已保存，并与「AI 平台配置」实时同步',
+      )
     } catch (e: unknown) {
       toast.error('保存失败：' + (e instanceof Error ? e.message : String(e)))
     } finally {
@@ -352,13 +362,18 @@ export default function RagPage() {
             <div className="ws-page-head-copy">
               <h1 className="ws-page-title">知识库</h1>
             </div>
-            {canEdit && (
+            {canEdit && !syncedConfig?.isolated && (
               <div className="ws-page-actions">
                 <Link to="/admin?tab=ai" className="rp-sync-link">
                   <ShieldCheck size={14} aria-hidden="true" />
                   AI 平台配置
                   <ExternalLink size={12} aria-hidden="true" />
                 </Link>
+              </div>
+            )}
+            {syncedConfig?.isolated && (
+              <div className="ws-page-actions">
+                <span className="rp-topk-pill">个人独立知识库（按账号隔离）</span>
               </div>
             )}
           </header>
@@ -545,7 +560,7 @@ export default function RagPage() {
                               ? '保存后将清除'
                               : hasSavedEmbKey
                                 ? `已保存 (${syncedConfig?.secrets.embeddingApiKey.masked})`
-                                : usesZhipuEndpoint && hasSavedZhipuKey
+                                : !syncedConfig?.isolated && usesZhipuEndpoint && hasSavedZhipuKey
                                   ? `复用智谱公共 Key (${syncedConfig?.secrets.zhipuApiKey.masked})`
                                   : '未配置'}
                           </span>
@@ -562,7 +577,7 @@ export default function RagPage() {
                                 ? '由管理员在服务端加密托管'
                                 : hasSavedEmbKey
                                   ? '留空保持原密钥不变，输入新值可覆盖'
-                                  : usesZhipuEndpoint && hasSavedZhipuKey
+                                  : !syncedConfig?.isolated && usesZhipuEndpoint && hasSavedZhipuKey
                                     ? '留空将自动复用智谱公共 Key'
                                     : 'sk-...'
                             }
@@ -732,6 +747,55 @@ export default function RagPage() {
                           disabled={!canEdit || knowledgeMode === 'off'}
                         />
                       </div>
+                      {syncedConfig?.isolated && (
+                        <div className="rp-field rp-field--span2">
+                          <div className="rp-field-label-row">
+                            <label className="rp-field-label" htmlFor="rp-zhipu-kb-key">
+                              个人智谱知识库 API Key
+                            </label>
+                            <span className={`rp-secret-badge ${clearZhipuKey ? 'is-clearing' : hasSavedZhipuKey ? 'is-set' : ''}`}>
+                              <KeyRound size={11} aria-hidden="true" />
+                              {clearZhipuKey
+                                ? '保存后将清除'
+                                : hasSavedZhipuKey
+                                  ? `已保存 (${syncedConfig?.secrets.zhipuApiKey.masked})`
+                                  : '未配置（不继承管理员 Key）'}
+                            </span>
+                          </div>
+                          <div className="rp-secret-row">
+                            <Input
+                              id="rp-zhipu-kb-key"
+                              className="rp-input rp-input-mono"
+                              type="password"
+                              autoComplete="new-password"
+                              disabled={!canEdit || knowledgeMode === 'off'}
+                              placeholder={hasSavedZhipuKey ? '留空保持原密钥不变，输入新值可覆盖' : '填写你自己的智谱 API Key'}
+                              value={zhipuKeyInput}
+                              onChange={e => {
+                                setZhipuKeyInput(e.target.value)
+                                if (e.target.value.trim()) setClearZhipuKey(false)
+                                mark()
+                              }}
+                            />
+                            {canEdit && syncedConfig?.secrets.zhipuApiKey.configured && (
+                              <Button
+                                variant="plain"
+                                type="button"
+                                className={`rp-clear-btn${clearZhipuKey ? ' is-active' : ''}`}
+                                onClick={() => {
+                                  setClearZhipuKey(v => !v)
+                                  setZhipuKeyInput('')
+                                  mark()
+                                }}
+                                title={clearZhipuKey ? '撤销清除' : '清除该密钥'}
+                                aria-label={clearZhipuKey ? '撤销清除智谱知识库 Key' : '清除智谱知识库 Key'}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                       <label className="rp-checkbox-card rp-field--span2">
                         <Input
                           type="checkbox"

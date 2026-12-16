@@ -261,7 +261,7 @@ export async function runRadarScanForUser(params: {
       : inferAccountTopicKeywords(profile, existingArticles, 3)
     const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferredKeywords).slice(0, 4)
 
-    const cfg = resolveEffectiveAIConfig({ role, requestConfig: aiConfig })
+    const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
     const research = createWritingWebResearch(cfg)
 
     const searchFn = research.search

@@ -124,6 +124,7 @@ app.use([
   "/api/toutiao/publish",
   "/api/wechat/upload-thumb",
   "/api/wechat/draft",
+  "/api/settings/import-assets",
 ], express.json({ limit: requestBodyLimits.largeJson }))
 app.use(express.json({ limit: requestBodyLimits.defaultJson }))
 app.use(express.urlencoded({ limit: requestBodyLimits.urlEncoded, extended: true }))

@@ -363,11 +363,12 @@ function getRemoteEmbeddings(cfg: AIConfig): RawEmbeddings | null {
 }
 
 async function resolveEmbeddings(aiConfig: AIConfig = {}): Promise<{ embeddings: RawEmbeddings; mode: "remote"; model: string }> {
-  const cfg = resolveEffectiveAIConfig({ requestConfig: aiConfig })
+  // 若已按普通用户做过 RAG 隔离，禁止再回退合并管理员的平台 RAG 密钥
+  const cfg = aiConfig.ragIsolated === true ? aiConfig : resolveEffectiveAIConfig({ requestConfig: aiConfig })
   const remote = getRemoteEmbeddings(cfg)
 
   if (!remote) {
-    throw new Error("未配置远端 Embedding API Key（本地模型已下线以保护服务器内存）。请由管理员在「AI 平台配置 → 向量知识库 RAG」或「知识库」页配置远端向量模型。")
+    throw new Error("尚未配置个人远端 Embedding API Key（知识库配置按账号独立隔离，不共享管理员知识库）。请前往「知识库」页面配置你自己的远端向量模型。")
   }
 
   try {
@@ -492,7 +493,8 @@ export async function buildIndex(
 
   const finalIndexDir = getUserIndexDir(userId)
   const indexDir = options.atomic ? `${finalIndexDir}.staging-${crypto.randomUUID()}` : finalIndexDir
-  const embedKey = getEmbeddingKey(resolveEffectiveAIConfig({ requestConfig: aiConfig }))
+  const effectiveCfg = aiConfig.ragIsolated === true ? aiConfig : resolveEffectiveAIConfig({ requestConfig: aiConfig })
+  const embedKey = getEmbeddingKey(effectiveCfg)
   let dims: number | string = "?"
   let cacheHits = 0
   let cacheMisses = 0
@@ -900,7 +902,7 @@ interface RetrieveOptions {
 
 export async function retrieveRelevant(query: string, { topK = DEFAULT_TOP_K, aiConfig = {}, userId, scoreThreshold, types }: RetrieveOptions = {}): Promise<SearchResult[]> {
   const threshold = scoreThreshold ?? DEFAULT_SCORE_THRESHOLD
-  const cfg = resolveEffectiveAIConfig({ requestConfig: aiConfig })
+  const cfg = aiConfig.ragIsolated === true ? aiConfig : resolveEffectiveAIConfig({ requestConfig: aiConfig })
   const indexDir = getUserIndexDir(userId)
 
   // 候选文章面板依赖本地目录元数据，云知识库结果不能冒充本地文章。

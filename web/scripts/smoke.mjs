@@ -1573,7 +1573,7 @@ cases.push({
       throw new Error(`sync-published 响应结构异常: ${JSON.stringify(syncData)}`)
     }
 
-    // 3c. 知识库 RAG 配置与平台 AI 配置双向同步、权限隔离且强制关闭本地模型
+    // 3c. 知识库 RAG 配置：管理员与平台 AI 配置双向同步；普通用户独立隔离配置、绝不继承管理员知识库
     const unauthRagCfg = await fetch(`${BASE}/api/rag/config`)
     if (unauthRagCfg.status !== 401) throw new Error(`未登录 /api/rag/config 期望 401，实际 ${unauthRagCfg.status}`)
 
@@ -1585,15 +1585,55 @@ cases.push({
     if (userRagCfgData.rag?.allowLocalFallback !== false) {
       throw new Error(`本地模型应已下线，allowLocalFallback 必须为 false，实际 ${userRagCfgData.rag?.allowLocalFallback}`)
     }
-    if (userRagCfgData.canEdit !== false) {
-      throw new Error(`普通用户访问 /api/rag/config 应返回 canEdit=false`)
+    if (userRagCfgData.canEdit !== true || userRagCfgData.isolated !== true) {
+      throw new Error(`普通用户访问 /api/rag/config 应返回 canEdit=true & isolated=true，实际 ${JSON.stringify({ canEdit: userRagCfgData.canEdit, isolated: userRagCfgData.isolated })}`)
     }
     const userPutRag = await fetch(`${BASE}/api/rag/config`, {
       method: 'PUT',
       headers: authHeaders,
-      body: JSON.stringify({ rag: { model: 'hijack' } }),
+      body: JSON.stringify({
+        rag: {
+          embeddingModel: 'user-own-embedding',
+          zhipuKnowledgeMode: 'remote',
+          zhipuKnowledgeIds: 'user-only-kb-123',
+        },
+      }),
     })
-    if (userPutRag.status !== 403) throw new Error(`普通用户写 /api/rag/config 期望 403，实际 ${userPutRag.status}`)
+    if (!userPutRag.ok) throw new Error(`普通用户写自己隔离的 /api/rag/config 应成功，实际 ${userPutRag.status}`)
+    const userPutRagData = await userPutRag.json()
+    if (userPutRagData.rag?.embeddingModel !== 'user-own-embedding' || userPutRagData.isolated !== true) {
+      throw new Error(`普通用户保存独立知识库配置返回异常: ${JSON.stringify(userPutRagData)}`)
+    }
+
+    // 校验 /api/settings 不泄露用户私有 RAG 配置键，且支持个人资产导出/导入
+    const settingsLeakCheck = await fetch(`${BASE}/api/settings`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (settingsLeakCheck.ok) {
+      const settingsObj = await settingsLeakCheck.json()
+      const leakedRagKeys = Object.keys(settingsObj).filter((k) => k.startsWith('user_rag_config:'))
+      if (leakedRagKeys.length > 0) {
+        throw new Error(`/api/settings 不得泄露 user_rag_config 私有键: ${leakedRagKeys.join(',')}`)
+      }
+    }
+    const exportAssetsResp = await fetch(`${BASE}/api/settings/export-assets`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!exportAssetsResp.ok) throw new Error(`导出个人资产失败 status=${exportAssetsResp.status}`)
+    const exportedBundle = await exportAssetsResp.json()
+    if (exportedBundle.schemaVersion !== 1 || !Array.isArray(exportedBundle.articles) || !Array.isArray(exportedBundle.customTemplates)) {
+      throw new Error(`导出个人资产格式异常: ${JSON.stringify(exportedBundle)}`)
+    }
+    const importAssetsResp = await fetch(`${BASE}/api/settings/import-assets`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ bundle: exportedBundle, overwriteExisting: false }),
+    })
+    if (!importAssetsResp.ok) throw new Error(`导入个人资产失败 status=${importAssetsResp.status}`)
+    const importAssetsData = await importAssetsResp.json()
+    if (importAssetsData.success !== true) {
+      throw new Error(`导入个人资产响应异常: ${JSON.stringify(importAssetsData)}`)
+    }
 
     const adminAuthHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
     const ragCfgResp = await fetch(`${BASE}/api/rag/config`, {
@@ -1601,8 +1641,11 @@ cases.push({
     })
     if (!ragCfgResp.ok) throw new Error(`管理员 /api/rag/config 失败 status=${ragCfgResp.status}`)
     const ragCfgData = await ragCfgResp.json()
-    if (ragCfgData.canEdit !== true) {
-      throw new Error(`管理员访问 /api/rag/config 应返回 canEdit=true`)
+    if (ragCfgData.canEdit !== true || ragCfgData.isolated !== false) {
+      throw new Error(`管理员访问 /api/rag/config 应返回 canEdit=true & isolated=false`)
+    }
+    if (ragCfgData.rag?.embeddingModel === 'user-own-embedding' || ragCfgData.rag?.zhipuKnowledgeIds === 'user-only-kb-123') {
+      throw new Error(`普通用户写入的 RAG 配置不应污染管理员配置: ${JSON.stringify(ragCfgData.rag)}`)
     }
 
     const origRag = ragCfgData.rag
@@ -1614,6 +1657,8 @@ cases.push({
           embeddingBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
           embeddingModel: 'embedding-3',
           embeddingDimensions: '1024',
+          zhipuKnowledgeMode: 'remote',
+          zhipuKnowledgeIds: 'admin-secret-kb-999',
           allowLocalFallback: true,
         },
       }),
@@ -1631,6 +1676,14 @@ cases.push({
     if (adminAiData.config?.rag?.embeddingModel !== 'embedding-3' || adminAiData.config?.rag?.allowLocalFallback !== false) {
       throw new Error(`知识库 RAG 配置未同步到平台 AI 配置: ${JSON.stringify(adminAiData.config?.rag)}`)
     }
+    // 校验管理员更新知识库后，普通用户仍严格隔离，不继承管理员知识库 ID
+    const userRagRecheckResp = await fetch(`${BASE}/api/rag/config`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    const userRagRecheck = await userRagRecheckResp.json()
+    if (userRagRecheck.rag?.zhipuKnowledgeIds === 'admin-secret-kb-999' || userRagRecheck.rag?.embeddingModel !== 'user-own-embedding') {
+      throw new Error(`管理员知识库配置泄露到了普通用户: ${JSON.stringify(userRagRecheck.rag)}`)
+    }
     // 恢复原配置，避免污染测试环境
     await fetch(`${BASE}/api/rag/config`, {
       method: 'PUT',
@@ -1640,6 +1693,8 @@ cases.push({
           embeddingBaseUrl: origRag.embeddingBaseUrl,
           embeddingModel: origRag.embeddingModel,
           embeddingDimensions: origRag.embeddingDimensions,
+          zhipuKnowledgeMode: origRag.zhipuKnowledgeMode,
+          zhipuKnowledgeIds: origRag.zhipuKnowledgeIds,
           allowLocalFallback: false,
         },
       }),

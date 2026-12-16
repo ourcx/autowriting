@@ -1488,7 +1488,7 @@ router.post('/newspic/compose', async (req, res) => {
   if (!topic && !rawNotes) {
     return res.status(400).json({ error: '请先输入图文主题或素材要点' })
   }
-  const cfg = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: req.body?.aiConfig })
+  const cfg = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: req.body?.aiConfig })
   let ragContext = ''
   let ragUsedCount = 0
   try {

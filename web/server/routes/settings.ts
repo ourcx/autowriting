@@ -13,8 +13,10 @@ import { authMiddleware } from '../authMiddleware.js'
 import { settingsSchemas, validateBody } from '../validation.ts'
 import { isWechatAnalyticsPrivateKey } from '../wechatAnalyticsStore.ts'
 import { isWechatSessionPrivateKey } from '../wechatSessionStore.ts'
+import { isPlatformSessionPrivateKey } from '../platformSessionStore.ts'
 import { isPrivateDeepSeekKey } from '../deepseekCredentials.ts'
-import { PLATFORM_AI_CONFIG_SETTING_KEY } from '../aiPlatformConfig.ts'
+import { isUserRagConfigPrivateKey, PLATFORM_AI_CONFIG_SETTING_KEY } from '../aiPlatformConfig.ts'
+import { exportUserAssets, importUserAssets } from '../userLifecycleService.ts'
 
 const router = Router()
 const GLOBAL_MEMORY_KEY = 'global_memory'
@@ -48,7 +50,12 @@ function isForbiddenPrivateKey(key: string) {
     || isPrivateMemoryKey(key)
     || isWechatAnalyticsPrivateKey(key)
     || isWechatSessionPrivateKey(key)
+    || isPlatformSessionPrivateKey(key)
+    || isUserRagConfigPrivateKey(key)
     || isPrivateDeepSeekKey(key)
+    || key.startsWith('topic_radar_')
+    || key.startsWith('wechat_publish_config:')
+    || key.startsWith('creator_writing_profile:')
 }
 
 function isAdminOnlySettingKey(key: string) {
@@ -78,6 +85,32 @@ router.get('/token-usage', (req, res) => {
     res.json({ days, ...summary })
   } catch (error) {
     res.status(500).json({ error: error.message })
+  }
+})
+
+// GET /api/settings/export-assets  （导出当前用户个人资产包：文章、自定义样式、写作档案、永久记忆、雷达关注源；不含任何密钥或 Cookie）
+router.get('/export-assets', (req, res) => {
+  try {
+    const bundle = exportUserAssets(req.user.id)
+    res.json(bundle)
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : '导出失败' })
+  }
+})
+
+// POST /api/settings/import-assets  （导入个人资产包，默认不覆盖已有同名文章与样式）
+router.post('/import-assets', (req, res) => {
+  try {
+    const body = req.body as { bundle?: unknown; overwriteExisting?: boolean }
+    const bundlePayload = body && typeof body === 'object' && 'bundle' in body ? body.bundle : body
+    const result = importUserAssets(req.user.id, bundlePayload, {
+      overwriteExisting: Boolean(body?.overwriteExisting),
+    })
+    res.json({ success: true, ...result })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '导入失败'
+    const isClientErr = /无效|不支持|必须|非法/.test(message)
+    res.status(isClientErr ? 400 : 500).json({ error: message })
   }
 })
 

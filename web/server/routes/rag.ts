@@ -19,13 +19,13 @@ import {
 } from '../rag.js'
 import { DRAFTS_DIR } from '../config.js'
 import {
-  getPlatformAIConfigMasked,
   getPublicPlatformStatus,
-  platformConfigToFlatAIConfig,
+  getUserRagConfigDecrypted,
+  getUserRagConfigMasked,
   resolveEffectiveAIConfig,
-  savePlatformAIConfig,
+  saveUserRagConfig,
 } from '../aiPlatformConfig.ts'
-import { authMiddleware, requireAdmin } from '../authMiddleware.js'
+import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
 import { buildIndexInWorker } from '../ragIndexWorker.ts'
 
@@ -126,41 +126,28 @@ export async function triggerBuildIndex(aiConfig, userId, { force = false } = {}
 // 所有 RAG 路由需要登录
 router.use(authMiddleware)
 
-// GET /api/rag/config — 读取与「AI 平台配置 → 向量知识库 RAG」双向同步的服务端配置（密钥脱敏）
+// GET /api/rag/config — 读取当前用户的独立 RAG 知识库配置（管理员读平台 RAG，普通用户只读个人隔离配置）
 router.get('/config', (req, res) => {
   try {
-    const view = getPlatformAIConfigMasked()
-    const flat = platformConfigToFlatAIConfig()
-    const cloudReady =
-      view.rag.zhipuKnowledgeMode !== 'off' &&
-      Boolean(view.rag.zhipuKnowledgeIds.trim()) &&
-      Boolean(flat.zhipuApiKey)
-    res.json({
-      canEdit: req.user.role === 'admin',
-      rag: view.rag,
-      secrets: {
-        embeddingApiKey: view.secrets.embeddingApiKey,
-        zhipuApiKey: view.secrets.zhipuApiKey,
-      },
-      ragReady: Boolean(flat.embeddingApiKey),
-      cloudReady,
-      updatedAt: view.updatedAt,
-    })
+    const view = getUserRagConfigMasked(req.user.id, req.user.role)
+    res.json(view)
   } catch (err) {
-    logger.error('RAG', '读取同步 RAG 配置失败', { error: err instanceof Error ? err.message : String(err) })
+    logger.error('RAG', '读取 RAG 配置失败', { error: err instanceof Error ? err.message : String(err) })
     res.status(500).json({ error: '读取知识库配置失败' })
   }
 })
 
-// PUT /api/rag/config — 管理员双向同步更新平台 RAG 配置（与 /admin?tab=ai 共用同一份持久化存储）
-router.put('/config', requireAdmin, (req, res) => {
+// PUT /api/rag/config — 每个登录用户独立保存自己的 RAG 知识库配置（普通用户绝不读写管理员配置）
+router.put('/config', (req, res) => {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {}
     const ragPatch = body.rag && typeof body.rag === 'object' ? body.rag as Record<string, unknown> : {}
     const embeddingApiKey = typeof body.embeddingApiKey === 'string' ? body.embeddingApiKey.trim() : ''
     const clearEmbeddingApiKey = body.clearEmbeddingApiKey === true
+    const zhipuKnowledgeApiKey = typeof body.zhipuKnowledgeApiKey === 'string' ? body.zhipuKnowledgeApiKey.trim() : ''
+    const clearZhipuKnowledgeApiKey = body.clearZhipuKnowledgeApiKey === true
 
-    const saved = savePlatformAIConfig({
+    const saved = saveUserRagConfig(req.user.id, req.user.role, {
       rag: {
         ...(typeof ragPatch.embeddingBaseUrl === 'string' ? { embeddingBaseUrl: ragPatch.embeddingBaseUrl.trim() } : {}),
         ...(typeof ragPatch.embeddingModel === 'string' ? { embeddingModel: ragPatch.embeddingModel.trim() } : {}),
@@ -178,44 +165,32 @@ router.put('/config', requireAdmin, (req, res) => {
           : {}),
         ...(typeof ragPatch.zhipuKnowledgeRerank === 'boolean' ? { zhipuKnowledgeRerank: ragPatch.zhipuKnowledgeRerank } : {}),
       },
-      ...(embeddingApiKey ? { secrets: { embeddingApiKey } } : {}),
-      ...(clearEmbeddingApiKey ? { clearSecrets: ['embeddingApiKey'] } : {}),
+      ...(embeddingApiKey ? { embeddingApiKey } : {}),
+      ...(clearEmbeddingApiKey ? { clearEmbeddingApiKey: true } : {}),
+      ...(zhipuKnowledgeApiKey ? { zhipuKnowledgeApiKey } : {}),
+      ...(clearZhipuKnowledgeApiKey ? { clearZhipuKnowledgeApiKey: true } : {}),
     })
-
-    const flat = platformConfigToFlatAIConfig()
-    const cloudReady =
-      saved.rag.zhipuKnowledgeMode !== 'off' &&
-      Boolean(saved.rag.zhipuKnowledgeIds.trim()) &&
-      Boolean(flat.zhipuApiKey)
 
     res.json({
       success: true,
-      canEdit: true,
-      rag: saved.rag,
-      secrets: {
-        embeddingApiKey: saved.secrets.embeddingApiKey,
-        zhipuApiKey: saved.secrets.zhipuApiKey,
-      },
-      ragReady: Boolean(flat.embeddingApiKey),
-      cloudReady,
-      updatedAt: saved.updatedAt,
+      ...saved,
       status: getPublicPlatformStatus(),
     })
   } catch (err) {
-    logger.error('RAG', '保存同步 RAG 配置失败', { error: err instanceof Error ? err.message : String(err) })
+    logger.error('RAG', '保存 RAG 配置失败', { error: err instanceof Error ? err.message : String(err) })
     res.status(500).json({ error: err instanceof Error ? err.message : '保存知识库配置失败' })
   }
 })
 
-// POST /api/rag/test — 管理员测试远端 Embedding 连通性
-router.post('/test', requireAdmin, async (_req, res) => {
+// POST /api/rag/test — 测试当前用户自己的远端 Embedding 连通性
+router.post('/test', async (req, res) => {
   try {
-    const flat = platformConfigToFlatAIConfig()
-    const apiKey = String(flat.embeddingApiKey || '').trim()
-    const baseUrl = String(flat.embeddingBaseUrl || '').replace(/\/+$/, '')
-    const model = String(flat.embeddingModel || 'embedding-3').trim()
+    const userRag = getUserRagConfigDecrypted(req.user.id, req.user.role)
+    const apiKey = String(userRag.embeddingApiKey || '').trim()
+    const baseUrl = String(userRag.rag.embeddingBaseUrl || '').replace(/\/+$/, '')
+    const model = String(userRag.rag.embeddingModel || 'embedding-3').trim()
     if (!apiKey || !baseUrl) {
-      return res.json({ ok: false, msg: '未配置远端 Embedding API Key 或 Base URL（智谱端点可复用智谱公共 Key）' })
+      return res.json({ ok: false, msg: '未配置个人远端 Embedding API Key 或 Base URL，请先填写并保存' })
     }
     const response = await axios.post(
       `${baseUrl}/embeddings`,
@@ -237,7 +212,7 @@ router.post('/test', requireAdmin, async (_req, res) => {
 // 用户主动点「重建索引」，绕过冷却（force: true）
 router.post('/index', (req, res) => {
   const { aiConfig: clientAiConfig } = req.body || {}
-  const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
+  const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: clientAiConfig })
   const userId = req.user.id
   const state = getState(userId)
 
@@ -254,10 +229,10 @@ router.get('/status', (req, res) => {
   try {
     const fileStatus = getIndexStatus(req.user.id)
     const state = getState(req.user.id)
-    const flat = platformConfigToFlatAIConfig()
+    const userRag = getUserRagConfigDecrypted(req.user.id, req.user.role)
     res.json({
       ...fileStatus,
-      ragReady: Boolean(flat.embeddingApiKey),
+      ragReady: Boolean(userRag.embeddingApiKey),
       building: state.running,
       progress: state.progress,
       buildError: state.error,
@@ -276,7 +251,7 @@ router.post('/search', async (req, res) => {
   try {
     const { query, topK = 5, scoreThreshold, aiConfig: clientAiConfig } = req.body
     if (!query) return res.status(400).json({ error: '缺少 query' })
-    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
+    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: clientAiConfig })
     // 使用查询预处理提升检索质量
     const searchQuery = extractSearchQuery(query) || query
     const results = await retrieveRelevant(searchQuery, {
@@ -359,7 +334,7 @@ router.post('/candidates', async (req, res) => {
     const { query, materials = '', topK = 8, aiConfig: clientAiConfig } = req.body
     if (!query) return res.status(400).json({ error: '缺少 query' })
 
-    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, requestConfig: clientAiConfig })
+    const aiConfig = resolveEffectiveAIConfig({ role: req.user.role, userId: req.user.id, requestConfig: clientAiConfig })
     const userId = req.user.id
 
     // 使用查询预处理提取核心主题，避免指令性文本干扰检索

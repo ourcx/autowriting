@@ -8,7 +8,7 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { findUserByUsername, findUserById, createUser, revokeUserTokens, updateUserPassword, getUserQuota } from '../db.js'
+import { findUserByUsername, findUserById, createUser, revokeUserTokens, updateUserPassword, getUserQuota, touchUserActivity } from '../db.js'
 import { authMiddleware } from '../authMiddleware.js'
 import { authSchemas, validateBody } from '../validation.ts'
 import { getPlatformAIConfigDecrypted } from '../aiPlatformConfig.ts'
@@ -67,6 +67,7 @@ router.post('/login', validateBody(authSchemas.login), (req, res) => {
     return res.status(401).json({ error: '用户名或密码错误' })
   }
 
+  touchUserActivity(user.id, undefined, true)
   const token = jwt.sign(
     { id: user.id, username: user.username, role: user.role, tokenVersion: user.token_version },
     JWT_SECRET,

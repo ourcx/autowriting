@@ -1652,6 +1652,7 @@ export async function syncEditorialPublished(
 
 export interface SyncedRagConfigPayload {
   canEdit: boolean
+  isolated?: boolean
   rag: PlatformRagConfig
   secrets: {
     embeddingApiKey: SecretStatus
@@ -1671,6 +1672,8 @@ export async function saveRagConfig(input: {
   rag: Partial<PlatformRagConfig>
   embeddingApiKey?: string
   clearEmbeddingApiKey?: boolean
+  zhipuKnowledgeApiKey?: string
+  clearZhipuKnowledgeApiKey?: boolean
 }): Promise<SyncedRagConfigPayload> {
   const response = await axios.put<SyncedRagConfigPayload>("/api/rag/config", input)
   return response.data
@@ -1773,6 +1776,56 @@ export async function runArticleVisualQA(
     `/api/articles/${encodeURIComponent(articleId)}/visual-qa`,
     input,
     { timeout: 120000 },
+  )
+  return response.data
+}
+
+export interface UserAssetExportBundle {
+  schemaVersion: 1
+  exportedAt: string
+  articles: Array<{
+    dirName: string
+    title: string
+    task: string
+    article: string
+    xiaohongshu: string
+  }>
+  customTemplates: Array<{
+    id: string
+    name: string
+    description: string
+    accentColor: string
+    css: string
+  }>
+  writingProfile: Record<string, unknown>
+  globalMemory: string
+  radarSources: unknown[]
+}
+
+export interface UserAssetImportSummary {
+  success: boolean
+  articlesImported: number
+  articlesSkipped: number
+  templatesImported: number
+  templatesSkipped: number
+  writingProfileUpdated: boolean
+  globalMemoryUpdated: boolean
+  radarSourcesUpdated: boolean
+}
+
+export async function exportUserAssetsBundle(): Promise<UserAssetExportBundle> {
+  const response = await axios.get<UserAssetExportBundle>("/api/settings/export-assets", { timeout: 60000 })
+  return response.data
+}
+
+export async function importUserAssetsBundle(
+  bundle: unknown,
+  overwriteExisting = false,
+): Promise<UserAssetImportSummary> {
+  const response = await axios.post<UserAssetImportSummary>(
+    "/api/settings/import-assets",
+    { bundle, overwriteExisting },
+    { timeout: 60000 },
   )
   return response.data
 }
