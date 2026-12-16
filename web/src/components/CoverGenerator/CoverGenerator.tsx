@@ -95,7 +95,13 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   onCoverGenerated,
 }) => {
   const [providers, setProviders] = useState<ProviderOption[]>(() => buildFallbackProviders())
+  const [serverDefaultProvider, setServerDefaultProvider] = useState<CoverProvider | null>(null)
   const [provider, setProvider] = useState<CoverProvider>(() => loadAIConfig().coverProvider || 'local')
+  const userPickedProviderRef = useRef(false)
+  const selectProvider = useCallback((next: CoverProvider) => {
+    userPickedProviderRef.current = true
+    setProvider(next)
+  }, [])
   const [customPrompt, setCustomPrompt] = useState(() => defaultCoverPrompt(title))
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatedImage, setGeneratedImage] = useState<string | null>(null)
@@ -108,16 +114,22 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   const previousDefaultPromptRef = useRef(defaultCoverPrompt(title))
 
   const sortedProviders = useMemo(
-    () => [...providers].sort((a, b) => Number(b.ready) - Number(a.ready)),
-    [providers],
+    () => [...providers].sort((a, b) => {
+      if (serverDefaultProvider) {
+        if (a.id === serverDefaultProvider && b.id !== serverDefaultProvider) return -1
+        if (b.id === serverDefaultProvider && a.id !== serverDefaultProvider) return 1
+      }
+      return Number(b.ready) - Number(a.ready)
+    }),
+    [providers, serverDefaultProvider],
   )
 
   const providerSelectOptions = useMemo(
     () => sortedProviders.map(p => ({
       value: p.id,
-      label: `${p.name} · ${p.vendor}${p.ready ? '（已就绪）' : '（未配置）'}`,
+      label: `${p.name} · ${p.vendor}${p.id === serverDefaultProvider ? '（默认）' : ''}${p.ready ? '（已就绪）' : '（未配置）'}`,
     })),
-    [sortedProviders],
+    [sortedProviders, serverDefaultProvider],
   )
 
   const quickPickProviders = useMemo(() => {
@@ -141,7 +153,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     [providers, selectedProviderValue],
   )
 
-  // 拉取平台已配置的生图引擎目录，默认优先切到平台已就绪的封面引擎
+  // 拉取平台已配置的生图引擎目录，默认严格使用管理员配置的默认封面生图引擎
   useEffect(() => {
     let active = true
     fetchImageProviders()
@@ -149,14 +161,15 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         if (!active || !Array.isArray(data.providers) || !data.providers.length) return
         const mapped = mapServerProviders(data.providers)
         setProviders(mapped)
-        const preferred = mapped.find(p => p.id === data.defaultCoverProvider && p.ready)
+        const serverDefault = (data.defaultCoverProvider || null) as CoverProvider | null
+        setServerDefaultProvider(serverDefault)
+        const preferred = mapped.find(p => p.id === serverDefault && p.ready)
+          || mapped.find(p => p.id === serverDefault)
+          || mapped.find(p => p.ready && p.id !== 'local' && p.id !== 'qwen-edit' && p.id !== 'gencli')
           || mapped.find(p => p.ready && p.id !== 'local' && p.id !== 'qwen-edit')
           || mapped.find(p => p.id === 'local')
-        if (preferred) {
-          setProvider(current => {
-            const cur = mapped.find(p => p.id === current)
-            return cur?.ready ? current : preferred.id
-          })
+        if (preferred && !userPickedProviderRef.current) {
+          setProvider(preferred.id)
         }
       })
       .catch(() => { /* 使用本地目录兜底 */ })
@@ -417,7 +430,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
           <Select
             label="生成模型"
             value={selectedProviderValue}
-            onValueChange={(value) => setProvider(value as CoverProvider)}
+            onValueChange={(value) => selectProvider(value as CoverProvider)}
             options={providerSelectOptions}
           />
 
@@ -429,11 +442,11 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
                   variant="plain"
                   key={p.id}
                   className={`cg-quick-chip cg-provider-card ${selectedProviderValue === p.id ? 'is-active active' : ''}`}
-                  onClick={() => setProvider(p.id)}
+                  onClick={() => selectProvider(p.id)}
                   aria-pressed={selectedProviderValue === p.id}
                 >
                   <span className="cg-status-dot is-ready" aria-hidden="true" />
-                  <span>{p.name}</span>
+                  <span>{p.name}{p.id === serverDefaultProvider ? ' · 默认' : ''}</span>
                 </Button>
               ))}
             </div>
@@ -609,7 +622,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
             </div>
 
             <div className="cg-preview-empty">
-              <p className="cg-empty-title">或配置左侧模型与提示词后点击「生成封面」</p>
+              <p className="cg-empty-title">或在下方选择模型与提示词后点击「生成封面」</p>
               <p className="cg-empty-hint">公众号 / 今日头条推荐比例 2.35:1 · 小红书长文可复用此封面</p>
             </div>
           </>

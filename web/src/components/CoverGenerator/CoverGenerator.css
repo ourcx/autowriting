@@ -1,11 +1,22 @@
-/* ── CoverGenerator — Dashy Editorial Studio ──────────────────────────────── */
+/* ── CoverGenerator — Single-Column Vertical Editorial Flow ───────────────── */
 
 .cg-root {
-  display: grid;
-  grid-template-columns: 380px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
   padding: 2px 2px 16px;
+}
+
+/* 预览置顶，配置在下，单列上下排布不再左右挤压 */
+.cg-preview {
+  order: 1;
+}
+
+.cg-config {
+  order: 2;
 }
 
 /* ── Left column: elevated config card ────────────────────────────────────── */
