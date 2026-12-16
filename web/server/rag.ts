@@ -680,7 +680,7 @@ export function buildCandidateSearchQuery(task: string, materials = ""): string 
 // ── 关键词全文检索 ─────────────────────────────────────────────────────────────
 
 const CHUNK_STORE_FILE = "chunk_store.json"
-const MAX_CACHED_INDEXES = 2
+const MAX_CACHED_INDEXES = 1
 
 interface ChunkStoreItem {
   content: string

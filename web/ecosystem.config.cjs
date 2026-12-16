@@ -9,7 +9,7 @@ module.exports = {
     // 解决：pm2 delete autowriting && pm2 start ecosystem.config.cjs
     script: './server.ts',
     interpreter: 'node',
-    node_args: ['--import', 'tsx'],
+    node_args: ['--max-old-space-size=512', '--import', 'tsx'],
 
     // 多实例配置（根据 CPU 核心数）
     instances: 1,  // 单核服务器用 1，多核可用 'max' 或具体数字
@@ -19,7 +19,7 @@ module.exports = {
     autorestart: true,
     max_restarts: 10,  // 10 次重启后停止（防止无限重启）
     min_uptime: '10s',  // 至少运行 10 秒才算成功启动
-    max_memory_restart: '420M',  // 熔断阈值之上的最后一道进程级保护
+    max_memory_restart: '768M',  // 1.6G RAM + 2G Swap 下为写作 Agent + RAG + Playwright 留出峰值缓冲
     
     // 环境变量
     env: {
