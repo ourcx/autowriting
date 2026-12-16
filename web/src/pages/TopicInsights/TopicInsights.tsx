@@ -785,30 +785,31 @@ export default function TopicInsights() {
                       ) : (
                         <span className="topic-chart-sub">各渠道阅读人数占比</span>
                       )}
-                      <Button
-                        variant="plain"
-                        className={`topic-chart-tab-btn${chartTab === "daily" ? " is-active" : ""}`}
-                        onClick={() => setChartTab("daily")}
-                      >
-                        阅读趋势
-                      </Button>
-                      {fansChartData.length > 0 && (
-                        <Button
-                          variant="plain"
-                          className={`topic-chart-tab-btn${chartTab === "fans" ? " is-active" : ""}`}
-                          onClick={() => setChartTab("fans")}
-                        >
-                          粉丝增长
-                        </Button>
-                      )}
-                      {sourceChartData.length > 0 && (
-                        <Button
-                          variant="plain"
-                          className={`topic-chart-tab-btn${chartTab === "sources" ? " is-active" : ""}`}
-                          onClick={() => setChartTab("sources")}
-                        >
-                          阅读来源
-                        </Button>
+                      {(fansChartData.length > 0 || sourceChartData.length > 0) && (
+                        <div className="topic-chart-switcher" role="group" aria-label="图表视图切换">
+                          <Button
+                            variant={chartTab === "daily" ? "brand" : "secondary"}
+                            onClick={() => setChartTab("daily")}
+                          >
+                            阅读趋势
+                          </Button>
+                          {fansChartData.length > 0 && (
+                            <Button
+                              variant={chartTab === "fans" ? "brand" : "secondary"}
+                              onClick={() => setChartTab("fans")}
+                            >
+                              粉丝增长
+                            </Button>
+                          )}
+                          {sourceChartData.length > 0 && (
+                            <Button
+                              variant={chartTab === "sources" ? "brand" : "secondary"}
+                              onClick={() => setChartTab("sources")}
+                            >
+                              阅读来源
+                            </Button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>

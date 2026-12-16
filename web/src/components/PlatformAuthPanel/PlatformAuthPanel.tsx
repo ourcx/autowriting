@@ -185,22 +185,20 @@ export default function PlatformAuthPanel({
       <div className="pap-head">
         <div className="pap-tabs" role="tablist" aria-label={`${platformLabel}登录方式`}>
           <Button
-            variant="plain"
+            variant={mode === "qr" ? "brand" : "secondary"}
             type="button"
             role="tab"
             aria-selected={mode === "qr"}
-            className={`pap-tab${mode === "qr" ? " is-active" : ""}`}
             onClick={() => setMode("qr")}
           >
             <QrCode size={13} />
             扫码登录
           </Button>
           <Button
-            variant="plain"
+            variant={mode === "sms" ? "brand" : "secondary"}
             type="button"
             role="tab"
             aria-selected={mode === "sms"}
-            className={`pap-tab${mode === "sms" ? " is-active" : ""}`}
             onClick={() => setMode("sms")}
           >
             <Smartphone size={13} />
@@ -214,7 +212,7 @@ export default function PlatformAuthPanel({
             <span>
               已托管：{session.accountName || `${session.cookieCount} 项凭据`}
             </span>
-            <Button variant="plain" className="pap-disconnect-btn" onClick={() => void handleDisconnect()}>
+            <Button variant="ghost" className="pap-disconnect-btn" onClick={() => void handleDisconnect()}>
               <Unlink size={12} />
               断开
             </Button>
