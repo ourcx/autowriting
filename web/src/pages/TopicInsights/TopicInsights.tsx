@@ -817,7 +817,7 @@ export default function TopicInsights() {
                   {chartTab === "daily" ? (
                     dailyChartData.length > 0 ? (
                       <div className="topic-chart-frame">
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer width="100%" height={280}>
                           <BarChart
                             data={dailyChartData}
                             barGap={4}
@@ -876,7 +876,7 @@ export default function TopicInsights() {
                     )
                   ) : chartTab === "fans" && fansChartData.length > 0 ? (
                     <div className="topic-chart-frame">
-                      <ResponsiveContainer width="100%" height="100%">
+                      <ResponsiveContainer width="100%" height={280}>
                         <BarChart
                           data={fansChartData}
                           barGap={4}
@@ -906,7 +906,7 @@ export default function TopicInsights() {
                     </div>
                   ) : (
                     <div className="topic-chart-frame">
-                      <ResponsiveContainer width="100%" height="100%">
+                      <ResponsiveContainer width="100%" height={280}>
                         <BarChart
                           data={sourceChartData}
                           layout="vertical"

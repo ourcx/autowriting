@@ -488,10 +488,10 @@
 }
 
 .topic-chart-frame {
-  flex: 1;
+  flex: 0 0 auto;
   width: 100%;
-  min-height: 248px;
-  height: 256px;
+  height: 280px;
+  min-height: 280px;
 }
 
 .topic-chart-tooltip {
