@@ -7,8 +7,10 @@
  */
 import fs from "fs"
 import path from "path"
+import axios from "axios"
 import { DRAFTS_DIR } from "./config.ts"
 import { logger } from "./logger.ts"
+import { getDecryptedWechatSessionCookies } from "./wechatSessionStore.ts"
 
 const LOG_MODULE = "HISTORY-IMPORT"
 const SAFE_USER_ID_RE = /^[a-zA-Z0-9_\-\u4e00-\u9fa5]{1,120}$/
@@ -280,4 +282,218 @@ export function importHistoryArticlesForUser(
     importedTitles,
     skippedTitles,
   }
+}
+
+const MP_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+/**
+ * 从 mp.weixin.qq.com/s/... 页面 HTML 中提取 #js_content 正文区域并转为 Markdown
+ */
+export function extractWechatArticleBodyFromHtml(pageHtml: string): string {
+  if (!pageHtml || typeof pageHtml !== "string") return ""
+  const startMatch = pageHtml.match(/<div[^>]*\bid=["']js_content["'][^>]*>/i)
+  if (!startMatch || startMatch.index === undefined) return ""
+  const afterOpen = pageHtml.slice(startMatch.index + startMatch[0].length)
+  // 用标签深度匹配找到 #js_content 对应的闭合 </div>
+  let depth = 1
+  let cursor = 0
+  const tagRe = /<\/?div\b[^>]*>/gi
+  let match: RegExpExecArray | null
+  while ((match = tagRe.exec(afterOpen)) !== null) {
+    if (match[0].startsWith("</")) {
+      depth -= 1
+      if (depth === 0) {
+        cursor = match.index
+        break
+      }
+    } else if (!match[0].endsWith("/>")) {
+      depth += 1
+    }
+  }
+  const innerHtml = cursor > 0 ? afterOpen.slice(0, cursor) : afterOpen.slice(0, 150_000)
+  return wechatHtmlToMarkdown(innerHtml)
+}
+
+function isAllowedWechatArticleUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname === "mp.weixin.qq.com"
+  } catch {
+    return false
+  }
+}
+
+async function resolveMpTokenFromCookies(cookieHeader: string): Promise<string | null> {
+  try {
+    const resp = await axios.get("https://mp.weixin.qq.com/", {
+      headers: {
+        Cookie: cookieHeader,
+        "User-Agent": MP_UA,
+        Referer: "https://mp.weixin.qq.com/",
+      },
+      maxRedirects: 5,
+      timeout: 12000,
+      validateStatus: (s) => s >= 200 && s < 400,
+    })
+    const finalUrl = String((resp.request as { res?: { responseUrl?: string } } | undefined)?.res?.responseUrl || "")
+    const fromUrl = finalUrl.match(/[?&]token=(\d+)/)?.[1]
+    if (fromUrl) return fromUrl
+    const html = typeof resp.data === "string" ? resp.data : ""
+    const fromHtml = html.match(/token["']?\s*[:=]\s*["']?(\d{6,})/)?.[1]
+    return fromHtml || null
+  } catch {
+    return null
+  }
+}
+
+interface MpPublishedCandidate {
+  title: string
+  link: string
+  digest: string
+  sourceId: string
+  updateTime?: number
+}
+
+/**
+ * 通过当前用户已扫码托管的微信后台会话（Cookie）拉取已发布文章正文
+ * 解决个人订阅号无认证导致官方 freepublish/batchget 返回 [48001] 或 [50002] 的限制
+ */
+export async function fetchWechatPublishedViaHostedSession(
+  userId: string,
+  limit = 20,
+): Promise<{ articles: HistoryArticleInput[]; warning?: string }> {
+  const cookies = getDecryptedWechatSessionCookies(userId)
+  if (!cookies || cookies.length === 0) {
+    return { articles: [], warning: "未检测到有效的微信扫码托管会话，无法回退拉取已发布文章" }
+  }
+  const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ")
+  const token = await resolveMpTokenFromCookies(cookieHeader)
+  if (!token) {
+    return { articles: [], warning: "微信扫码托管会话已过期，请在「账号与资产」重新扫码连接" }
+  }
+
+  const maxItems = Math.min(Math.max(1, limit), 40)
+  const candidates: MpPublishedCandidate[] = []
+  let begin = 0
+
+  while (candidates.length < maxItems) {
+    const count = Math.min(20, maxItems - candidates.length)
+    const listUrl =
+      `https://mp.weixin.qq.com/cgi-bin/appmsgpublish?sub=list&search_field=null&begin=${begin}&count=${count}` +
+      `&query=&fakeid=&type=101_1&free_publish_type=1&sub_action=list_ex&token=${encodeURIComponent(token)}&lang=zh_CN&f=json&ajax=1`
+
+    let respData: Record<string, unknown>
+    try {
+      const resp = await axios.get<Record<string, unknown>>(listUrl, {
+        headers: {
+          Cookie: cookieHeader,
+          "User-Agent": MP_UA,
+          Referer: `https://mp.weixin.qq.com/cgi-bin/home?t=home/index&lang=zh_CN&token=${encodeURIComponent(token)}`,
+        },
+        timeout: 15000,
+      })
+      respData = resp.data || {}
+    } catch (err) {
+      return {
+        articles: [],
+        warning: `通过扫码会话拉取已发布列表失败：${err instanceof Error ? err.message : String(err)}`,
+      }
+    }
+
+    const baseResp = respData.base_resp as { ret?: number; err_msg?: string } | undefined
+    if (baseResp?.ret && baseResp.ret !== 0) {
+      return {
+        articles: [],
+        warning: `微信后台返回 [${baseResp.ret}] ${baseResp.err_msg || "会话受限"}`,
+      }
+    }
+
+    const rawPage = respData.publish_page
+    const publishPage = typeof rawPage === "string"
+      ? (JSON.parse(rawPage) as { publish_list?: Array<{ publish_info?: string }> })
+      : (rawPage as { publish_list?: Array<{ publish_info?: string }> } | undefined)
+    const publishList = Array.isArray(publishPage?.publish_list) ? publishPage.publish_list : []
+    if (publishList.length === 0) break
+
+    for (const entry of publishList) {
+      if (!entry?.publish_info) continue
+      try {
+        const info = JSON.parse(entry.publish_info) as {
+          appmsgex?: Array<{
+            title?: string
+            link?: string
+            digest?: string
+            aid?: string
+            appmsgid?: number
+            update_time?: number
+          }>
+        }
+        const items = Array.isArray(info.appmsgex) ? info.appmsgex : []
+        for (const msg of items) {
+          const link = String(msg.link || "").replace(/^http:\/\//i, "https://").trim()
+          const title = String(msg.title || "").trim()
+          if (!link || !isAllowedWechatArticleUrl(link)) continue
+          candidates.push({
+            title,
+            link,
+            digest: String(msg.digest || "").trim(),
+            sourceId: `wechat_published:${msg.aid || msg.appmsgid || link}`,
+            updateTime: typeof msg.update_time === "number" ? msg.update_time : undefined,
+          })
+          if (candidates.length >= maxItems) break
+        }
+      } catch {
+        // skip malformed entry
+      }
+      if (candidates.length >= maxItems) break
+    }
+    begin += publishList.length
+    if (publishList.length < count) break
+  }
+
+  if (candidates.length === 0) {
+    return { articles: [] }
+  }
+
+  // 并发 3 抓取每篇已发布文章正文（纯 HTTP，极低内存）
+  const articles: HistoryArticleInput[] = []
+  const concurrency = 3
+  for (let i = 0; i < candidates.length; i += concurrency) {
+    const slice = candidates.slice(i, i + concurrency)
+    const settled = await Promise.allSettled(
+      slice.map(async (item) => {
+        const resp = await axios.get<string>(item.link, {
+          headers: {
+            "User-Agent": MP_UA,
+            Accept: "text/html,application/xhtml+xml",
+          },
+          timeout: 12000,
+          responseType: "text",
+        })
+        const md = extractWechatArticleBodyFromHtml(typeof resp.data === "string" ? resp.data : "")
+        if (!md) return null
+        return {
+          title: item.title,
+          content: md,
+          digest: item.digest,
+          source: "wechat_published" as const,
+          sourceId: item.sourceId,
+          publishedAt: item.updateTime,
+        }
+      }),
+    )
+    for (const r of settled) {
+      if (r.status === "fulfilled" && r.value) {
+        articles.push(r.value)
+      }
+    }
+  }
+
+  logger.info(LOG_MODULE, "通过微信扫码托管会话拉取已发布文章完成", {
+    userId,
+    candidates: candidates.length,
+    fetched: articles.length,
+  })
+  return { articles }
 }

@@ -23,7 +23,13 @@ import { readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArtic
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { draftFingerprint } from '../productionJournal.ts'
 import { getSetting, setSetting } from '../db.ts'
-import { importHistoryArticlesForUser, wechatHtmlToMarkdown, type HistoryArticleInput } from '../historyImportService.ts'
+import {
+  fetchWechatPublishedViaHostedSession,
+  importHistoryArticlesForUser,
+  wechatHtmlToMarkdown,
+  type HistoryArticleInput,
+} from '../historyImportService.ts'
+import { getDecryptedWechatSessionCookies } from '../wechatSessionStore.ts'
 import { triggerBuildIndex } from './rag.ts'
 import { resolveEffectiveAIConfig } from '../aiPlatformConfig.ts'
 import { hasArticleApiKey } from '../utils/providerKeys.ts'
@@ -1617,27 +1623,46 @@ router.put('/draft/:mediaId', async (req, res) => {
   }
 })
 
-// ── POST /api/wechat/sync-history（一键拉取公众号已发布文章与草稿到本地文章库，供风格学习与知识库检索） ──
+// ── POST /api/wechat/sync-history（一键拉取公众号已发布文章与草稿到本地文章库；无开发者权限时自动回退走扫码托管会话） ──
 router.post('/sync-history', async (req, res) => {
   const creds = getCredentials(req)
-  if (!creds) return res.status(401).json({ error: '请先在「账号与资产」中配置微信公众号 AppID 与 AppSecret' })
+  const hasHostedSession = Boolean(getDecryptedWechatSessionCookies(req.user.id)?.length)
+  if (!creds && !hasHostedSession) {
+    return res.status(401).json({ error: '请先在「账号与资产」中扫码托管微信公众号，或绑定 AppID / AppSecret' })
+  }
 
   const includePublished = req.body?.includePublished !== false
   const includeDrafts = req.body?.includeDrafts !== false
   const perTypeLimit = Math.min(Math.max(1, Number(req.body?.limit) || 20), 40)
 
   try {
-    const token = await getAccessToken(creds.appId, creds.appSecret)
     const collected: HistoryArticleInput[] = []
     let fetchedPublished = 0
     let fetchedDrafts = 0
     const warnings: string[] = []
+    let publishedFailedByApi = false
+
+    let token: string | null = null
+    if (creds) {
+      try {
+        token = await getAccessToken(creds.appId, creds.appSecret)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (hasHostedSession) {
+          warnings.push(`开发者 API 受限（${msg}），已自动切换扫码托管会话拉取已发布文章`)
+          publishedFailedByApi = true
+        } else {
+          return res.status(400).json({ error: msg })
+        }
+      }
+    }
 
     const fetchBatch = async (
       endpoint: string,
       source: 'wechat_published' | 'wechat_draft',
       idField: 'article_id' | 'media_id',
     ): Promise<number> => {
+      if (!token) return 0
       let fetched = 0
       let offset = 0
       while (fetched < perTypeLimit) {
@@ -1648,7 +1673,11 @@ router.post('/sync-history', async (req, res) => {
           { params: { access_token: token }, timeout: 15000 },
         )
         if (resp.data?.errcode && resp.data.errcode !== 0) {
-          warnings.push(`${source === 'wechat_published' ? '已发布' : '草稿箱'}接口返回 [${resp.data.errcode}] ${resp.data.errmsg || ''}`.trim())
+          if (source === 'wechat_published') {
+            publishedFailedByApi = true
+          } else {
+            warnings.push(`草稿箱接口返回 [${resp.data.errcode}] ${resp.data.errmsg || ''}`.trim())
+          }
           break
         }
         const batch = Array.isArray(resp.data?.item) ? resp.data.item : []
@@ -1680,11 +1709,26 @@ router.post('/sync-history', async (req, res) => {
       return fetched
     }
 
-    if (includePublished) {
+    if (includePublished && token) {
       fetchedPublished = await fetchBatch('https://api.weixin.qq.com/cgi-bin/freepublish/batchget', 'wechat_published', 'article_id')
     }
-    if (includeDrafts) {
+    if (includeDrafts && token) {
       fetchedDrafts = await fetchBatch('https://api.weixin.qq.com/cgi-bin/draft/batchget', 'wechat_draft', 'media_id')
+    }
+
+    // 个人号未认证导致 freepublish/batchget 返回 48001，或未配置 AppID/AppSecret 时，自动走已扫码托管的微信后台会话拉取已发布文章
+    if (includePublished && fetchedPublished === 0 && (publishedFailedByApi || !token)) {
+      if (hasHostedSession) {
+        const hostedRes = await fetchWechatPublishedViaHostedSession(req.user.id, perTypeLimit)
+        if (hostedRes.articles.length > 0) {
+          collected.push(...hostedRes.articles)
+          fetchedPublished = hostedRes.articles.length
+        } else if (hostedRes.warning) {
+          warnings.push(hostedRes.warning)
+        }
+      } else if (publishedFailedByApi) {
+        warnings.push('个人未认证公众号无法使用官方已发布接口（48001），请在「账号与资产」扫码托管微信公众号后自动拉取已发布文章')
+      }
     }
 
     const result = importHistoryArticlesForUser(req.user.id, collected)
@@ -1699,6 +1743,7 @@ router.post('/sync-history', async (req, res) => {
       fetchedDrafts,
       imported: result.imported,
       skipped: result.skipped,
+      usedHostedFallback: publishedFailedByApi || !token,
     })
 
     res.json({

@@ -252,9 +252,9 @@ export default function AccountPage() {
   const historyFilesInputRef = useRef<HTMLInputElement | null>(null)
 
   async function handleSyncWechatHistoryAndLearn() {
-    if (!loadWechatCredentials()) {
-      setOpenDrawer("wechat-draft")
-      toast.info("请先绑定微信公众号 AppID 与 AppSecret，再一键同步历史文章")
+    if (!loadWechatCredentials() && wechatSession.status !== "active") {
+      setOpenDrawer("wechat-analytics")
+      toast.info("请先扫码托管微信公众号，或绑定 AppID / AppSecret，再一键同步历史文章")
       return
     }
     setSyncingWechatHistory(true)
