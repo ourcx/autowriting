@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Mail, Send, Save, CheckCircle2, AlertCircle, Loader2, Trash2 } from "lucide-react"
+import { Mail, Send, Save, CheckCircle2, AlertCircle, Loader2, Trash2, KeyRound } from "lucide-react"
 import Button from "../../components/Button/Button"
 import { Checkbox, Input } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
@@ -96,74 +96,66 @@ export default function AdminSmtpConfigCard() {
   }
 
   return (
-    <section
-      aria-label="QQ 邮箱验证码 SMTP 配置"
-      style={{
-        marginTop: 24,
-        padding: 20,
-        background: "var(--color-surface, #fff)",
-        border: "1px solid var(--border-subtle, #e5e7eb)",
-        borderRadius: 12,
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Mail size={16} />
+    <section className="admin-smtp-card" aria-label="QQ 邮箱验证码 SMTP 配置">
+      <header className="admin-smtp-head">
+        <div className="admin-smtp-title-wrap">
+          <span className="admin-smtp-icon" aria-hidden="true">
+            <Mail size={16} />
+          </span>
           <div>
-            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>QQ 邮箱验证码（SMTP）</h2>
-            <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--color-muted, #6b7280)" }}>
-              开启后支持注册邮箱验证、忘记密码重置及账号绑定安全邮箱；授权码服务端 AES-256 加密托管。
+            <h2 className="admin-smtp-title">QQ 邮箱验证码（SMTP）</h2>
+            <p className="admin-smtp-desc">
+              用于新用户注册验证、忘记密码重置与安全邮箱绑定，授权码在服务端 AES-256 加密托管。
             </p>
           </div>
         </div>
-        <span
-          style={{
-            fontSize: 12,
-            padding: "3px 10px",
-            borderRadius: 999,
-            background: config?.ready ? "#ecfdf5" : "#f3f4f6",
-            color: config?.ready ? "#047857" : "#6b7280",
-            fontWeight: 500,
-            whiteSpace: "nowrap",
-          }}
-        >
-          {loading ? "加载中…" : config?.ready ? "已就绪" : "未启用"}
+        <span className={`admin-smtp-badge ${config?.ready ? "is-ready" : ""}`}>
+          <span className="admin-smtp-badge-dot" aria-hidden="true" />
+          {loading ? "加载中…" : config?.ready ? "已启用" : "未启用"}
         </span>
-      </div>
+      </header>
 
       {!loading && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 18 }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
-              <Checkbox checked={enabled} onChange={e => setEnabled(e.target.checked)} />
-              <span>启用邮箱验证码服务</span>
-            </label>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
-              <Checkbox checked={requireOnRegister} onChange={e => setRequireOnRegister(e.target.checked)} />
-              <span>新用户注册强制校验邮箱验证码（推荐，防批量刷试用额度）</span>
-            </label>
+        <div className="admin-smtp-body">
+          <div className="admin-smtp-switches">
+            <Checkbox checked={enabled} onCheckedChange={setEnabled} className="admin-smtp-switch">
+              启用邮箱验证码服务
+            </Checkbox>
+            <Checkbox checked={requireOnRegister} onCheckedChange={setRequireOnRegister} className="admin-smtp-switch">
+              注册强制校验邮箱验证码（防刷试用额度）
+            </Checkbox>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
-              <span>发件 QQ 邮箱</span>
+          <div className="admin-smtp-grid admin-smtp-grid--primary">
+            <div className="admin-smtp-field">
+              <div className="admin-smtp-label-row">
+                <label className="admin-smtp-label" htmlFor="smtp-user">发件 QQ 邮箱</label>
+              </div>
               <Input
+                id="smtp-user"
                 type="email"
                 placeholder="例如：123456@qq.com"
                 value={user}
                 onChange={e => setUser(e.target.value)}
               />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
-              <span>
-                QQ 邮箱 SMTP 授权码（16 位）
-                {config?.passConfigured && !clearPass ? ` · 已保存 (${config.passMasked})` : ""}
-              </span>
-              <div style={{ display: "flex", gap: 6 }}>
+            </div>
+
+            <div className="admin-smtp-field">
+              <div className="admin-smtp-label-row">
+                <label className="admin-smtp-label" htmlFor="smtp-pass">SMTP 授权码（16 位）</label>
+                {config?.passConfigured && (
+                  <span className={`admin-smtp-secret-pill ${clearPass ? "is-clearing" : "is-set"}`}>
+                    <KeyRound size={11} aria-hidden="true" />
+                    {clearPass ? "保存后将清除" : `已保存 (${config.passMasked})`}
+                  </span>
+                )}
+              </div>
+              <div className="admin-smtp-secret-row">
                 <Input
+                  id="smtp-pass"
                   type="password"
                   autoComplete="new-password"
-                  placeholder={config?.passConfigured ? "留空保持原授权码不变" : "在 QQ 邮箱设置→账户→开启 SMTP 获取"}
+                  placeholder={config?.passConfigured ? "留空保持原授权码不变，输入新值覆盖" : "QQ 邮箱设置 → 账户 → 开启 SMTP 获取"}
                   value={passInput}
                   onChange={e => { setPassInput(e.target.value); if (e.target.value.trim()) setClearPass(false) }}
                 />
@@ -171,32 +163,69 @@ export default function AdminSmtpConfigCard() {
                   <Button
                     variant="secondary"
                     type="button"
+                    className="admin-smtp-clear-btn"
                     onClick={() => { setClearPass(v => !v); setPassInput("") }}
                     title={clearPass ? "撤销清除" : "清除授权码"}
+                    aria-label={clearPass ? "撤销清除授权码" : "清除授权码"}
                   >
                     <Trash2 size={14} />
                   </Button>
                 )}
               </div>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
-              <span>SMTP 服务器</span>
-              <Input value={host} onChange={e => setHost(e.target.value)} placeholder="smtp.qq.com" />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
-              <span>端口（SSL 默认 465）</span>
-              <Input type="number" value={port} onChange={e => setPort(e.target.value)} placeholder="465" />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
-              <span>发件人名称</span>
-              <Input value={fromName} onChange={e => setFromName(e.target.value)} placeholder="Dashy" />
-            </label>
+            </div>
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between", paddingTop: 4 }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 260px", maxWidth: 420 }}>
+          <div className="admin-smtp-grid admin-smtp-grid--server">
+            <div className="admin-smtp-field">
+              <div className="admin-smtp-label-row">
+                <label className="admin-smtp-label" htmlFor="smtp-host">SMTP 服务器</label>
+              </div>
+              <Input
+                id="smtp-host"
+                value={host}
+                onChange={e => setHost(e.target.value)}
+                placeholder="smtp.qq.com"
+              />
+            </div>
+
+            <div className="admin-smtp-field">
+              <div className="admin-smtp-label-row">
+                <label className="admin-smtp-label" htmlFor="smtp-port">端口（SSL）</label>
+              </div>
+              <Input
+                id="smtp-port"
+                type="number"
+                value={port}
+                onChange={e => setPort(e.target.value)}
+                placeholder="465"
+              />
+            </div>
+
+            <div className="admin-smtp-field">
+              <div className="admin-smtp-label-row">
+                <label className="admin-smtp-label" htmlFor="smtp-from">发件人名称</label>
+              </div>
+              <Input
+                id="smtp-from"
+                value={fromName}
+                onChange={e => setFromName(e.target.value)}
+                placeholder="Dashy"
+              />
+            </div>
+          </div>
+
+          {testResult && (
+            <div className={`admin-smtp-feedback ${testResult.ok ? "is-ok" : "is-err"}`}>
+              {testResult.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+              <span>{testResult.msg}</span>
+            </div>
+          )}
+
+          <footer className="admin-smtp-footer">
+            <div className="admin-smtp-test-group">
               <Input
                 type="email"
+                className="admin-smtp-test-input"
                 placeholder="测试收件邮箱（默认发给自己）"
                 value={testTo}
                 onChange={e => setTestTo(e.target.value)}
@@ -210,25 +239,7 @@ export default function AdminSmtpConfigCard() {
               {saving ? <Loader2 size={14} className="ap-spin" /> : <Save size={14} />}
               {saving ? "保存中…" : "保存邮箱配置"}
             </Button>
-          </div>
-
-          {testResult && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 12.5,
-                padding: "8px 12px",
-                borderRadius: 8,
-                background: testResult.ok ? "#ecfdf5" : "#fef2f2",
-                color: testResult.ok ? "#065f46" : "#991b1b",
-              }}
-            >
-              {testResult.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
-              <span>{testResult.msg}</span>
-            </div>
-          )}
+          </footer>
         </div>
       )}
     </section>

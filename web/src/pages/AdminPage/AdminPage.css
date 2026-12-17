@@ -744,3 +744,231 @@
     height: 44px;
   }
 }
+
+
+/* ── Admin QQ Mail SMTP Verification Card ──────────────────────────────────── */
+.admin-smtp-card {
+  margin-bottom: 20px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--border-subtle, #e5e7eb);
+  border-radius: var(--rounded-lg, 14px);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.admin-smtp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px 16px;
+  border-bottom: 1px solid var(--border-subtle, #eef0f2);
+}
+
+.admin-smtp-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.admin-smtp-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--brand-50, #ecfdf5);
+  color: var(--brand-700, #047857);
+  flex-shrink: 0;
+}
+
+.admin-smtp-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-ink, #111827);
+  line-height: 1.35;
+}
+
+.admin-smtp-desc {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--color-muted, #6b7280);
+  line-height: 1.5;
+}
+
+.admin-smtp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--neutral-100, #f3f4f6);
+  color: var(--color-muted, #6b7280);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.admin-smtp-badge.is-ready {
+  background: var(--brand-50, #ecfdf5);
+  color: var(--brand-700, #047857);
+}
+
+.admin-smtp-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.admin-smtp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 22px 20px;
+}
+
+.admin-smtp-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 11px 14px;
+  border-radius: var(--rounded-sm, 8px);
+  background: var(--color-canvas, #f9fafb);
+  border: 1px solid var(--border-subtle, #eef0f2);
+}
+
+.admin-smtp-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink, #1f2937);
+  cursor: pointer;
+}
+
+.admin-smtp-grid {
+  display: grid;
+  gap: 14px 16px;
+  align-items: end;
+}
+
+.admin-smtp-grid--primary {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+}
+
+.admin-smtp-grid--server {
+  grid-template-columns: minmax(0, 1.4fr) minmax(110px, 0.7fr) minmax(0, 1fr);
+}
+
+.admin-smtp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.admin-smtp-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.admin-smtp-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-body-strong, #374151);
+  white-space: nowrap;
+}
+
+.admin-smtp-secret-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.admin-smtp-secret-pill.is-set {
+  background: var(--brand-50, #ecfdf5);
+  color: var(--brand-700, #047857);
+}
+
+.admin-smtp-secret-pill.is-clearing {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.admin-smtp-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-smtp-secret-row > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.admin-smtp-clear-btn {
+  flex-shrink: 0;
+  padding: 0 10px;
+}
+
+.admin-smtp-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.admin-smtp-feedback.is-ok {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.admin-smtp-feedback.is-err {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.admin-smtp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle, #eef0f2);
+}
+
+.admin-smtp-test-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  max-width: 400px;
+}
+
+.admin-smtp-test-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .admin-smtp-grid--primary,
+  .admin-smtp-grid--server {
+    grid-template-columns: 1fr;
+  }
+}
