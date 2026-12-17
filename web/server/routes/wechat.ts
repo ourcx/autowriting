@@ -201,6 +201,23 @@ function truncateWechatText(value, maxChars) {
   return Array.from(value.trim()).slice(0, maxChars).join('')
 }
 
+/**
+ * 微信草稿 author 字段限制：最多 8 个汉字或 16 个英文字符（否则返回 45110 author size out of limit）
+ */
+function truncateWechatAuthor(value, maxWeight = 16) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  let weight = 0
+  let out = ''
+  for (const ch of Array.from(trimmed)) {
+    const w = ch.charCodeAt(0) > 127 ? 2 : 1
+    if (weight + w > maxWeight) break
+    out += ch
+    weight += w
+  }
+  return out
+}
+
 function normalizeWechatFlag(value, defaultValue) {
   if (value === undefined || value === null || value === '') return defaultValue
   if (value === true || value === 'true') return 1
@@ -219,8 +236,11 @@ function normalizeWechatMaterialType(value, { allowThumb = false } = {}) {
 }
 
 function pickWechatAuthorName(basicInfo, fallback) {
-  const candidate = basicInfo?.nick_name || basicInfo?.nickname || basicInfo?.user_name || fallback || ''
-  return truncateWechatText(candidate, 16)
+  const candidate = basicInfo?.nick_name || basicInfo?.nickname || basicInfo?.user_name || ''
+  if (candidate) return truncateWechatAuthor(candidate, 16)
+  // 若接口受限只剩 wx... AppID，不把 AppID 塞进作者名（既超长又难看）
+  if (typeof fallback === 'string' && /^wx[a-z0-9]{10,}$/i.test(fallback.trim())) return ''
+  return truncateWechatAuthor(fallback || '', 16)
 }
 
 async function fetchWechatAccountBasicInfo(token) {
@@ -759,7 +779,7 @@ router.post('/draft', async (req, res) => {
       }
     }
 
-    let currentAccountName = truncateWechatText(author, 16)
+    let currentAccountName = truncateWechatAuthor(author, 16)
     if (!currentAccountName) {
       try {
         const { basicInfo, limited } = await fetchWechatAccountBasicInfo(token)

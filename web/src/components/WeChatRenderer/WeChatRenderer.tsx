@@ -325,9 +325,13 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     return templates.filter(t => getTemplateCategory(t.id, t.isBuiltin) === templateCategory)
   }, [templates, templateCategory])
   const categoryCounts = useMemo(() => {
-    const counts: Record<TemplateCategory, number> = { editorial: 0, column: 0, creative: 0, custom: 0 }
+    const counts = Object.fromEntries(
+      TEMPLATE_CATEGORIES.map(c => [c.id, 0]),
+    ) as Record<TemplateCategory, number>
+    counts.custom = 0
     templates.forEach(t => {
-      counts[getTemplateCategory(t.id, t.isBuiltin)] += 1
+      const cat = getTemplateCategory(t.id, t.isBuiltin)
+      counts[cat] = (counts[cat] || 0) + 1
     })
     return counts
   }, [templates])
