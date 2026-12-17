@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import MarkdownIt from 'markdown-it'
+import { markdownItMath } from '../../utils/mathPlugin'
 import { fetchAllTemplates, BUILTIN_TEMPLATES, TemplateItem } from '../../utils/templateStore'
 import {
   DEFAULT_WECHAT_TEMPLATE_ID,
@@ -518,7 +519,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     if (!content?.trim()) return
 
     // 用 markdown-it 把 Markdown 转成 HTML，粘贴到头条编辑器时会识别为富文本
-    const mdRenderer = new MarkdownIt({ html: false, breaks: true, linkify: true })
+    const mdRenderer = new MarkdownIt({ html: false, breaks: true, linkify: true }).use(markdownItMath)
     const htmlContent = mdRenderer.render(content)
 
     try {

@@ -15,7 +15,7 @@ interface SelectionRange {
   bottom: number
 }
 
-export type EditorFormat = "h1" | "h2" | "bold" | "italic" | "list" | "link" | "code"
+export type EditorFormat = "h1" | "h2" | "bold" | "italic" | "sub" | "sup" | "math" | "list" | "link" | "code"
 export interface InlineMarkdownInputHandle {
   getValue: () => string
   getSelection: () => SelectionRange
@@ -108,11 +108,22 @@ export default forwardRef<InlineMarkdownInputHandle, InlineMarkdownInputProps>(f
     replace,
     format: format => {
       if (!current.current.showImages) {
-        const tokens = { h1: ["# ", ""], h2: ["## ", ""], bold: ["**", "**"], italic: ["*", "*"],
-          list: ["- ", ""], link: ["[", "](https://)"], code: ["```\n", "\n```"] }
+        const tokens: Record<EditorFormat, [string, string, string]> = {
+          h1: ["# ", "", ""],
+          h2: ["## ", "", ""],
+          bold: ["**", "**", ""],
+          italic: ["*", "*", ""],
+          sub: ["~", "~", "w"],
+          sup: ["^", "^", "2"],
+          math: ["$", "$", "t_w"],
+          list: ["- ", "", ""],
+          link: ["[", "](https://)", ""],
+          code: ["```\n", "\n```", ""],
+        }
         const { start, end } = selection()
-        const [before, after] = tokens[format]
-        replace(start, end, before + selectedText(start, end) + after)
+        const [before, after, fallback] = tokens[format]
+        const body = selectedText(start, end) || fallback
+        replace(start, end, before + body + after)
         return
       }
       if (!editor) return
@@ -122,6 +133,16 @@ export default forwardRef<InlineMarkdownInputHandle, InlineMarkdownInputProps>(f
       else if (format === "italic") chain.toggleItalic().run()
       else if (format === "list") chain.toggleBulletList().run()
       else if (format === "code") chain.toggleCodeBlock().run()
+      else if (format === "sub" || format === "sup" || format === "math") {
+        const { from, to } = editor.state.selection
+        const selected = editor.state.doc.textBetween(from, to, "")
+        const wrapped = format === "sub"
+          ? `~${selected || "w"}~`
+          : format === "sup"
+            ? `^${selected || "2"}^`
+            : `$${selected || "t_w"}$`
+        chain.insertContent(wrapped).run()
+      }
       else {
         const href = window.prompt("链接地址", editor.getAttributes("link").href || "https://")
         if (href !== null) href.trim() ? chain.extendMarkRange("link").setLink({ href: href.trim() }).run() : chain.unsetLink().run()

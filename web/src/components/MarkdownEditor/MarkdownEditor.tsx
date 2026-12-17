@@ -317,6 +317,9 @@ export default function MarkdownEditor({
           <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("h2")} title="标题 2">H2</Button>
           <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("bold")} title="加粗 (Ctrl+B)"><strong>B</strong></Button>
           <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("italic")} title="斜体 (Ctrl+I)"><em>I</em></Button>
+          <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("sub")} title="下标（例如 t~w~ → t下标w）">X<sub>2</sub></Button>
+          <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("sup")} title="上标（例如 m^2^ → m上标2）">X<sup>2</sup></Button>
+          <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("math")} title="数学公式（行内 $t_w$ 或块级 $$公式$$，兼容公众号）">Σ</Button>
           <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("list")} title="列表">≡</Button>
           <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("link")} title="链接"><Link size={16} /></Button>
           <Button variant="plain" className="toolbar-btn" onClick={() => editorRef.current?.format("code")} title="代码块">{'<>'}</Button>

@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it"
 import hljs from "highlight.js"
+import { markdownItMath } from "./mathPlugin"
 import {
   applyChinesePunctuation,
   applyPanguSpacing,
@@ -71,7 +72,7 @@ const parser = new MarkdownIt({
   linkify: true,
   typographer: false,
   highlight: highlightCode,
-})
+}).use(markdownItMath)
 
 function enhanceHeadings(root: HTMLElement, autoChapterNumbers: boolean): void {
   let chapterIndex = 0
