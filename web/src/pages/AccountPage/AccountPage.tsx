@@ -9,11 +9,11 @@ import {
 import WorkspaceLayout from "../../layouts/WorkspaceLayout"
 import PlatformAuthPanel from "../../components/PlatformAuthPanel/PlatformAuthPanel"
 import {
-  analyzeCreatorPersona, cancelWechatQrLogin, deleteWechatSession, exportUserAssetsBundle, extractErrorMessage,
-  fetchCreatorWritingProfile, fetchGlobalMemory, fetchToutiaoAccount, fetchWechatAccount,
+  analyzeCreatorPersona, bindAccountEmail, cancelWechatQrLogin, deleteWechatSession, exportUserAssetsBundle, extractErrorMessage,
+  fetchCreatorWritingProfile, fetchEmailAuthStatus, fetchGlobalMemory, fetchToutiaoAccount, fetchWechatAccount,
   fetchWechatPublishedForPersona, fetchWechatSessionStatus, fetchWritingAssetOverview,
   importHistoryArticles, importUserAssetsBundle, importWechatSessionCookies, pollWechatQrLogin, saveCreatorWritingProfile, saveGlobalMemory,
-  startWechatQrLogin, syncWechatHistoryArticles, triggerWechatSessionKeepAlive, updateWechatSessionSettings,
+  sendBindEmailCode, startWechatQrLogin, syncWechatHistoryArticles, triggerWechatSessionKeepAlive, updateWechatSessionSettings,
   type PersonaPublishedArticle, type ToutiaoAccount, type WechatAccount, type WritingAssetOverview,
 } from "../../utils/apiHelpers"
 import {
@@ -40,7 +40,7 @@ import {
   clearWechatAnalyticsCookies, hasWechatAnalyticsCookies,
   loadWechatAnalyticsCookies,
 } from "../../utils/accountBindings"
-import { useAuth } from "../../store/useAuth"
+import { updateAuthUserEmail, useAuth } from "../../store/useAuth"
 import { articleEditorUrl } from "../../utils/articleNavigation"
 import {
   cookieInputSourceLabel,
@@ -248,8 +248,65 @@ export default function AccountPage() {
   const [importingAssets, setImportingAssets] = useState(false)
   const [syncingWechatHistory, setSyncingWechatHistory] = useState(false)
   const [uploadingHistoryFiles, setUploadingHistoryFiles] = useState(false)
+  const [emailServiceEnabled, setEmailServiceEnabled] = useState(false)
+  const [bindEmailInput, setBindEmailInput] = useState("")
+  const [bindEmailCode, setBindEmailCode] = useState("")
+  const [sendingBindCode, setSendingBindCode] = useState(false)
+  const [bindEmailCooldown, setBindEmailCooldown] = useState(0)
+  const [bindingEmail, setBindingEmail] = useState(false)
   const assetImportInputRef = useRef<HTMLInputElement | null>(null)
   const historyFilesInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    void fetchEmailAuthStatus()
+      .then(st => setEmailServiceEnabled(st.enabled))
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (bindEmailCooldown <= 0) return
+    const t = window.setInterval(() => {
+      setBindEmailCooldown(prev => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(t)
+  }, [bindEmailCooldown])
+
+  async function handleSendBindEmailCode() {
+    if (!bindEmailInput.trim()) {
+      toast.warn("请先输入需要绑定的邮箱地址")
+      return
+    }
+    setSendingBindCode(true)
+    try {
+      const res = await sendBindEmailCode(bindEmailInput.trim())
+      setBindEmailCooldown(res.cooldownSeconds || 60)
+      toast.success("验证码已发送至你的邮箱（10 分钟内有效）")
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "发送验证码失败"))
+    } finally {
+      setSendingBindCode(false)
+    }
+  }
+
+  async function handleBindAccountEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!bindEmailInput.trim()) {
+      toast.warn("请输入邮箱地址")
+      return
+    }
+    setBindingEmail(true)
+    try {
+      const res = await bindAccountEmail(bindEmailInput.trim(), bindEmailCode.trim() || undefined)
+      updateAuthUserEmail(res.email)
+      setBindEmailInput("")
+      setBindEmailCode("")
+      toast.success(`安全邮箱已绑定：${res.email}`)
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "绑定邮箱失败"))
+    } finally {
+      setBindingEmail(false)
+    }
+  }
 
   async function handleSyncWechatHistoryAndLearn() {
     if (!loadWechatCredentials() && wechatSession.status !== "active") {
@@ -846,6 +903,58 @@ export default function AccountPage() {
 
           {activeTab === "connections" ? (
             <div className="ap-conn-stack">
+              {/* Card 0: 账号安全邮箱（支持 QQ 邮箱验证码绑定与找回密码） */}
+              <section className="ap-conn-card" aria-labelledby="ap-card-email">
+                <header className="ap-conn-card-head">
+                  <h2 id="ap-card-email">账号安全邮箱</h2>
+                  <span className={`ap-conn-pill ${user?.email ? "is-connected" : ""}`.trim()}>
+                    {user?.email ? "已绑定" : "未绑定"}
+                  </span>
+                </header>
+                <div className="ap-conn-list">
+                  <div className="ap-conn-item">
+                    <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-muted)" }}>
+                      {user?.email
+                        ? `当前已绑定邮箱：${user.email}（可用于邮箱登录与忘记密码重置）`
+                        : "绑定你的 QQ 邮箱或常用邮箱后，支持直接用邮箱登录，以及忘记密码时通过验证码重置。"}
+                    </p>
+                    <form onSubmit={e => void handleBindAccountEmail(e)} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                      <Input
+                        type="email"
+                        placeholder={user?.email ? "输入新邮箱更换绑定" : "输入邮箱（如 123456@qq.com）"}
+                        value={bindEmailInput}
+                        onChange={e => setBindEmailInput(e.target.value)}
+                        style={{ flex: "1 1 200px", maxWidth: 260 }}
+                      />
+                      {emailServiceEnabled && (
+                        <>
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            placeholder="6 位验证码"
+                            value={bindEmailCode}
+                            onChange={e => setBindEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                            style={{ width: 130 }}
+                          />
+                          <Button
+                            variant="secondary"
+                            type="button"
+                            disabled={sendingBindCode || bindEmailCooldown > 0 || !bindEmailInput.trim()}
+                            onClick={() => void handleSendBindEmailCode()}
+                          >
+                            {sendingBindCode ? "发送中…" : bindEmailCooldown > 0 ? `${bindEmailCooldown}s` : "获取验证码"}
+                          </Button>
+                        </>
+                      )}
+                      <Button variant="brand" type="submit" disabled={bindingEmail || !bindEmailInput.trim()}>
+                        {bindingEmail ? "保存中…" : user?.email ? "更换邮箱" : "绑定邮箱"}
+                      </Button>
+                    </form>
+                  </div>
+                </div>
+              </section>
+
               {/* Card 1: 微信公众号 */}
               <section className="ap-conn-card" aria-labelledby="ap-card-wechat">
                 <header className="ap-conn-card-head">

@@ -3,11 +3,32 @@ import { z } from "zod"
 
 const username = z.string().trim().min(2).max(32).regex(/^[\w\u4e00-\u9fff-]+$/)
 const password = z.string().min(6).max(256)
+const email = z.string().trim().email().max(120)
+const verificationCode = z.string().trim().regex(/^\d{6}$/)
 
 export const authSchemas = {
-  register: z.object({ username, password }).strict(),
-  login: z.object({ username: z.string().trim().min(1).max(64), password: z.string().min(1).max(256) }).strict(),
+  register: z.object({
+    username,
+    password,
+    email: email.optional(),
+    verificationCode: verificationCode.optional(),
+  }).strict(),
+  login: z.object({ username: z.string().trim().min(1).max(120), password: z.string().min(1).max(256) }).strict(),
   changePassword: z.object({ oldPassword: z.string().min(1).max(256), newPassword: password }).strict(),
+  sendEmailCode: z.object({
+    email,
+    purpose: z.enum(["register", "reset_password"]),
+  }).strict(),
+  resetPassword: z.object({
+    email,
+    verificationCode,
+    newPassword: password,
+  }).strict(),
+  bindEmailSendCode: z.object({ email }).strict(),
+  bindEmail: z.object({
+    email,
+    verificationCode: verificationCode.optional(),
+  }).strict(),
 }
 
 export const adminSchemas = {

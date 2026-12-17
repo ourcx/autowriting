@@ -84,6 +84,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id                 TEXT PRIMARY KEY,
     username           TEXT NOT NULL UNIQUE,
+    email              TEXT,
     password_hash      TEXT NOT NULL,
     role               TEXT NOT NULL DEFAULT 'user',
     disabled           INTEGER NOT NULL DEFAULT 0,
@@ -92,6 +93,17 @@ db.exec(`
     article_quota_used INTEGER NOT NULL DEFAULT 0,
     last_active_at     TEXT,
     created_at         TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS email_verification_codes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    email      TEXT NOT NULL,
+    purpose    TEXT NOT NULL,
+    code_hash  TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    used       INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS cover_cache (
@@ -328,6 +340,12 @@ function addMissingColumns(): void {
       db.exec("ALTER TABLE users ADD COLUMN last_active_at TEXT")
       console.log("[DB] 添加 users.last_active_at 列")
     }
+    if (!usersInfo.some((col) => col.name === "email")) {
+      db.exec("ALTER TABLE users ADD COLUMN email TEXT")
+      console.log("[DB] 添加 users.email 列")
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(email) WHERE email IS NOT NULL")
+    db.exec("CREATE INDEX IF NOT EXISTS idx_email_codes_lookup ON email_verification_codes(email, purpose, created_at DESC)")
 
     const coverHistoryInfo = db.prepare("PRAGMA table_info(cover_history)").all() as Array<{ name: string }>
     if (!coverHistoryInfo.some((col) => col.name === "user_id")) {
@@ -600,21 +618,79 @@ export function findUserByUsername(username: string): DbUserRow | null {
   return (db.prepare("SELECT * FROM users WHERE username = ?").get(username) as DbUserRow) || null
 }
 
-export function findUserById(id: string): DbUserRow | null {
-  return (db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, last_active_at, created_at FROM users WHERE id = ?").get(id) as DbUserRow) || null
+export function findUserByEmail(email: string): DbUserRow | null {
+  const normalized = email.trim().toLowerCase()
+  if (!normalized) return null
+  return (db.prepare("SELECT * FROM users WHERE lower(email) = ?").get(normalized) as DbUserRow) || null
 }
 
-export function createUser(id: string, username: string, passwordHash: string, role = "user", initialQuota = 5): void {
+export function findUserById(id: string): DbUserRow | null {
+  return (db.prepare("SELECT id, username, email, role, disabled, token_version, article_quota, article_quota_used, last_active_at, created_at FROM users WHERE id = ?").get(id) as DbUserRow) || null
+}
+
+export function createUser(id: string, username: string, passwordHash: string, role = "user", initialQuota = 5, email?: string | null): void {
   const quota = role === "admin" ? -1 : Math.max(0, Math.round(initialQuota))
   const now = new Date().toISOString()
+  const normalizedEmail = typeof email === "string" && email.trim() ? email.trim().toLowerCase() : null
   db.prepare(`
-    INSERT INTO users (id, username, password_hash, role, disabled, article_quota, article_quota_used, last_active_at, created_at)
-    VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)
-  `).run(id, username, passwordHash, role, quota, now, now)
+    INSERT INTO users (id, username, email, password_hash, role, disabled, article_quota, article_quota_used, last_active_at, created_at)
+    VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?)
+  `).run(id, username, normalizedEmail, passwordHash, role, quota, now, now)
+}
+
+export function updateUserEmail(userId: string, email: string | null): void {
+  const normalized = typeof email === "string" && email.trim() ? email.trim().toLowerCase() : null
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run(normalized, userId)
 }
 
 export function listUsers(): DbUserRow[] {
-  return db.prepare("SELECT id, username, role, disabled, token_version, article_quota, article_quota_used, last_active_at, created_at FROM users ORDER BY created_at ASC").all() as DbUserRow[]
+  return db.prepare("SELECT id, username, email, role, disabled, token_version, article_quota, article_quota_used, last_active_at, created_at FROM users ORDER BY created_at ASC").all() as DbUserRow[]
+}
+
+export interface EmailVerificationCodeRow {
+  id: number
+  email: string
+  purpose: string
+  code_hash: string
+  attempts: number
+  used: number
+  expires_at: string
+  created_at: string
+}
+
+export function createEmailVerificationCode(email: string, purpose: string, codeHash: string, expiresAt: string): void {
+  const normalized = email.trim().toLowerCase()
+  const now = new Date().toISOString()
+  db.prepare(`
+    INSERT INTO email_verification_codes (email, purpose, code_hash, attempts, used, expires_at, created_at)
+    VALUES (?, ?, ?, 0, 0, ?, ?)
+  `).run(normalized, purpose, codeHash, expiresAt, now)
+}
+
+export function getLatestEmailVerificationCode(email: string, purpose: string): EmailVerificationCodeRow | null {
+  const normalized = email.trim().toLowerCase()
+  return (db.prepare(`
+    SELECT * FROM email_verification_codes
+    WHERE email = ? AND purpose = ?
+    ORDER BY id DESC LIMIT 1
+  `).get(normalized, purpose) as EmailVerificationCodeRow) || null
+}
+
+export function incrementEmailVerificationAttempts(id: number): void {
+  db.prepare("UPDATE email_verification_codes SET attempts = attempts + 1 WHERE id = ?").run(id)
+}
+
+export function markEmailVerificationCodeUsed(id: number): void {
+  db.prepare("UPDATE email_verification_codes SET used = 1 WHERE id = ?").run(id)
+}
+
+export function countRecentEmailVerificationCodes(email: string, sinceIso: string): number {
+  const normalized = email.trim().toLowerCase()
+  const row = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM email_verification_codes
+    WHERE email = ? AND created_at >= ?
+  `).get(normalized, sinceIso) as { cnt: number } | undefined
+  return row?.cnt ?? 0
 }
 
 const _lastActivityTouchMs = new Map<string, number>()

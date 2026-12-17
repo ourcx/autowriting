@@ -22,6 +22,7 @@ import {
   getUserQuota, setUserQuota,
 } from '../db.js'
 import { purgeUserLifecycle } from '../userLifecycleService.ts'
+import { getSmtpConfigMasked, saveSmtpConfig, sendTestSmtpEmail } from '../emailVerificationService.ts'
 import {
   getPlatformAIConfigDecrypted,
   getPlatformAIConfigMasked,
@@ -348,6 +349,40 @@ router.post('/ai-config/test', validateBody(adminSchemas.testAIConfig), async (r
       ? `HTTP ${error.response?.status || 'NETWORK'}: ${typeof error.response?.data === 'string' ? error.response.data.slice(0, 140) : JSON.stringify(error.response?.data || error.message).slice(0, 140)}`
       : (error instanceof Error ? error.message : String(error))
     return res.json({ ok: false, msg: `连通性测试失败：${detail}` })
+  }
+})
+
+// ── 管理员邮箱 SMTP（QQ 邮箱验证码）配置中心 ─────────────────────────────────
+
+router.get('/smtp-config', (_req, res) => {
+  try {
+    res.json({ config: getSmtpConfigMasked() })
+  } catch (error) {
+    logger.error('ADMIN', '获取邮箱 SMTP 配置失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: '读取邮箱配置失败' })
+  }
+})
+
+router.put('/smtp-config', (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: '配置格式不正确' })
+    }
+    const config = saveSmtpConfig(req.body as Parameters<typeof saveSmtpConfig>[0])
+    res.json({ success: true, config })
+  } catch (error) {
+    logger.error('ADMIN', '保存邮箱 SMTP 配置失败', { error: error instanceof Error ? error.message : String(error) })
+    res.status(500).json({ error: error instanceof Error ? error.message : '保存邮箱配置失败' })
+  }
+})
+
+router.post('/smtp-config/test', async (req, res) => {
+  try {
+    const to = String(req.body?.to || '').trim()
+    await sendTestSmtpEmail(to)
+    res.json({ ok: true, msg: `测试邮件已发送到 ${to}，请查收收件箱` })
+  } catch (error) {
+    res.json({ ok: false, msg: `发送测试邮件失败：${error instanceof Error ? error.message : String(error)}` })
   }
 })
 

@@ -16,6 +16,7 @@ import { isWechatSessionPrivateKey } from '../wechatSessionStore.ts'
 import { isPlatformSessionPrivateKey } from '../platformSessionStore.ts'
 import { isPrivateDeepSeekKey } from '../deepseekCredentials.ts'
 import { isUserRagConfigPrivateKey, PLATFORM_AI_CONFIG_SETTING_KEY } from '../aiPlatformConfig.ts'
+import { PLATFORM_SMTP_CONFIG_KEY } from '../emailVerificationService.ts'
 import { exportUserAssets, importUserAssets } from '../userLifecycleService.ts'
 
 const router = Router()
@@ -47,6 +48,7 @@ function getVisibleSettings(userId: string) {
 
 function isForbiddenPrivateKey(key: string) {
   return key === PLATFORM_AI_CONFIG_SETTING_KEY
+    || key === PLATFORM_SMTP_CONFIG_KEY
     || isPrivateMemoryKey(key)
     || isWechatAnalyticsPrivateKey(key)
     || isWechatSessionPrivateKey(key)

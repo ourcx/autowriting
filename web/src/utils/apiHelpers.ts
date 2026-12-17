@@ -1875,3 +1875,92 @@ export async function importHistoryArticles(
   )
   return response.data
 }
+
+export interface EmailAuthStatus {
+  enabled: boolean
+  requireOnRegister: boolean
+}
+
+export interface MaskedSmtpConfig {
+  enabled: boolean
+  requireOnRegister: boolean
+  host: string
+  port: number
+  user: string
+  fromName: string
+  passConfigured: boolean
+  passMasked: string
+  ready: boolean
+  source: "admin" | "env" | "none"
+  updatedAt?: string
+}
+
+export async function fetchEmailAuthStatus(): Promise<EmailAuthStatus> {
+  const response = await axios.get<EmailAuthStatus>("/api/auth/email-status")
+  return response.data
+}
+
+export async function sendAuthEmailCode(
+  email: string,
+  purpose: "register" | "reset_password",
+): Promise<{ success: boolean; cooldownSeconds: number }> {
+  const response = await axios.post<{ success: boolean; cooldownSeconds: number }>("/api/auth/send-code", {
+    email: email.trim(),
+    purpose,
+  })
+  return response.data
+}
+
+export async function resetPasswordWithEmailCode(
+  email: string,
+  verificationCode: string,
+  newPassword: string,
+): Promise<{ success: boolean; username: string }> {
+  const response = await axios.post<{ success: boolean; username: string }>("/api/auth/reset-password", {
+    email: email.trim(),
+    verificationCode: verificationCode.trim(),
+    newPassword,
+  })
+  return response.data
+}
+
+export async function sendBindEmailCode(email: string): Promise<{ success: boolean; cooldownSeconds: number }> {
+  const response = await axios.post<{ success: boolean; cooldownSeconds: number }>("/api/auth/bind-email/send-code", {
+    email: email.trim(),
+  })
+  return response.data
+}
+
+export async function bindAccountEmail(
+  email: string,
+  verificationCode?: string,
+): Promise<{ success: boolean; email: string }> {
+  const payload: Record<string, string> = { email: email.trim() }
+  if (verificationCode && verificationCode.trim()) payload.verificationCode = verificationCode.trim()
+  const response = await axios.post<{ success: boolean; email: string }>("/api/auth/bind-email", payload)
+  return response.data
+}
+
+export async function fetchAdminSmtpConfig(): Promise<MaskedSmtpConfig> {
+  const response = await axios.get<{ config: MaskedSmtpConfig }>("/api/admin/smtp-config")
+  return response.data.config
+}
+
+export async function saveAdminSmtpConfig(input: {
+  enabled?: boolean
+  requireOnRegister?: boolean
+  host?: string
+  port?: number
+  user?: string
+  fromName?: string
+  pass?: string
+  clearPass?: boolean
+}): Promise<MaskedSmtpConfig> {
+  const response = await axios.put<{ success: boolean; config: MaskedSmtpConfig }>("/api/admin/smtp-config", input)
+  return response.data.config
+}
+
+export async function testAdminSmtpConfig(to: string): Promise<{ ok: boolean; msg: string }> {
+  const response = await axios.post<{ ok: boolean; msg: string }>("/api/admin/smtp-config/test", { to: to.trim() })
+  return response.data
+}

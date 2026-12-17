@@ -7,6 +7,7 @@ import { useAuth } from '../../store/useAuth'
 import { UserPlus, RotateCcw, Trash2, FileText, X, Eye, EyeOff, Sliders } from 'lucide-react'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
 import AdminAIConfigPanel from './AdminAIConfigPanel'
+import AdminSmtpConfigCard from './AdminSmtpConfigCard'
 import type { UserQuotaSnapshot } from '../../../shared/platformAiConfig'
 import './AdminPage.css'
 
@@ -220,6 +221,8 @@ export default function AdminPage() {
         )}
 
         {error && <div className="admin-error-bar">{error}</div>}
+
+        <AdminSmtpConfigCard />
 
         {loading ? (
           <p className="admin-empty">加载中...</p>

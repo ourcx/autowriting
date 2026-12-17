@@ -360,6 +360,7 @@ export interface PerformanceSummary {
 export interface DbUserRow {
   id: string
   username: string
+  email?: string | null
   password_hash: string
   role: string
   disabled: number

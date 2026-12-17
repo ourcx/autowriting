@@ -10,6 +10,7 @@ import type { UserQuotaSnapshot } from '../../shared/platformAiConfig'
 export interface AuthUser {
   id: string
   username: string
+  email?: string | null
   role: 'admin' | 'user'
   disabled?: boolean
   quota?: UserQuotaSnapshot
@@ -75,12 +76,25 @@ export async function login(username: string, password: string): Promise<void> {
   setState({ token, user })
 }
 
-// ── 注册 ──
-export async function register(username: string, password: string): Promise<void> {
-  const res = await axios.post('/api/auth/register', { username, password })
+// ── 注册（支持可选邮箱与 6 位验证码） ──
+export async function register(
+  username: string,
+  password: string,
+  email?: string,
+  verificationCode?: string,
+): Promise<void> {
+  const payload: Record<string, string> = { username, password }
+  if (email && email.trim()) payload.email = email.trim()
+  if (verificationCode && verificationCode.trim()) payload.verificationCode = verificationCode.trim()
+  const res = await axios.post('/api/auth/register', payload)
   const { token, user } = res.data as { token: string; user: AuthUser }
   localStorage.setItem(TOKEN_KEY, token)
   setState({ token, user })
+}
+
+export function updateAuthUserEmail(email: string | null) {
+  if (!state.user) return
+  setState({ user: { ...state.user, email } })
 }
 
 function clearAuthState() {
