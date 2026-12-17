@@ -98,16 +98,18 @@ function isValidInlineMathDelimiter(src: string, pos: number): { canOpen: boolea
 }
 
 export function markdownItMath(md: MarkdownIt): void {
-  // 1. 块级公式：$$ ... $$（支持单行 $$a+b$$ 与多行块）
+  // 1. 块级公式：$$ ... $$ 或 \[ ... \]（支持单行与多行块，兼容所有 AI 模型常见输出格式）
   md.block.ruler.after("blockquote", "math_block", (state, startLine, endLine, silent) => {
     const startPos = state.bMarks[startLine] + state.tShift[startLine]
     const maxPos = state.eMarks[startLine]
     if (startPos + 2 > maxPos) return false
-    if (state.src.slice(startPos, startPos + 2) !== "$$") return false
+    const opener = state.src.slice(startPos, startPos + 2)
+    if (opener !== "$$" && opener !== "\\[") return false
+    const closer = opener === "$$" ? "$$" : "\\]"
 
     const firstLineRest = state.src.slice(startPos + 2, maxPos).trim()
-    // 单行块级公式：$$E = mc^2$$
-    if (firstLineRest.endsWith("$$") && firstLineRest.length > 2) {
+    // 单行块级公式：$$E = mc^2$$ 或 \[E = mc^2\]
+    if (firstLineRest.endsWith(closer) && firstLineRest.length > 2) {
       if (silent) return true
       const token = state.push("math_block", "math", 0)
       token.block = true
@@ -125,7 +127,7 @@ export function markdownItMath(md: MarkdownIt): void {
       const lineStart = state.bMarks[nextLine] + state.tShift[nextLine]
       const lineEnd = state.eMarks[nextLine]
       const lineText = state.src.slice(lineStart, lineEnd)
-      const closeIdx = lineText.indexOf("$$")
+      const closeIdx = lineText.indexOf(closer)
       if (closeIdx !== -1) {
         found = true
         closingRemainder = lineText.slice(0, closeIdx)
@@ -151,7 +153,22 @@ export function markdownItMath(md: MarkdownIt): void {
     return true
   }, { alt: ["paragraph", "reference", "blockquote", "list"] })
 
-  // 2. 行内公式：$ ... $
+  // 2. 行内公式：$ ... $ 或 \( ... \)（兼容 AI 常见的 \(...\) 输出）
+  md.inline.ruler.before("escape", "math_inline_paren", (state, silent) => {
+    const start = state.pos
+    if (state.src.slice(start, start + 2) !== "\\(") return false
+    const end = state.src.indexOf("\\)", start + 2)
+    if (end === -1) return false
+    const content = state.src.slice(start + 2, end)
+    if (!content.trim() || content.includes("\n")) return false
+    if (!silent) {
+      const token = state.push("math_inline", "math", 0)
+      token.content = content.trim()
+    }
+    state.pos = end + 2
+    return true
+  })
+
   md.inline.ruler.after("escape", "math_inline", (state, silent) => {
     const start = state.pos
     if (state.src.charCodeAt(start) !== 0x24 /* $ */) return false

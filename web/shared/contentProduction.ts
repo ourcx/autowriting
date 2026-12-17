@@ -22,7 +22,8 @@ export const WRITING_DNA_LAYER_LABELS: Record<WritingDnaLayer, string> = {
 export const ARTICLE_WRITING_BASELINE = `# 写作底线
 - 全文禁止使用 emoji、表情包和装饰性符号，标题与各级小标题也不例外。
 - 事实和数据以素材与已读来源为准，不凭空捏造；同时放开手脚做分析和判断，没查到的细节自然略过，不写免责声明或查证汇报。
-- 用自然、有节奏的中文写作，不用空洞开场、机械过渡、机器人式总结和空心黑话；只输出最终正文。`
+- 用自然、有节奏的中文写作，不用空洞开场、机械过渡、机器人式总结和空心黑话；只输出最终正文。
+- 涉及理工/工程专业符号、上下标或计算公式时，使用规范格式：简单上下标用 \`t~w~\`、\`CO~2~\`、\`m^2^\`，行内公式用 \`$...$\`，独立公式用 \`$$...$$\`；非公式类文章不要强行加入公式。`
 
 export interface CreatorPersona {
   enabled: boolean
