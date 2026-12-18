@@ -1,5 +1,6 @@
 import crypto from "crypto"
 import { chromium, type Browser, type BrowserContext, type Cookie, type Page, type Response as PlaywrightResponse } from "playwright"
+import { type BrowserSlotLease, acquireBrowserSlot, mergeBrowserArgs } from "./utils/browserQueue.ts"
 import { logger } from "./logger.ts"
 import { isUserEligibleForBackgroundTasks } from "./db.ts"
 import {
@@ -44,6 +45,7 @@ interface PendingQrSession {
   expireTimer: ReturnType<typeof setTimeout> | null
   closed: boolean
   finishing: boolean
+  slotLease?: BrowserSlotLease
   sessionResult?: WechatSessionPublicStatus
 }
 
@@ -65,11 +67,14 @@ async function closePendingBrowser(entry: PendingQrSession): Promise<void> {
   }
   const ctx = entry.context
   const brw = entry.browser
+  const lease = entry.slotLease
   entry.page = null
   entry.context = null
   entry.browser = null
+  entry.slotLease = undefined
   if (ctx) await ctx.close().catch(() => {})
   if (brw) await brw.close().catch(() => {})
+  lease?.release()
 }
 
 function schedulePrune(loginId: string, delayMs = 60_000): void {
@@ -266,10 +271,18 @@ export async function startWechatQrLogin(userId: string): Promise<WechatQrStartR
   const now = Date.now()
   const expiresAt = now + QR_SESSION_TTL_MS
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
-  })
+  const slotLease = await acquireBrowserSlot({ label: "wechat-qr", accountKey: userId })
+  let browser: Browser
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      args: mergeBrowserArgs(["--no-sandbox", "--disable-blink-features=AutomationControlled"]),
+    })
+  } catch (error) {
+    slotLease.release()
+    throw error
+  }
+  browser.once("disconnected", () => slotLease.release())
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 2,
@@ -295,6 +308,7 @@ export async function startWechatQrLogin(userId: string): Promise<WechatQrStartR
     expireTimer: null,
     closed: false,
     finishing: false,
+    slotLease,
   }
 
   page.on("response", (resp: PlaywrightResponse) => {

@@ -20,6 +20,7 @@ import { addImageToLibrary, addUploadedImage, recordTokenUsage } from "./db.ts"
 import { logger } from "./logger.ts"
 import type { AIConfig } from "./types.ts"
 import { createArticleModel, type ArticleCompletion } from "./utils/public.ts"
+import { mergeBrowserArgs, withBrowserSlot } from "./utils/browserQueue.ts"
 
 export type VisualCraftKind = "infographic" | "architecture" | "comparison" | "timeline" | "data_card"
 
@@ -197,35 +198,37 @@ export async function renderVisualHtmlToPng(
   const scale = options.deviceScaleFactor ?? 2
   const doc = wrapVisualCanvasDocument(sanitizeVisualHtml(htmlSnippet), accent)
 
-  const browser = await chromium.launch({ headless: true })
-  try {
-    const context = await browser.newContext({
-      viewport: { width, height: 1200 },
-      deviceScaleFactor: scale,
-      javaScriptEnabled: false,
-    })
-    const page = await context.newPage()
-    // 100% 离线隔离：阻断所有外部网络请求，防止 SSRF 与外链超时
-    await page.route("**/*", route => route.abort())
-    await page.setContent(doc, { waitUntil: "load", timeout: 10_000 })
-    const canvas = page.locator("#vc-canvas")
-    const box = await canvas.boundingBox()
-    const clipHeight = Math.max(240, Math.min(2600, Math.ceil(box?.height || 640)))
-    const clipWidth = Math.max(320, Math.min(1200, Math.ceil(box?.width || width)))
-    const png = await page.screenshot({
-      type: "png",
-      clip: { x: 0, y: 0, width: clipWidth, height: clipHeight },
-      animations: "disabled",
-      timeout: 12_000,
-    })
-    return {
-      png,
-      width: clipWidth * scale,
-      height: clipHeight * scale,
+  return withBrowserSlot({ label: "visual-craft:render" }, async () => {
+    const browser = await chromium.launch({ headless: true, args: mergeBrowserArgs() })
+    try {
+      const context = await browser.newContext({
+        viewport: { width, height: 1200 },
+        deviceScaleFactor: scale,
+        javaScriptEnabled: false,
+      })
+      const page = await context.newPage()
+      // 100% 离线隔离：阻断所有外部网络请求，防止 SSRF 与外链超时
+      await page.route("**/*", route => route.abort())
+      await page.setContent(doc, { waitUntil: "load", timeout: 10_000 })
+      const canvas = page.locator("#vc-canvas")
+      const box = await canvas.boundingBox()
+      const clipHeight = Math.max(240, Math.min(2600, Math.ceil(box?.height || 640)))
+      const clipWidth = Math.max(320, Math.min(1200, Math.ceil(box?.width || width)))
+      const png = await page.screenshot({
+        type: "png",
+        clip: { x: 0, y: 0, width: clipWidth, height: clipHeight },
+        animations: "disabled",
+        timeout: 12_000,
+      })
+      return {
+        png,
+        width: clipWidth * scale,
+        height: clipHeight * scale,
+      }
+    } finally {
+      await browser.close().catch(() => {})
     }
-  } finally {
-    await browser.close().catch(() => {})
-  }
+  })
 }
 
 async function pngToVisionDataUrl(png: Buffer, maxWidth = 960): Promise<string> {
@@ -293,41 +296,43 @@ export async function renderWeChatMobileFrames(
 </body>
 </html>`
 
-  const browser = await chromium.launch({ headless: true })
-  try {
-    const context = await browser.newContext({
-      viewport: { width: 375, height: 812 },
-      deviceScaleFactor: 2,
-      javaScriptEnabled: false,
-    })
-    const page = await context.newPage()
-    await page.route("**/*", route => route.abort())
-    await page.setContent(doc, { waitUntil: "load", timeout: 10_000 })
-    const totalHeight = await page.evaluate(() => document.body.scrollHeight)
-    const frames: string[] = []
+  return withBrowserSlot({ label: "visual-craft:mobile-qa" }, async () => {
+    const browser = await chromium.launch({ headless: true, args: mergeBrowserArgs() })
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 375, height: 812 },
+        deviceScaleFactor: 2,
+        javaScriptEnabled: false,
+      })
+      const page = await context.newPage()
+      await page.route("**/*", route => route.abort())
+      await page.setContent(doc, { waitUntil: "load", timeout: 10_000 })
+      const totalHeight = await page.evaluate(() => document.body.scrollHeight)
+      const frames: string[] = []
 
-    // 第一帧：首屏（含标题与开头 2–3 段）
-    const first = await page.screenshot({
-      type: "png",
-      clip: { x: 0, y: 0, width: 375, height: Math.min(812, Math.max(320, totalHeight)) },
-      animations: "disabled",
-    })
-    frames.push(await pngToVisionDataUrl(first, 560))
-
-    // 第二帧（若文章较长）：中段排版节奏与图文密度抽检
-    if (totalHeight > 1100) {
-      const midY = Math.min(totalHeight - 812, Math.floor(totalHeight * 0.42))
-      const mid = await page.screenshot({
+      // 第一帧：首屏（含标题与开头 2–3 段）
+      const first = await page.screenshot({
         type: "png",
-        clip: { x: 0, y: Math.max(0, midY), width: 375, height: 812 },
+        clip: { x: 0, y: 0, width: 375, height: Math.min(812, Math.max(320, totalHeight)) },
         animations: "disabled",
       })
-      frames.push(await pngToVisionDataUrl(mid, 560))
+      frames.push(await pngToVisionDataUrl(first, 560))
+
+      // 第二帧（若文章较长）：中段排版节奏与图文密度抽检
+      if (totalHeight > 1100) {
+        const midY = Math.min(totalHeight - 812, Math.floor(totalHeight * 0.42))
+        const mid = await page.screenshot({
+          type: "png",
+          clip: { x: 0, y: Math.max(0, midY), width: 375, height: 812 },
+          animations: "disabled",
+        })
+        frames.push(await pngToVisionDataUrl(mid, 560))
+      }
+      return frames
+    } finally {
+      await browser.close().catch(() => {})
     }
-    return frames
-  } finally {
-    await browser.close().catch(() => {})
-  }
+  })
 }
 
 export interface CraftVisualDependencies {

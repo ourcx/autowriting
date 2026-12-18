@@ -1078,6 +1078,7 @@ router.post('/draft/:mediaId/publish', async (req, res) => {
         cookies: browserCookies,
         target: { title: first.title, index },
         options: req.body?.options,
+        accountKey: req.user.id,
         onRefreshedCookies: usingHostedSession
           ? freshCookies => {
             mergeRefreshedWechatCookies(req.user.id, freshCookies, {

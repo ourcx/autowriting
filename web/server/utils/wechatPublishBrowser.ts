@@ -8,6 +8,7 @@ import {
   type WechatBrowserPublishOptions,
 } from "../../shared/wechatPublish.ts"
 import { parseWechatCookieJson } from "./platformCookies.ts"
+import { mergeBrowserArgs, withBrowserSlot } from "./browserQueue.ts"
 
 const WECHAT_HOME = "https://mp.weixin.qq.com/"
 const WECHAT_DRAFT_CARD_SELECTORS = [
@@ -340,6 +341,7 @@ export async function publishWechatDraftInBrowser(input: {
   cookies: unknown
   target: WechatPublishTarget
   options?: unknown
+  accountKey?: string
   onRefreshedCookies?: (_cookies: Cookie[]) => void
 }): Promise<WechatBrowserPublishResult> {
   const cookies = parseWechatCookieJson(input.cookies)
@@ -353,37 +355,39 @@ export async function publishWechatDraftInBrowser(input: {
     throw new Error("微信草稿位置不正确，请刷新草稿列表后重试")
   }
 
-  const browser = await chromium.launch({
-    headless: WECHAT_HEADLESS,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
-  })
-  const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
-  const evidence: string[] = []
-  let page = await context.newPage()
-  try {
-    await context.addCookies(cookies)
-    const token = await resolveWechatToken(page)
-    page = await openTargetDraft(page, token, input.target)
-    await verifyEditorTitle(page, title)
-    evidence.push(await captureEvidence(page, "draft-before-settings"))
-    await configureWechatEditor(page, parsedOptions.data)
-    evidence.push(await captureEvidence(page, "draft-after-settings"))
-    const dialog = await openWechatPublishDialog(page)
-    evidence.push(await captureEvidence(page, "publish-confirmation"))
-    const status = await submitWechatPublishOnce(page, dialog)
-    evidence.push(await captureEvidence(page, `publish-${status}`))
-    if (input.onRefreshedCookies) {
-      const freshCookies = await context.cookies(["https://mp.weixin.qq.com", "https://weixin.qq.com"]).catch(() => [])
-      if (freshCookies.length > 0) input.onRefreshedCookies(freshCookies)
-    }
-    return { status, title, evidence }
-  } catch (error) {
+  return withBrowserSlot({ label: "wechat-publish", accountKey: input.accountKey }, async () => {
+    const browser = await chromium.launch({
+      headless: WECHAT_HEADLESS,
+      args: mergeBrowserArgs(["--no-sandbox", "--disable-blink-features=AutomationControlled"]),
+    })
+    const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
+    const evidence: string[] = []
+    let page = await context.newPage()
     try {
-      evidence.push(await captureEvidence(page, "publish-failed"))
-    } catch { /* 保留原始发布错误 */ }
-    throw error
-  } finally {
-    await context.close().catch(() => {})
-    await browser.close().catch(() => {})
-  }
+      await context.addCookies(cookies)
+      const token = await resolveWechatToken(page)
+      page = await openTargetDraft(page, token, input.target)
+      await verifyEditorTitle(page, title)
+      evidence.push(await captureEvidence(page, "draft-before-settings"))
+      await configureWechatEditor(page, parsedOptions.data)
+      evidence.push(await captureEvidence(page, "draft-after-settings"))
+      const dialog = await openWechatPublishDialog(page)
+      evidence.push(await captureEvidence(page, "publish-confirmation"))
+      const status = await submitWechatPublishOnce(page, dialog)
+      evidence.push(await captureEvidence(page, `publish-${status}`))
+      if (input.onRefreshedCookies) {
+        const freshCookies = await context.cookies(["https://mp.weixin.qq.com", "https://weixin.qq.com"]).catch(() => [])
+        if (freshCookies.length > 0) input.onRefreshedCookies(freshCookies)
+      }
+      return { status, title, evidence }
+    } catch (error) {
+      try {
+        evidence.push(await captureEvidence(page, "publish-failed"))
+      } catch { /* 保留原始发布错误 */ }
+      throw error
+    } finally {
+      await context.close().catch(() => {})
+      await browser.close().catch(() => {})
+    }
+  })
 }

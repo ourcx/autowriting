@@ -1,4 +1,5 @@
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright"
+import { BrowserQueueError, type BrowserSlotLease, acquireBrowserSlot, mergeBrowserArgs } from "./browserQueue.ts"
 import { assertPublicHttpUrl } from "./networkPolicy.ts"
 import { preparePublicBrowserContext, publicBrowserContextOptions, PUBLIC_BROWSER_ARGS } from "./publicBrowser.ts"
 
@@ -6,8 +7,6 @@ const VERIFICATION_HOST = /(?:^|\.)(?:recaptcha\.net|google\.com|gstatic\.com|hc
 const OPAQUE_VERIFICATION_POST_HOST = /(?:^|\.)(?:hcaptcha\.com|hcaptcha\.net|arkoselabs\.com|funcaptcha\.com|challenges\.cloudflare\.com)$/
 const VERIFICATION_PATH = /captcha|recaptcha|hcaptcha|turnstile|challenge-platform|challenge|turing|verify|verification|check|validate|security|arkose|funcaptcha|geetest|sec(?:_|\/)|fc\/|gettype|ajax\.php/i
 const MAX_SESSION_DURATION_MS = 3 * 60_000
-const MAX_ACTIVE_SESSIONS = 2
-let activeSessions = 0
 
 export type PublicPageBrowserErrorCode = "busy" | "launch" | "navigation"
 
@@ -19,6 +18,7 @@ export class PublicPageBrowserError extends Error {
 
 interface PublicPageBrowserOptions {
   verificationActive?: () => boolean
+  accountKey?: string
 }
 
 export function isPublicBrowserVerificationRequest(requestUrl: URL, sourceUrl: URL, method: string,
@@ -42,7 +42,7 @@ export class PublicPageBrowserSession {
   private currentUrl = ""
   private readonly validatedOrigins = new Map<string, Promise<void>>()
   private verificationTrafficUntil = 0
-  private reserved = false
+  private slotLease?: BrowserSlotLease
   private disposed = false
   private disposing?: Promise<void>
   private lifetime?: ReturnType<typeof setTimeout>
@@ -63,7 +63,7 @@ export class PublicPageBrowserSession {
       headless,
       chromiumSandbox: true,
       timeout: 15_000,
-      args: PUBLIC_BROWSER_ARGS,
+      args: mergeBrowserArgs(PUBLIC_BROWSER_ARGS),
       ignoreDefaultArgs: ["--disable-popup-blocking", "--disable-ipc-flooding-protection", "--enable-automation"],
     } as const
     try {
@@ -78,9 +78,19 @@ export class PublicPageBrowserSession {
     this.signal.throwIfAborted()
     if (this.disposed) throw new PublicPageBrowserError("navigation")
     if (this.browser) return
-    if (activeSessions >= MAX_ACTIVE_SESSIONS) throw new PublicPageBrowserError("busy")
-    activeSessions++
-    this.reserved = true
+    try {
+      this.slotLease = await acquireBrowserSlot({
+        label: "public-page",
+        accountKey: this.options.accountKey,
+        signal: this.signal,
+      })
+    } catch (error) {
+      if (this.signal.aborted) this.signal.throwIfAborted()
+      if (error instanceof BrowserQueueError && (error.code === "timeout" || error.code === "low_memory")) {
+        throw new PublicPageBrowserError("busy")
+      }
+      throw new PublicPageBrowserError("busy")
+    }
     try {
       this.browser = await this.launchBrowser()
       this.lifetime = setTimeout(() => { void this.dispose() }, MAX_SESSION_DURATION_MS)
@@ -166,14 +176,16 @@ export class PublicPageBrowserSession {
     if (this.lifetime) clearTimeout(this.lifetime)
     this.lifetime = undefined
     const browser = this.browser
+    const slotLease = this.slotLease
     this.browser = undefined
+    this.slotLease = undefined
     this.context = undefined
     this.currentPage = undefined
     this.disposing = (async () => {
-      await browser?.close().catch(() => {})
-      if (this.reserved) {
-        this.reserved = false
-        activeSessions--
+      try {
+        await browser?.close().catch(() => {})
+      } finally {
+        slotLease?.release()
       }
     })()
     return this.disposing

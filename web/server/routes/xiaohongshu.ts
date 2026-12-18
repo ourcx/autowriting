@@ -2,6 +2,7 @@ import { DEEPSEEK_KEY_HEADER } from "../../shared/aiPreferences.ts"
 import { Router } from "express"
 import path from "path"
 import { chromium, type Cookie } from "playwright"
+import { mergeBrowserArgs, withBrowserSlot } from "../utils/browserQueue.ts"
 import { randomUUID } from "crypto"
 import { UPLOAD_DIR } from "../config.ts"
 import {
@@ -250,20 +251,21 @@ async function publishNote(input: {
     topics: string[]
     original: boolean
   }
+  accountKey?: string
 }): Promise<string | null> {
-  logger.info("XIAOHONGSHU", "启动浏览器发布流程", {
-    headless: XIAOHONGSHU_HEADLESS,
-    viewport: "1440x960",
-  })
-  const browser = await chromium.launch({
-    headless: XIAOHONGSHU_HEADLESS,
-    args: [
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-blink-features=AutomationControlled",
-      "--window-size=1440,960",
-    ],
-  })
+  return withBrowserSlot({ label: "xiaohongshu-publish", accountKey: input.accountKey }, async () => {
+    logger.info("XIAOHONGSHU", "启动浏览器发布流程", {
+      headless: XIAOHONGSHU_HEADLESS,
+      viewport: "1440x960",
+    })
+    const browser = await chromium.launch({
+      headless: XIAOHONGSHU_HEADLESS,
+      args: mergeBrowserArgs([
+        "--no-sandbox",
+        "--disable-blink-features=AutomationControlled",
+        "--window-size=1440,960",
+      ]),
+    })
   let browserDisconnected = false
   browser.once("disconnected", () => {
     browserDisconnected = true
@@ -403,6 +405,7 @@ async function publishNote(input: {
     }
     if (browserDisconnected) removeXiaohongshuPublishLock()
   }
+  })
 }
 
 router.get("/records", (req, res) => {
@@ -515,7 +518,7 @@ router.post("/publish", async (req, res) => {
     })
     recordId = record.id
     logger.info("XIAOHONGSHU", "开始发布内容", { recordId: record.id, contentType, imageCount: imagePaths.length })
-    const noteUrl = await publishNote({ cookies, contentType, title, content, imagePaths, articleOptions })
+    const noteUrl = await publishNote({ cookies, contentType, title, content, imagePaths, articleOptions, accountKey: req.user!.id })
     completeXiaohongshuPublishRecord(record.id, noteUrl)
     try {
       markArticleCalendarPublished({ userId: req.user!.id, articleId: req.body?.articleId, title, platform: "xiaohongshu", note: "已发布至小红书" })

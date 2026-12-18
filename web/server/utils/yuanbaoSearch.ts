@@ -3,6 +3,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright'
 import { z } from 'zod'
 import type { YuanbaoArticle, YuanbaoSearchResult } from '../../shared/yuanbaoSearch.ts'
 import { readArticlePage } from './search/readArticlePage.ts'
+import { mergeBrowserArgs, withBrowserSlot } from './browserQueue.ts'
 import { preparePublicBrowserContext, publicBrowserContextOptions, PUBLIC_BROWSER_ARGS } from './publicBrowser.ts'
 
 const PAGE_URL = 'https://so.qq.com/iaimode/search'
@@ -251,45 +252,47 @@ export async function readYuanbaoStream(page: Page, url: string, signal: AbortSi
 }
 
 async function readSearchPage(query: string, signal: AbortSignal): Promise<YuanbaoSearchResult> {
-  const browser = await chromium.launch({
-    headless: true,
-    chromiumSandbox: true,
-    timeout: 20_000,
-    args: PUBLIC_BROWSER_ARGS,
-  })
-  const closeBrowser = () => { void browser.close().catch(() => undefined) }
-  signal.addEventListener('abort', closeBrowser, { once: true })
-
-  try {
-    signal.throwIfAborted()
-    const context = await browser.newContext(publicBrowserContextOptions(browser, {
-      serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1440, height: 960 },
-      ...(anonymousStorageState ? { storageState: anonymousStorageState } : {}),
-    }))
-    await preparePublicBrowserContext(context)
-    await context.routeWebSocket('**/*', socket => socket.close())
-    await context.route('**/*', route => {
-      const url = new URL(route.request().url())
-      if (PAGE_ORIGINS.has(url.origin) || url.href === SEARCH_URL) return route.continue()
-      return route.abort()
+  return withBrowserSlot({ label: 'yuanbao-search', signal }, async () => {
+    const browser = await chromium.launch({
+      headless: true,
+      chromiumSandbox: true,
+      timeout: 20_000,
+      args: mergeBrowserArgs(PUBLIC_BROWSER_ARGS),
     })
+    const closeBrowser = () => { void browser.close().catch(() => undefined) }
+    signal.addEventListener('abort', closeBrowser, { once: true })
 
-    const page = await context.newPage()
-    const url = new URL(PAGE_URL)
-    url.searchParams.set('query', [
-      `查找与「${query}」相关的微信公众号文章。`,
-      '优先选择近 30 天发布、近期讨论较多的相关报道和实用解析。符合条件的原文较少时，补充近 90 天的相关内容。',
-      '只引用 mp.weixin.qq.com 的原文，列出文章标题、公众号和原文链接。不要猜测阅读量或点赞量。',
-    ].join(''))
+    try {
+      signal.throwIfAborted()
+      const context = await browser.newContext(publicBrowserContextOptions(browser, {
+        serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1440, height: 960 },
+        ...(anonymousStorageState ? { storageState: anonymousStorageState } : {}),
+      }))
+      await preparePublicBrowserContext(context)
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', route => {
+        const url = new URL(route.request().url())
+        if (PAGE_ORIGINS.has(url.origin) || url.href === SEARCH_URL) return route.continue()
+        return route.abort()
+      })
 
-    // 匿名页面自行发出搜索请求，由站点完成会话初始化和请求校验。
-    return await readYuanbaoStream(page, url.href, signal)
-  } finally {
-    const context = browser.contexts()[0]
-    if (context) anonymousStorageState = await context.storageState().catch(() => anonymousStorageState)
-    signal.removeEventListener('abort', closeBrowser)
-    await browser.close().catch(() => undefined)
-  }
+      const page = await context.newPage()
+      const url = new URL(PAGE_URL)
+      url.searchParams.set('query', [
+        `查找与「${query}」相关的微信公众号文章。`,
+        '优先选择近 30 天发布、近期讨论较多的相关报道和实用解析。符合条件的原文较少时，补充近 90 天的相关内容。',
+        '只引用 mp.weixin.qq.com 的原文，列出文章标题、公众号和原文链接。不要猜测阅读量或点赞量。',
+      ].join(''))
+
+      // 匿名页面自行发出搜索请求，由站点完成会话初始化和请求校验。
+      return await readYuanbaoStream(page, url.href, signal)
+    } finally {
+      const context = browser.contexts()[0]
+      if (context) anonymousStorageState = await context.storageState().catch(() => anonymousStorageState)
+      signal.removeEventListener('abort', closeBrowser)
+      await browser.close().catch(() => undefined)
+    }
+  })
 }
 
 export async function searchYuanbao(query: string, clientSignal: AbortSignal, { fullText = false } = {},

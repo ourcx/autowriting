@@ -1,4 +1,5 @@
 import { chromium, type Cookie, type Page } from "playwright"
+import { mergeBrowserArgs, withBrowserSlot } from "./utils/browserQueue.ts"
 import { parseWechatCookieJson } from "./utils/platformCookies.ts"
 import { parseWechatDailyMetrics } from "./utils/wechatAnalyticsParser.ts"
 import {
@@ -204,15 +205,16 @@ async function resolveWechatToken(page: Page): Promise<string> {
 
 export async function readWechatAnalyticsFromCookies(
   rawCookies: unknown,
-  options: { onRefreshedCookies?: (_cookies: Cookie[], _accountName?: string | null) => void } = {},
+  options: { accountKey?: string; onRefreshedCookies?: (_cookies: Cookie[], _accountName?: string | null) => void } = {},
 ): Promise<WechatAnalyticsSnapshot> {
   const cookies = parseWechatCookieJson(rawCookies)
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
-  })
-  const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
-  try {
+  return withBrowserSlot({ label: "wechat-analytics", accountKey: options.accountKey }, async () => {
+    const browser = await chromium.launch({
+      headless: true,
+      args: mergeBrowserArgs(["--no-sandbox", "--disable-blink-features=AutomationControlled"]),
+    })
+    const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
+    try {
     await context.addCookies(cookies)
     const page = await context.newPage()
     const token = await resolveWechatToken(page)
@@ -283,10 +285,11 @@ export async function readWechatAnalyticsFromCookies(
       ...(hasAccountMeta ? { accountMeta: homeMeta.accountMeta } : {}),
       articles,
     })
-  } finally {
-    await context.close()
-    await browser.close()
-  }
+    } finally {
+      await context.close().catch(() => {})
+      await browser.close().catch(() => {})
+    }
+  })
 }
 
 export async function collectWechatAnalytics(
@@ -301,6 +304,7 @@ export async function collectWechatAnalytics(
   saveWechatAnalyticsState(userId, { ...previous, status: "collecting", lastAttemptAt: startedAt, message: "正在读取微信后台数据" })
   try {
     const snapshot = await readWechatAnalyticsFromCookies(rawCookies, {
+      accountKey: userId,
       onRefreshedCookies: options.persistRefreshedSession
         ? (freshCookies, accountName) => {
           mergeRefreshedWechatCookies(userId, freshCookies, {

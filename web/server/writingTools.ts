@@ -170,13 +170,16 @@ export class WritingToolSession {
   private clickIds = new Set<string>()
   private screenshotCount = 0
   private verificationActive = false
+  private readonly accountKey?: string
   private readonly abort = () => { void this.dispose() }
 
   constructor(readonly browserEnabled: boolean, readonly terminalEnabled: boolean, private signal: AbortSignal,
     private verification?: {
       solve: (_challenge: WritingVerificationChallenge) => Promise<string>
       report: (_status: "running" | "done" | "failed", _message: string) => void
-    }) {
+    },
+    accountKey?: string) {
+    this.accountKey = accountKey
     signal.addEventListener("abort", this.abort, { once: true })
   }
 
@@ -237,6 +240,7 @@ export class WritingToolSession {
     if (!this.browser) {
       this.browser = new PublicPageBrowserSession(this.signal, {
         verificationActive: () => this.verificationActive,
+        accountKey: this.accountKey,
       })
     }
     try { this.page = await this.browser.open(target) }

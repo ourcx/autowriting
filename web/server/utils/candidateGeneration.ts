@@ -291,7 +291,7 @@ export async function streamCandidate(userId: string, articleId: string, id: str
           verificationStep = undefined
         }
       },
-    })
+    }, userId)
     let writingContext = candidate.writingBrief || ""
     if (input.writingAgent && !writingContext) {
       progress("正在检索作者的历史文章和表达样本")

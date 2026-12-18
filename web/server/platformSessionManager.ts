@@ -1,5 +1,6 @@
 import crypto from "crypto"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright"
+import { type BrowserSlotLease, acquireBrowserSlot, mergeBrowserArgs } from "./utils/browserQueue.ts"
 import { logger } from "./logger.ts"
 import {
   filterPlatformCookies,
@@ -114,6 +115,7 @@ interface PendingLogin {
   expireTimer: ReturnType<typeof setTimeout> | null
   closed: boolean
   finishing: boolean
+  slotLease?: BrowserSlotLease
   sessionResult?: PlatformSessionPublicStatus
 }
 
@@ -130,11 +132,14 @@ async function closePending(entry: PendingLogin): Promise<void> {
   }
   const ctx = entry.context
   const brw = entry.browser
+  const lease = entry.slotLease
   entry.page = null
   entry.context = null
   entry.browser = null
+  entry.slotLease = undefined
   if (ctx) await ctx.close().catch(() => {})
   if (brw) await brw.close().catch(() => {})
+  lease?.release()
 }
 
 function schedulePrune(loginId: string, delayMs = 60_000): void {
@@ -232,21 +237,35 @@ async function finalizeConnected(entry: PendingLogin): Promise<PlatformSessionPu
   return saved
 }
 
-async function launchLoginPage(platform: HostedPlatform) {
+async function launchLoginPage(platform: HostedPlatform, userId: string) {
   const spec = PLATFORM_SPECS[platform]
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
-  })
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 860 },
-    userAgent: USER_AGENT,
-    locale: "zh-CN",
-  })
-  const page = await context.newPage()
-  await page.goto(spec.loginUrl, { waitUntil: "domcontentloaded", timeout: 25_000 })
-  await page.waitForTimeout(1_200)
-  return { browser, context, page }
+  const slotLease = await acquireBrowserSlot({ label: `platform-login:${platform}`, accountKey: userId })
+  let browser: Browser
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      args: mergeBrowserArgs(["--no-sandbox", "--disable-blink-features=AutomationControlled"]),
+    })
+  } catch (error) {
+    slotLease.release()
+    throw error
+  }
+  browser.once("disconnected", () => slotLease.release())
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 860 },
+      userAgent: USER_AGENT,
+      locale: "zh-CN",
+    })
+    const page = await context.newPage()
+    await page.goto(spec.loginUrl, { waitUntil: "domcontentloaded", timeout: 25_000 })
+    await page.waitForTimeout(1_200)
+    return { browser, context, page, slotLease }
+  } catch (error) {
+    await browser.close().catch(() => {})
+    slotLease.release()
+    throw error
+  }
 }
 
 export async function startPlatformQrLogin(
@@ -258,7 +277,7 @@ export async function startPlatformQrLogin(
     throw new Error("当前正在扫码/登录的人数较多，请稍候 10 秒重试")
   }
   const spec = PLATFORM_SPECS[platform]
-  const { browser, context, page } = await launchLoginPage(platform)
+  const { browser, context, page, slotLease } = await launchLoginPage(platform, userId)
 
   try {
     await clickFirstMatching(page, spec.qrTabPatterns)
@@ -283,6 +302,7 @@ export async function startPlatformQrLogin(
       expireTimer: null,
       closed: false,
       finishing: false,
+      slotLease,
     }
     pendingMap.set(loginId, entry)
 
@@ -383,7 +403,7 @@ export async function startPlatformSmsLogin(
     return { platform, status: "error", message: "当前登录请求较多，请稍候 10 秒重试" }
   }
   const spec = PLATFORM_SPECS[platform]
-  const { browser, context, page } = await launchLoginPage(platform)
+  const { browser, context, page, slotLease } = await launchLoginPage(platform, userId)
 
   try {
     await clickFirstMatching(page, spec.smsTabPatterns)
@@ -456,6 +476,7 @@ export async function startPlatformSmsLogin(
       expireTimer: null,
       closed: false,
       finishing: false,
+      slotLease,
     }
     pendingMap.set(loginId, entry)
 

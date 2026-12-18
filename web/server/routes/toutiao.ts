@@ -18,6 +18,7 @@ import { getDecryptedPlatformCookies } from '../platformSessionStore.ts'
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { prepareToutiaoCoverFile } from '../utils/toutiaoCover.ts'
 import { chooseToutiaoNoCover, submitToutiaoArticle } from '../utils/toutiaoPublish.ts'
+import { acquireBrowserSlot, mergeBrowserArgs, withBrowserSlot } from '../utils/browserQueue.ts'
 
 function sleep(min, max) {
   const ms = max ? Math.floor(min + Math.random() * (max - min)) : min
@@ -49,8 +50,10 @@ async function ensureChromiumInstalled() {
   })
 
   try {
-    const b = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
-    await b.close()
+    await withBrowserSlot({ label: 'toutiao-check', accountKey: 'system' }, async () => {
+      const b = await chromium.launch({ headless: true, args: mergeBrowserArgs(['--no-sandbox']) })
+      await b.close()
+    })
     chromiumStatus = 'ready'
     chromiumStatusMsg = 'Chromium 已就绪'
     logger.info('TOUTIAO', 'Playwright Chromium 已就绪')
@@ -76,14 +79,14 @@ async function ensureChromiumInstalled() {
 
 ensureChromiumInstalled()
 
-async function launchBrowserWithContext(extraContextOptions = {}, { preferChromium = false } = {}) {
-  const commonArgs = [
+async function launchBrowserWithContext(extraContextOptions = {}, { preferChromium = false, accountKey }: { preferChromium?: boolean; accountKey?: string } = {}) {
+  const commonArgs = mergeBrowserArgs([
     '--no-sandbox',
     '--disable-setuid-sandbox',
-    '--disable-dev-shm-usage',
     '--window-size=1440,900',
     '--disable-blink-features=AutomationControlled',
-  ]
+  ])
+  const slotLease = await acquireBrowserSlot({ label: 'toutiao-publish', accountKey })
 
   if (!preferChromium && fs.existsSync(EDGE_PATH)) {
     const tmpProfileDir = path.join(os.tmpdir(), `edge_profile_${Date.now()}`)
@@ -104,6 +107,7 @@ async function launchBrowserWithContext(extraContextOptions = {}, { preferChromi
       })
       logger.info('TOUTIAO', '使用 Edge + 临时 profile 启动成功')
       context.once('close', () => {
+        slotLease.release()
         try {
           fs.rmSync(tmpProfileDir, { recursive: true, force: true })
         } catch (error) {
@@ -118,12 +122,20 @@ async function launchBrowserWithContext(extraContextOptions = {}, { preferChromi
   }
 
   // 启动时已有后台安装任务。发布期间同步安装会卡住整个 API 进程。
-  const browser = await chromium.launch({ headless: true, args: commonArgs, timeout: 15000 })
+  let browser: Browser
+  try {
+    browser = await chromium.launch({ headless: true, args: commonArgs, timeout: 15000 })
+  } catch (error) {
+    slotLease.release()
+    throw error
+  }
+  browser.once('disconnected', () => slotLease.release())
   try {
     const context = await browser.newContext(extraContextOptions)
     return { browser, context }
   } catch (error) {
     await browser.close().catch(() => {})
+    slotLease.release()
     throw error
   }
 }
