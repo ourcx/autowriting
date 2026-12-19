@@ -173,6 +173,7 @@ export default function TopicInsights() {
   const [keepAliveHint, setKeepAliveHint] = useState<string>("")
 
   const snapshot = snapshots[index]
+  const visibleAgentInsight = agentInsight?.snapshotCollectedAt === snapshot?.collectedAt ? agentInsight : null
   const analysis = useMemo(() => (snapshot ? analyzeTopic(snapshot, keyword) : null), [snapshot, keyword])
 
   const articlePageCount = Math.max(1, Math.ceil((analysis?.articles.length ?? 0) / ARTICLE_PAGE_SIZE))
@@ -350,7 +351,8 @@ export default function TopicInsights() {
       )
       const result = await generateWechatAgentInsight(aiPayload)
       setAgentInsight(result)
-      toast.success("Dashy Agent 已结合 RAG 知识库完成数据分析")
+      if (result.agentModelUsed) toast.success(`AI 已完成数据分析${result.ragUsedCount ? `，关联 ${result.ragUsedCount} 篇素材` : ""}`)
+      else toast.warn("当前为规则分析，未使用 AI；建议与数据限制已列在下方")
     } catch (caught) {
       toast.error(extractErrorMessage(caught, "Agent 数据分析失败"))
     } finally {
@@ -958,15 +960,15 @@ export default function TopicInsights() {
                   <div className="topic-card-head">
                     <div className="topic-agent-head-left">
                       <h2 className="topic-card-title">Dashy (dsh) Agent 数据洞察</h2>
-                      {agentInsight && (
+                      {visibleAgentInsight && (
                         <span className="topic-rag-badge">
-                          RAG 联动 {agentInsight.ragUsedCount} 篇知识库素材
+                          {visibleAgentInsight.agentModelUsed ? "AI 分析" : "规则分析（未使用 AI）"} · 关联 {visibleAgentInsight.ragUsedCount} 篇素材
                         </span>
                       )}
                     </div>
                     <Button
                       variant="secondary"
-                      disabled={analyzingInsight}
+                      disabled={analyzingInsight || index !== 0}
                       onClick={() => void runAgentInsight()}
                     >
                       <Sparkles size={13} />
@@ -974,32 +976,33 @@ export default function TopicInsights() {
                     </Button>
                   </div>
 
-                  {agentInsight ? (
+                  {visibleAgentInsight ? (
                     <div className="topic-agent-body">
-                      <p className="topic-agent-summary">{agentInsight.summary}</p>
+                      <p className="topic-agent-empty">数据采集：{new Date(visibleAgentInsight.snapshotCollectedAt || "").toLocaleString("zh-CN")} · 分析生成：{new Date(visibleAgentInsight.generatedAt).toLocaleString("zh-CN")}</p>
+                      <p className="topic-agent-summary">{visibleAgentInsight.summary}</p>
                       <div className="topic-agent-cols">
-                        {agentInsight.highlights.length > 0 && (
+                        {visibleAgentInsight.highlights.length > 0 && (
                           <div className="topic-agent-col">
                             <h3>核心亮点</h3>
                             <ul>
-                              {agentInsight.highlights.map((item, idx) => <li key={idx}>{item}</li>)}
+                              {visibleAgentInsight.highlights.map((item, idx) => <li key={idx}>{item}</li>)}
                             </ul>
                           </div>
                         )}
-                        {agentInsight.opportunities.length > 0 && (
+                        {visibleAgentInsight.opportunities.length > 0 && (
                           <div className="topic-agent-col">
                             <h3>可执行优化</h3>
                             <ul>
-                              {agentInsight.opportunities.map((item, idx) => <li key={idx}>{item}</li>)}
+                              {visibleAgentInsight.opportunities.map((item, idx) => <li key={idx}>{item}</li>)}
                             </ul>
                           </div>
                         )}
                       </div>
-                      {agentInsight.ragConnections.length > 0 && (
+                      {visibleAgentInsight.ragConnections.length > 0 && (
                         <div className="topic-agent-rag-list">
                           <h3>知识库 RAG 可复用素材</h3>
                           <ul>
-                            {agentInsight.ragConnections.map((conn, idx) => (
+                            {visibleAgentInsight.ragConnections.map((conn, idx) => (
                               <li key={idx}>
                                 <strong>《{conn.title}》</strong>：{conn.note}
                               </li>
@@ -1007,11 +1010,13 @@ export default function TopicInsights() {
                           </ul>
                         </div>
                       )}
-                      {agentInsight.nextTopics.length > 0 && (
+                      {visibleAgentInsight.nextTopics.length > 0 && (
                         <div className="topic-agent-topics">
-                          {agentInsight.nextTopics.map((topic, idx) => (
+                          {visibleAgentInsight.nextTopics.map((topic, idx) => (
+                            <div key={idx} className="topic-agent-topic">
+                              <h3>{topic.title}</h3>
+                              <p>{topic.reason}</p>
                             <Button
-                              key={idx}
                               variant="secondary"
                               className="topic-agent-topic-chip"
                               onClick={() => {
@@ -1021,15 +1026,17 @@ export default function TopicInsights() {
                               }}
                               title={topic.reason}
                             >
-                              + 采纳选题：{topic.title}
+                              + 采纳这个选题
                             </Button>
+                            </div>
                           ))}
                         </div>
                       )}
                     </div>
                   ) : (
                     <p className="topic-agent-empty">
-                      点击右上角「重新分析」，Dashy Agent 将结合公众号多维表现与 RAG 知识库给出增长建议与下期选题。
+                      {index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。" : "点击「重新分析」，查看有文章依据、具体动作和验证方法的建议。"}
+                      {index !== 0 && <Button variant="secondary" onClick={() => setIndex(0)}>切换到最新数据</Button>}
                     </p>
                   )}
                 </section>

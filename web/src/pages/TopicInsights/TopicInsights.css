@@ -402,9 +402,31 @@
 }
 
 .topic-agent-topics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+}
+
+.topic-agent-topic {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.topic-agent-topic h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--color-ink);
+}
+
+.topic-agent-topic p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-body);
 }
 
 .topic-agent-topic-chip {
