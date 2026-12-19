@@ -8,10 +8,10 @@ const metadata = JSON.parse(await readFile(new URL("../node_modules/.vite/deps/_
 const routerUrl = `/node_modules/.vite/deps/react-router-dom.js?v=${metadata.browserHash}`
 const browser = await chromium.launch({ headless: true })
 const snapshot = { version: 1, source: "wechat-browser", accountName: "校园账号", collectedAt: "2026-12-19T10:00:00Z", period: { start: "2026-12-01", end: "2026-12-18" }, scope: "period-article-list", metric: "period-readers", collection: { complete: true, nextOffset: 0 }, trafficSources: [{ name: "推荐", percent: 60 }], dashboard: { daily: [{ date: "2026-12-18", readers: 1000, sharers: 50, collectors: 10, sourceReaders: 600, publishedArticles: 1 }] }, articles: [{ id: "a1", title: "广州大学学生选课实测", publishedAt: "2026-12-15", reads: 1000, shareOfReads: 100 }] }
-const insight = { summary: "规则分析：当前资料有限，先做选课流程的单变量实验。", highlights: ["原篇期间阅读1000人，不能当作标题有效的证明"], opportunities: ["下一篇比较选课步骤与失败案例；按同发布时长记录阅读"], ragConnections: [], nextTopics: [{ title: "广州大学选课失败后怎么办", reason: "依据原篇1000人阅读；补选课通知与失败案例，同发布时长记录阅读和互动。" }], ragUsedCount: 0, agentModelUsed: false, snapshotCollectedAt: snapshot.collectedAt, generatedAt: "2026-12-19T11:00:00Z" }
+const insight = { summary: "2026-12-01 至 2026-12-18：1 篇文章，阅读 1,000。", highlights: ["表现最好：《广州大学学生选课实测》1000 阅读。"], opportunities: ["阅读主要来自「推荐」（60%）。推荐看重读完和互动，开头三句就进入正题，别铺垫。"], ragConnections: [], nextTopics: [{ title: "广州大学选课失败后怎么办", reason: "《广州大学学生选课实测》1000 阅读，读者关心选课结果。" }], ragUsedCount: 0, agentModelUsed: false, snapshotCollectedAt: snapshot.collectedAt, generatedAt: "2026-12-19T11:00:00Z", version: 2 }
 const sources = [{ id: "s1", kind: "keyword", name: "广州大学", enabled: true, addedAt: "2026-12-19T00:00:00Z" }]
 function pitch(title, id) { return { id, title, angle: "学生视角", differentiation: title, sourceName: "学校公告", sourceTitle: title, sourceUrl: `https://example.com/${id}`, rawMaterials: title, suggestedTask: title, tags: [], origin: "web_search", matchedKeyword: title.includes("广州大学") ? "广州大学" : undefined, generatedAt: "2026-12-19T10:00:00Z" } }
-const campus = pitch("广州大学选课新通知", "campus")
+const campus = { ...pitch("广州大学选课新通知", "campus"), agentAnalyzed: true, bodyRead: true, publishedAt: "2026-12-18", event: "广州大学发布通知，选课改为两轮进行", readerQuestion: "第一轮没抢到课还有机会吗？", keyFacts: ["第二轮选课在开学第一周进行"] }
 const unrelated = pitch("日本发生地震", "earthquake")
 
 function harness(view) {
@@ -38,7 +38,7 @@ async function setup(view, { scanFails = false, staleInsight = false, legacyRagI
   const page = await context.newPage()
   const errors = [], unexpected = []
   page.on("pageerror", error => errors.push(error.message))
-  await page.routeWebSocket("ws://127.0.0.1:5173/**", () => {})
+  await page.routeWebSocket(new URL(baseUrl).origin.replace(/^http/, "ws") + "/**", () => {})
   await page.addInitScript(() => localStorage.setItem("auth_token", "ux-fixture-token"))
   await page.route("**/experience-regression", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: harness(view) }))
   await page.route("**/api/**", route => {
@@ -52,7 +52,7 @@ async function setup(view, { scanFails = false, staleInsight = false, legacyRagI
     if (path === "/api/wechat-analytics/distill-rules") return route.fulfill({ json: distillWinningRules([snapshot], []) })
     if (path === "/api/radar/sources" && request.method() === "GET") return route.fulfill({ json: { sources, presets: [], derivedFromAccount: true } })
     if (path === "/api/radar/sources" && request.method() === "POST") return route.fulfill({ json: { ...sources[0], ...request.postDataJSON(), id: "s2" } })
-    if (path === "/api/radar/pitches") return route.fulfill({ json: { pitches: [unrelated, campus], scannedAt: "2026-12-19T10:00:00Z", usedKeywords: ["广州大学"], autoConfig: { enabled: false, intervalMinutes: 60, autoAgentAnalyze: true } } })
+    if (path === "/api/radar/pitches") return route.fulfill({ json: { pitches: [unrelated, campus], scannedAt: "2026-12-19T10:00:00Z", usedKeywords: ["广州大学"], funnel: { found: 9, screenedOut: 3, stale: 1, unreadable: 2, read: 3, skippedByAgent: 2, pitched: 1 }, agentAnalyzed: true, autoConfig: { enabled: false, intervalMinutes: 60, autoAgentAnalyze: true } } })
     if (path === "/api/radar/hot") return route.fulfill({ json: { items: [{ id: "earthquake", platform: "baidu", platformLabel: "百度热搜", rank: 1, title: unrelated.title, summary: "全网热点", url: "https://example.com/earthquake" }], updatedAt: "2026-12-19T10:00:00Z" } })
     if (path === "/api/radar/scan") return route.fulfill(scanFails ? { status: 500, json: { error: "关注词检索暂时失败" } } : { json: { pitches: [campus], usedKeywords: ["广州大学"], scannedAt: "2026-12-19T11:00:00Z", fetchedCount: 1 } })
     if (path === "/api/images/providers") return route.fulfill({ json: { defaultCoverProvider: "local", providers: [{ id: "local", name: "本地SVG", vendor: "本地", ready: true, models: [], desc: "测试" }] } })
@@ -69,7 +69,13 @@ try {
     await page.locator(".trp-pitch-card").waitFor()
     assert.equal(await page.getByRole("tab", { name: "关键词选题" }).getAttribute("aria-selected"), "true")
     assert.equal(await page.locator(".trp-pitch-card").count(), 1)
-    assert.match(await page.locator(".trp-pitch-card").innerText(), /广州大学/)
+    const cardText = await page.locator(".trp-pitch-card").innerText()
+    assert.match(cardText, /广州大学/)
+    assert.match(cardText, /发生了什么[\s\S]*选课改为两轮/)
+    assert.match(cardText, /文章回答[\s\S]*第一轮没抢到课/)
+    assert.match(cardText, /原文事实[\s\S]*开学第一周/)
+    assert.doesNotMatch(cardText, /关联关注词/)
+    assert.match(await page.locator(".trp-funnel").innerText(), /搜到 9 条 · 剔除 4 条 · 读到原文 3 篇 · 可写 1 个/)
     assert.equal(await page.getByText(unrelated.title, { exact: true }).count(), 0)
     assert.doesNotMatch(await page.locator(".trp-root").innerText(), /RAG|知识库联动/)
     await page.getByRole("button", { name: "联网抓真料", exact: true }).click()
@@ -86,30 +92,31 @@ try {
   {
     const { context, page, errors, unexpected } = await setup("analytics")
     await page.locator(".topic-agent-topic").waitFor()
-    assert.match(await page.locator(".topic-agent-topic").innerText(), /同发布时长/)
+    assert.match(await page.locator(".topic-agent-topic").innerText(), /1000 阅读/)
     await page.getByRole("button", { name: "+ 采纳这个选题", exact: true }).click()
     assert.equal(await page.locator("input, textarea").evaluateAll(elements => elements.some(element => element.value === "广州大学选课失败后怎么办")), true)
     await page.getByRole("button", { name: "重新分析", exact: true }).click()
-    await page.getByText("当前为规则分析，未使用 AI；建议与数据限制已列在下方", { exact: true }).waitFor()
-    assert.match(await page.locator(".topic-rag-badge").innerText(), /未使用 AI/)
+    await page.getByText("未配置文章模型，已按规则统计生成建议", { exact: true }).waitFor()
+    assert.match(await page.locator(".topic-rag-badge").innerText(), /按规则统计/)
+    assert.doesNotMatch(await page.locator(".topic-agent-card").innerText(), /不能当作|不代表因果|仅依据后台数据/)
     assert.doesNotMatch(await page.locator(".topic-agent-card").innerText(), /RAG|关联 [0-9]+ 篇素材/)
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, [])
     await context.close(); console.log("PASS: 建议依据直接可见、采纳入口和规则降级提示")
   }
   {
     const { context, page, errors } = await setup("analytics", { staleInsight: true })
-    await page.getByText("已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。", { exact: true }).waitFor()
+    await page.getByText("数据已更新，点击「重新分析」获取最新建议。", { exact: true }).waitFor()
     assert.equal(await page.getByText("不应显示的旧总结", { exact: true }).count(), 0)
     assert.deepEqual(errors, []); await context.close(); console.log("PASS: 旧快照总结不得混入当前窗口")
   }
   {
     const { context, page, errors, unexpected } = await setup("analytics", { legacyRagInsight: true })
-    await page.getByText("已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。", { exact: true }).waitFor()
+    await page.getByText("数据已更新，点击「重新分析」获取最新建议。", { exact: true }).waitFor()
     assert.equal(await page.getByText("不应显示的RAG旧总结", { exact: true }).count(), 0)
     assert.equal(await page.getByText("已发布旧稿", { exact: true }).count(), 0)
     await page.getByRole("button", { name: "重新分析", exact: true }).click()
     await page.locator(".topic-agent-summary").waitFor()
-    assert.match(await page.locator(".topic-rag-badge").innerText(), /仅依据后台数据/)
+    assert.match(await page.locator(".topic-rag-badge").innerText(), /按规则统计/)
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, [])
     await context.close(); console.log("PASS: 旧RAG缓存不得复用，重新分析只展示当前数据结果")
   }

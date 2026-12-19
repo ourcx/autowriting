@@ -353,8 +353,8 @@ export default function TopicInsights() {
       )
       const result = await generateWechatAgentInsight(aiPayload)
       setAgentInsight(result)
-      if (result.agentModelUsed) toast.success("AI 已完成当前数据分析，不使用知识库旧稿")
-      else toast.warn("当前为规则分析，未使用 AI；建议与数据限制已列在下方")
+      if (result.agentModelUsed) toast.success("分析完成")
+      else toast.info("未配置文章模型，已按规则统计生成建议")
     } catch (caught) {
       toast.error(extractErrorMessage(caught, "Agent 数据分析失败"))
     } finally {
