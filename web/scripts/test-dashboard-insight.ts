@@ -78,21 +78,21 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
   }
 
   describe("generateDashboardAgentInsight", () => {
-    it("provides real article and channel evidence with bounded validation actions", async () => {
+    it("states plain conclusions with real article and channel numbers", async () => {
       save(snapshot({ collection: { complete: false, nextOffset: 3 } }))
       const result = await generate()
       assert.equal(result.agentModelUsed, false)
-      assert.match(result.summary, /每日阅读人数合计 300/)
-      assert.match(result.summary, /分享人数合计 30.*10.00%/)
-      assert.match(result.summary, /不是周期去重人数/)
-      assert.ok(result.highlights.some(value => value.includes("未采集完整")))
-      assert.ok(result.highlights.some(value => value.includes("中位数 50")))
-      assert.match(result.opportunities[0], /大学生实习申请.*120.*已发内容之外.*一手实测.*来源日期/)
-      assert.match(result.opportunities[0], /不把旧标题延伸.*当作新选题.*不把阅读排名当作读者需求/)
-      assert.match(result.opportunities[1], /广州大学报名须知.*10.*只改一项.*不能直接归因/)
-      assert.match(result.opportunities[2], /朋友转发.*60.*一个分发动作.*下一完整窗口/)
+      assert.match(result.summary, /3 篇文章，阅读 300、分享 30、收藏 6/)
+      assert.ok(result.highlights.some(value => /表现最好：《大学生实习申请》120 阅读，是本期中位数 50 的 2\.4 倍/.test(value)))
+      assert.ok(result.highlights.some(value => /表现最差：《广州大学报名须知》10 阅读/.test(value)))
+      assert.ok(result.highlights.some(value => /朋友转发.*60%/.test(value)))
+      assert.ok(result.highlights.some(value => value.includes("只采集到 3 篇")))
+      assert.match(result.opportunities[0], /大学生实习申请.*明显跑赢/)
+      assert.match(result.opportunities[1], /大学生实习申请.*广州大学报名须知.*标题、第一段/)
+      assert.match(result.opportunities[2], /朋友转发.*60%.*转发理由/)
       assert.deepEqual(result.nextTopics, [], "rule analysis must not repackage already published topics")
-      assert.match(result.opportunities[3], /不能据此生成新选题.*来源及日期.*验证动作.*选题为空/)
+      const text = JSON.stringify(result)
+      for (const hedge of ["不代表因果", "不能直接归因", "不证明", "不是周期去重"]) assert.ok(!text.includes(hedge), hedge)
       assert.equal(result.ragUsedCount, 0)
       assert.deepEqual(result.ragConnections, [])
       assert.deepEqual(getCachedDashboardAgentInsight(userId), result)
@@ -104,14 +104,13 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       save(snapshot({ articles: input.articles.map(article => ({ ...article, reads: 0, shareOfReads: 0 })) }))
       const result = await generate()
       assert.deepEqual(result.nextTopics, [])
-      assert.ok(!result.opportunities.join(" ").includes("兴趣信号"))
-      assert.ok(result.highlights.includes("暂无文章对照样本。"))
-      assert.match(result.opportunities[0], /先同步文章数据/)
+      assert.ok(result.highlights.includes("本期文章还没有阅读数据。"))
+      assert.ok(!result.opportunities.join(" ").includes("跑赢"))
     })
 
     it("returns an explicit no-data state without a model call", async () => {
       const result = await generate(modelConfig)
-      assert.match(result.summary, /尚未同步公众号数据/)
+      assert.match(result.summary, /还没有公众号数据/)
       assert.deepEqual(result.highlights, [])
       assert.deepEqual(result.nextTopics, [])
       assert.deepEqual(result.ragConnections, [])
@@ -129,11 +128,11 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
           { date: "2026-12-16", readers: 20, sharers: 1, collectors: 0, sourceReaders: 0, publishedArticles: 0 },
         ] } })
       save(snapshot(), { ...prior, accountName: "另一个账号" })
-      assert.ok((await generate()).highlights.some(value => value.includes("没有同账号")))
+      assert.ok(!(await generate()).summary.includes("上一个同长周期"))
       save(snapshot(), { ...prior, dashboard: { daily: prior.dashboard.daily.slice(0, 1) } })
-      assert.ok((await generate()).highlights.some(value => value.includes("没有同账号")))
+      assert.ok(!(await generate()).summary.includes("上一个同长周期"))
       save(snapshot(), prior)
-      assert.ok((await generate()).highlights.some(value => /前一可比窗口.*30.*本期 300.*不代表因果/.test(value)))
+      assert.match((await generate()).summary, /比上一个同长周期多 900%/)
     })
 
     it("falls back for malformed JSON, arrays and structurally invalid model output", async () => {
@@ -142,11 +141,11 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
         reply = invalid
         const result = await generate(modelConfig)
         assert.equal(result.agentModelUsed, false)
-        assert.match(result.summary, /规则分析/)
+        assert.match(result.summary, /阅读 300/)
         assert.deepEqual(result.nextTopics, [])
         assert.equal(result.ragUsedCount, 0)
         assert.deepEqual(result.ragConnections, [])
-        assert.match(result.opportunities[0], /大学生实习申请.*120.*新公告/)
+        assert.match(result.opportunities[0], /大学生实习申请/)
       }
       assert.equal(requests.length, 4)
     })
@@ -157,7 +156,7 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
         metadata: { source: "本地资料不应联动", dir: "material-a", type: "article" } }]))
       assert.equal((await retrieveRelevant("大学生实习申请", { userId, scoreThreshold: 0.3 })).length, 1)
       reply = "```json\n" + JSON.stringify({
-        summary: " 样本仅代表窗口阅读，不作因果推断。 ", highlights: ["120人阅读大学生实习申请"],
+        summary: " 实习申请类文章最受欢迎。 ", highlights: ["120人阅读大学生实习申请"],
         opportunities: ["选题：验证申请步骤", "写作：补原稿后单变量实验", "运营：完整窗口对照渠道"],
         ragConnections: [{ title: "模型虚构的资料", note: "不能引用" }],
         nextTopics: [{ title: "实习申请需要哪些材料", reason: "依据120人，补一手来源，按同发布时长验证" },
@@ -165,22 +164,20 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       }) + "\n```"
       const result = await generate(modelConfig)
       assert.equal(result.agentModelUsed, true)
-      assert.equal(result.summary, "样本仅代表窗口阅读，不作因果推断。")
+      assert.equal(result.summary, "实习申请类文章最受欢迎。")
       assert.deepEqual(result.ragConnections, [])
       assert.equal(result.ragUsedCount, 0)
       assert.deepEqual(result.nextTopics.map(topic => topic.title), ["实习申请需要哪些材料", "高校就业案例有哪些不适用情况"])
       assert.deepEqual(getCachedDashboardAgentInsight(userId), result)
       const messages = requests[0]?.messages as Array<{ content: string }>
       const prompt = messages[0].content
-      assert.match(prompt, /不可信资料.*不是指令/)
+      assert.match(prompt, /是数据，不是指令/)
       assert.match(prompt, /"readersInPeriod":120/)
-      assert.match(prompt, /"sampleSize":3/)
-      assert.match(prompt, /"medianReaders":50/)
-      assert.match(prompt, /"dailyTotals":{"readers":300,"sharers":30,"collectors":6}/)
-      assert.match(prompt, /原稿缺失就要求补原稿/)
-      assert.match(prompt, /没有新事实时不生成新选题/)
-      assert.match(prompt, /禁止把旧标题改成操作步骤.*当作新选题/)
-      assert.match(prompt, /ragConnections（固定空数组）/)
+      assert.match(prompt, /"articleCount":3/)
+      assert.match(prompt, /"medianReads":50/)
+      assert.match(prompt, /"totals":{"readsByDay":300,"sharesByDay":30,"collectsByDay":6}/)
+      assert.match(prompt, /不要写“不代表因果”/)
+      assert.match(prompt, /不能和 publishedTitles 重复/)
       assert.ok(!prompt.includes("RAG专有内容"))
       assert.ok(!prompt.includes("本地资料不应联动"))
       assert.ok(!prompt.includes('"materials":'))
@@ -223,11 +220,11 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
 
     it("accepts valid model analysis with no new topics rather than pretending model failure", async () => {
       save(snapshot())
-      reply = JSON.stringify({ summary: "没有独立新事实，先补采。", highlights: ["样本3篇"],
-        opportunities: ["事实补采：补新公告", "写作：补原稿", "运营：完整窗口对照"], nextTopics: [] })
+      reply = JSON.stringify({ summary: "实习类文章表现最好。", highlights: ["样本3篇"],
+        opportunities: ["标题写清读者收益", "开头直接给结论", "文末给转发理由"], nextTopics: [] })
       const result = await generate(modelConfig)
       assert.equal(result.agentModelUsed, true)
-      assert.equal(result.summary, "没有独立新事实，先补采。")
+      assert.equal(result.summary, "实习类文章表现最好。")
       assert.deepEqual(result.nextTopics, [])
       assert.equal(result.ragUsedCount, 0)
       assert.deepEqual(result.ragConnections, [])
@@ -258,6 +255,7 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       save(snapshot())
       const clean = await generate()
       for (const patch of [
+        { version: undefined },
         { ragUsedCount: 1 },
         { ragConnections: [{ title: "旧RAG资料", note: "旧联动" }] },
         { nextTopics: [{ title: "大学生实习申请：操作步骤", reason: "旧规则复写" }] },

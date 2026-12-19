@@ -962,10 +962,10 @@ export default function TopicInsights() {
                 <section className="topic-card topic-agent-card" aria-label="数据表现与行动建议">
                   <div className="topic-card-head">
                     <div className="topic-agent-head-left">
-                      <h2 className="topic-card-title">Dashy (dsh) Agent 数据洞察</h2>
+                      <h2 className="topic-card-title">数据分析</h2>
                       {visibleAgentInsight && (
                         <span className="topic-rag-badge">
-                          {visibleAgentInsight.agentModelUsed ? "AI 分析" : "规则分析（未使用 AI）"} · 仅依据后台数据
+                          {visibleAgentInsight.agentModelUsed ? "AI 分析" : "按规则统计"}
                         </span>
                       )}
                     </div>
@@ -986,7 +986,7 @@ export default function TopicInsights() {
                       <div className="topic-agent-cols">
                         {visibleAgentInsight.highlights.length > 0 && (
                           <div className="topic-agent-col">
-                            <h3>核心亮点</h3>
+                            <h3>本期表现</h3>
                             <ul>
                               {visibleAgentInsight.highlights.map((item, idx) => <li key={idx}>{item}</li>)}
                             </ul>
@@ -994,7 +994,7 @@ export default function TopicInsights() {
                         )}
                         {visibleAgentInsight.opportunities.length > 0 && (
                           <div className="topic-agent-col">
-                            <h3>可执行优化</h3>
+                            <h3>下一篇怎么做</h3>
                             <ul>
                               {visibleAgentInsight.opportunities.map((item, idx) => <li key={idx}>{item}</li>)}
                             </ul>
@@ -1026,7 +1026,7 @@ export default function TopicInsights() {
                     </div>
                   ) : (
                     <p className="topic-agent-empty">
-                      {analyzingInsight ? "正在分析当前数据，完成后展示本次结果，不沿用旧总结…" : index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。" : "点击「重新分析」，查看数据依据、具体动作和验证方法；不联动知识库旧稿。"}
+                      {analyzingInsight ? "正在分析当前数据，完成后展示本次结果，不沿用旧总结…" : index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "数据已更新，点击「重新分析」获取最新建议。" : "点击「重新分析」，看看哪篇表现好、下一篇该怎么写。"}
                       {index !== 0 && <Button variant="secondary" onClick={() => setIndex(0)}>切换到最新数据</Button>}
                     </p>
                   )}
