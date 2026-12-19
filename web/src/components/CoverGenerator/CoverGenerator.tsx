@@ -112,6 +112,8 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   const [isDragOver, setIsDragOver] = useState(false)
   const pasteZoneRef = useRef<HTMLDivElement>(null)
   const previousDefaultPromptRef = useRef(defaultCoverPrompt(title))
+  // 生成与上传共用序号，避免旧请求覆盖后来选择的封面。
+  const imageRequestRef = useRef(0)
 
   const sortedProviders = useMemo(
     () => [...providers].sort((a, b) => {
@@ -184,14 +186,21 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
 
   // 挂载时从 localStorage 恢复封面（刷新后保持）
   useEffect(() => {
+    imageRequestRef.current += 1
+    setGeneratedImage(null)
+    setPreviewBroken(false)
+    setIsGenerating(false)
     const key = coverStorageKey(articleId)
-    if (!key) return
-    const saved = localStorage.getItem(key)
-    if (saved) {
-      setGeneratedImage(saved)
-      setPreviewBroken(false)
-      onCoverGenerated?.(saved)
+    try {
+      const saved = key ? localStorage.getItem(key) : null
+      if (saved) {
+        setGeneratedImage(saved)
+        onCoverGenerated?.(saved)
+      }
+    } catch {
+      toast.warn("无法读取浏览器中的封面缓存，请从图片库重新选择")
     }
+    return () => { imageRequestRef.current += 1 }
   }, [articleId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -221,7 +230,9 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   const persistCover = useCallback((dataUrl: string) => {
     const key = coverStorageKey(articleId)
     if (key) {
-      try { localStorage.setItem(key, dataUrl) } catch { /* quota exceeded */ }
+      try { localStorage.setItem(key, dataUrl) } catch {
+        toast.warn("封面缓存保存失败，刷新后可能丢失，请下载备份或从图片库重新选择")
+      }
     }
     onCoverGenerated?.(dataUrl)
   }, [articleId, onCoverGenerated])
@@ -233,14 +244,32 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     }
     setIsGenerating(true)
     setError(null)
+    const requestId = ++imageRequestRef.current
+    const isCurrent = () => imageRequestRef.current === requestId
 
     try {
       const aiConfig = loadAIConfig()
       if (provider === 'gencli') {
         const { imageUrl } = await generateCoverWithLocalGenCli(customPrompt, loadGenCliPairingCode())
+        if (!isCurrent()) return
         setGeneratedImage(imageUrl)
         setPreviewBroken(false)
         persistCover(imageUrl)
+        try {
+          const uploaded = await uploadBase64Image({
+            data: imageUrl,
+            mimeType: "image/jpeg",
+            originalName: buildTimestampedFilename("cover-gencli", "jpg"),
+            articleId,
+          })
+          if (!isCurrent()) return
+          const serverUrl = new URL(uploaded.url, window.location.origin).href
+          setGeneratedImage(serverUrl)
+          persistCover(serverUrl)
+          toast.success("封面已自动保存到图片库")
+        } catch {
+          if (isCurrent()) toast.warn("封面已生成，但自动保存到图片库失败，请下载备份或重试保存")
+        }
         return
       }
 
@@ -276,8 +305,13 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       let data: { imageUrl: string; warning?: string } = useBrowserOpenRouter
         ? await generateOpenRouterCoverInBrowser(customPrompt, aiConfig.openrouterApiKey)
         : await generateCoverImage(body)
+      if (!isCurrent()) return
 
       if (useBrowserOpenRouter) {
+        // 上传完成前也可立即进入发布页，读取已生成的封面。
+        setGeneratedImage(data.imageUrl)
+        setPreviewBroken(false)
+        persistCover(data.imageUrl)
         try {
           const uploaded = await uploadBase64Image({
             data: data.imageUrl,
@@ -291,9 +325,10 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
               : `${window.location.origin}${uploaded.url}`,
           }
         } catch {
-          toast.warn('封面已生成，但保存到图片库失败，请先下载备份')
+          if (isCurrent()) toast.warn('封面已生成，但保存到图片库失败，请先下载备份')
         }
       }
+      if (!isCurrent()) return
 
       if (data.warning) {
         console.warn('[CoverGenerator] warning:', data.warning)
@@ -307,9 +342,9 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       setPreviewBroken(false)
       persistCover(data.imageUrl)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '生成封面失败，请重试')
+      if (isCurrent()) setError(err instanceof Error ? err.message : '生成封面失败，请重试')
     } finally {
-      setIsGenerating(false)
+      if (isCurrent()) setIsGenerating(false)
     }
   }
 
@@ -348,7 +383,10 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
       return
     }
     const reader = new FileReader()
+    const requestId = ++imageRequestRef.current
+    setIsGenerating(false)
     reader.onload = async (e) => {
+      if (imageRequestRef.current !== requestId) return
       const dataUrl = e.target?.result as string
       // 先保存浏览器内的图片，再异步上传图片库。用户立即切到发布页时，
       // 首次草稿也能读取封面，不必等上传接口返回后再推第二次。
@@ -363,6 +401,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
           originalName: buildTimestampedFilename('cover-paste', ext),
           articleId,
         })
+        if (imageRequestRef.current !== requestId) return
         const serverUrl = uploaded.url.startsWith('http')
           ? uploaded.url
           : `${window.location.origin}${uploaded.url}`
@@ -371,8 +410,11 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         persistCover(serverUrl)
         toast.success('封面已保存到本地图片库，发布预览页将自动使用')
       } catch {
-        toast.warn('本地图片保存失败，暂时使用浏览器预览（发布时可能无法显示）')
+        if (imageRequestRef.current === requestId) toast.warn('封面自动保存失败，暂时保留浏览器预览，请下载备份或重试保存')
       }
+    }
+    reader.onerror = () => {
+      if (imageRequestRef.current === requestId) toast.error("无法读取图片文件，请重新选择")
     }
     reader.readAsDataURL(file)
   }, [persistCover, articleId])
@@ -494,7 +536,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
           <div className="cg-notice cg-notice--info">使用 OpenAI 官方 GPT Image，支持服务端统一密钥或管理员浏览器直连。</div>
         )}
         {provider === 'gencli' && (
-          <div className="cg-notice cg-notice--info">由本机 Gen CLI 调用模型，生成后可在这里预览、下载或手动保存到图片库。</div>
+          <div className="cg-notice cg-notice--info">由本机 Gen CLI 调用模型，生成后自动保存到图片库，也可下载备份。</div>
         )}
 
         {/* 图像提示词 */}
