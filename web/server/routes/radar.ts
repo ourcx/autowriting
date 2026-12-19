@@ -215,8 +215,8 @@ router.post("/read-source", async (req, res) => {
     })
     res.json({
       fetched: Boolean(page.content.trim()),
-      url: page.url,
-      title: page.title,
+      url: safeUrl,
+      title: "",
       content: page.content.slice(0, 6000),
     })
   } catch {

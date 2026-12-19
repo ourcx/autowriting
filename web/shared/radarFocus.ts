@@ -26,8 +26,11 @@ export function focusedRadarPitches(pitches: RadarPitchCard[], sources: RadarSou
   const score = (pitch: RadarPitchCard) => {
     if (pitch.origin === "rss" && rssNames.has(pitch.sourceName)) return 3
     const sourceMatch = matchRadarFocus(pitch.sourceTitle, keywords)
-    const explanationMatch = matchRadarFocus(`${pitch.title} ${pitch.differentiation}`, keywords)
-    return sourceMatch ? 4 : explanationMatch ? 1 : 0
+    const explanationMatch = matchRadarFocus(`${pitch.title} ${pitch.differentiation} ${pitch.event || ""}`, keywords)
+    // 已读原文的卡片在服务端确认过正文提到关注词，只需确认这个词仍在关注列表里。
+    const bodyMatch = pitch.bodyRead && pitch.matchedKeyword
+      && keywords.some(keyword => keyword.toLowerCase() === pitch.matchedKeyword?.toLowerCase())
+    return sourceMatch ? 4 : bodyMatch ? 2 : explanationMatch ? 1 : 0
   }
   return pitches.map((pitch, index) => ({ pitch, index, score: score(pitch) }))
     .filter(item => item.score > 0)

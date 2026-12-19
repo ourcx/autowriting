@@ -54,6 +54,14 @@ export interface RadarPitchCard {
   generatedAt: string
   ragConnection?: string
   agentAnalyzed?: boolean
+  /** 原文正文是否已读到；未读到原文的线索不会进入选题。 */
+  bodyRead?: boolean
+  /** 原文里发生了什么（一句话，基于正文）。 */
+  event?: string
+  /** 能在原文中找到出处的关键事实。 */
+  keyFacts?: string[]
+  /** 读者最想知道的问题，即文章要回答的问题。 */
+  readerQuestion?: string
 }
 
 export interface DistilledRuleItem {
@@ -185,13 +193,13 @@ export function inferAccountTopicKeywords(
     }
   }
 
-  // 2. 从真实历史文章标题提取高频领域实体与重复核心词
+  // 2. 从真实历史文章标题提取领域实体和标题里明确引用的主题词。
+  // 不做无分词的滑窗截取，否则会推荐「州大学学」这类碎片。
   const titles = articles
     .slice(0, 40)
     .map(a => (a.title || "").trim())
     .filter(Boolean)
 
-  const ngramDocFreq = new Map<string, number>()
   for (const title of titles) {
     // 领域实体匹配（如「广州大学」「考研」「AI」「大学生」）
     const matchedInTitle = new Set<string>()
@@ -206,27 +214,6 @@ export function inferAccountTopicKeywords(
     // 标题中明确引用的主题词（如「试用期」等）
     for (const qm of title.matchAll(/[「“《]([^」”》]{2,8})[」”》]/g)) {
       if (qm[1]) bump(qm[1], 2)
-    }
-
-    // 跨篇重复出现的 2–4 字中文词组
-    const cjkSegments = title.match(/[\u4e00-\u9fa5]{2,}/g) || []
-    const seenInDoc = new Set<string>()
-    for (const seg of cjkSegments) {
-      const maxLen = Math.min(4, seg.length)
-      for (let len = 2; len <= maxLen; len++) {
-        for (let i = 0; i <= seg.length - len; i++) {
-          const gram = seg.slice(i, i + len)
-          if (TOPIC_STOPWORDS.has(gram) || seenInDoc.has(gram)) continue
-          seenInDoc.add(gram)
-          ngramDocFreq.set(gram, (ngramDocFreq.get(gram) || 0) + 1)
-        }
-      }
-    }
-  }
-
-  for (const [gram, df] of ngramDocFreq.entries()) {
-    if (df >= 2) {
-      bump(gram, df * (gram.length >= 3 ? 2.6 : 1.8))
     }
   }
 

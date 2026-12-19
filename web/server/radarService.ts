@@ -4,7 +4,6 @@ import { logger } from "./logger.ts"
 import { fetchPublicUrl } from "./utils/networkPolicy.ts"
 import { normalizeCreatorWritingProfile } from "../shared/contentProduction.ts"
 import {
-  buildDeterministicRadarPitches,
   inferAccountTopicKeywords,
   isLegacyFakeRadarPitch,
   parseFeedXml,
@@ -13,6 +12,18 @@ import {
   type RadarPitchCard,
   type RadarSource,
 } from "../shared/growthEngine.ts"
+import {
+  bodyLooksLikeArticle,
+  buildRadarAgentPrompt,
+  buildReadCluePitch,
+  extractPublishedDate,
+  isSearchPageUrl,
+  isStaleDate,
+  lowValueClueReason,
+  parseClueDate,
+  parseRadarAgentReply,
+  type ReadRadarClue,
+} from "../shared/radarClues.ts"
 import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
 import { hasArticleApiKey } from "./utils/providerKeys.ts"
 import { createArticleModel } from "./utils/index.ts"
@@ -33,6 +44,25 @@ export interface RadarRagReference {
   snippet: string
 }
 
+export interface RadarFunnel {
+  /** 搜到且命中关注词的线索 */
+  found: number
+  /** 聚合页、问答页、首页等 */
+  screenedOut: number
+  /** 超过时效的旧闻 */
+  stale: number
+  /** 读不到正文或正文不像报道 */
+  unreadable: number
+  /** 读到原文的报道 */
+  read: number
+  /** AI 判断不值得写或事实校验不过 */
+  skippedByAgent: number
+  /** 最终给出的卡片 */
+  pitched: number
+}
+
+export const RADAR_PIPELINE_VERSION = 2
+
 export interface RadarScanResultPayload {
   pitches: RadarPitchCard[]
   scannedAt: string
@@ -45,6 +75,8 @@ export interface RadarScanResultPayload {
   agentAnalyzed: boolean
   ragUsedCount: number
   ragReferences: RadarRagReference[]
+  funnel: RadarFunnel
+  pipelineVersion?: number
   notice?: string
 }
 
@@ -107,6 +139,7 @@ export function loadSavedPitches(userId: string): {
   agentAnalyzed: boolean
   ragUsedCount: number
   ragReferences: RadarRagReference[]
+  funnel?: RadarFunnel
   notice?: string
 } {
   const raw = getSetting(pitchesKey(userId))
@@ -119,6 +152,19 @@ export function loadSavedPitches(userId: string): {
       agentAnalyzed: false,
       ragUsedCount: 0,
       ragReferences: [],
+    }
+  }
+  // 旧版只看搜索摘要、没读原文，结果只失效展示，不删除持久数据。
+  if ((raw as Record<string, unknown>).pipelineVersion !== RADAR_PIPELINE_VERSION) {
+    return {
+      pitches: [],
+      scannedAt: null,
+      fetchedCount: 0,
+      usedKeywords: [],
+      agentAnalyzed: false,
+      ragUsedCount: 0,
+      ragReferences: [],
+      notice: "选题逻辑已升级为先读原文再出选题，旧结果不再展示，请重新抓取。",
     }
   }
   const obj = raw as Record<string, unknown>
@@ -150,6 +196,7 @@ export function loadSavedPitches(userId: string): {
     agentAnalyzed: Boolean(obj.agentAnalyzed),
     ragUsedCount: 0,
     ragReferences: [],
+    funnel: obj.funnel && typeof obj.funnel === "object" ? obj.funnel as RadarFunnel : undefined,
     notice: typeof obj.notice === "string" ? obj.notice : undefined,
   }
 }
@@ -210,6 +257,37 @@ async function fetchRssSource(source: RadarSource): Promise<RadarFeedItem[]> {
   }
 }
 
+const MAX_READ_CANDIDATES = 8
+const MAX_MODEL_CLUES = 6
+const READ_TIMEOUT_MS = 12_000
+const MODEL_TIMEOUT_MS = 40_000
+
+function emptyFunnel(): RadarFunnel {
+  return { found: 0, screenedOut: 0, stale: 0, unreadable: 0, read: 0, skippedByAgent: 0, pitched: 0 }
+}
+
+function dedupeClues(items: RadarFeedItem[], existingTitles: Set<string>): RadarFeedItem[] {
+  const seenTitles = new Set<string>()
+  const seenLinks = new Set<string>()
+  const out: RadarFeedItem[] = []
+  for (const item of items) {
+    const title = (item.title || "").replace(/\s+/g, " ").trim()
+    const link = (item.link || "").trim()
+    if (!title || existingTitles.has(title)) continue
+    const key = title.toLowerCase()
+    if (seenTitles.has(key) || (link && seenLinks.has(link))) continue
+    seenTitles.add(key)
+    if (link) seenLinks.add(link)
+    out.push({ ...item, title, link })
+  }
+  return out
+}
+
+/**
+ * 选题雷达主流程：
+ * 搜关注词 → 剔除聚合页/问答/旧闻 → 读原文正文 → AI 只基于正文出选题，事实逐条校验出处。
+ * 读不到正文的线索不会变成选题。
+ */
 export async function runRadarScanForUser(params: {
   userId: string
   role: string
@@ -226,45 +304,39 @@ export async function runRadarScanForUser(params: {
       webSearchCount: 0,
       hotBoardCount: 0,
       rssCount: 0,
+      funnel: cached.funnel || emptyFunnel(),
     }
   }
   scanningUsers.add(userId)
   try {
+    const nowMs = Date.now()
     const sources = loadSources(userId).filter(s => s.enabled)
     const profile = normalizeCreatorWritingProfile(getSetting(`creator_writing_profile:${userId}`))
-    const existingArticles = listUserArticleDigests(userId)
     // 历史文章只作为去重黑名单，不能用于推导素材或重写建议。
-    const existingTitles = existingArticles.map(a => a.title.trim()).filter(Boolean)
+    const existingTitles = listUserArticleDigests(userId).map(a => a.title.trim()).filter(Boolean)
     const existingTitleSet = new Set(existingTitles)
 
     const userKeywords = extractKeywordsFromSources(sources)
-    const inferredKeywords = userKeywords.length > 0
-      ? []
-      : inferAccountTopicKeywords(profile, [], 3)
-    const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferredKeywords).slice(0, 20)
+    const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferAccountTopicKeywords(profile, [], 3)).slice(0, 20)
 
     const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
     const research = createWritingWebResearch(cfg)
-
     const searchFn = research.search
+
     const searchJob = async (): Promise<RadarFeedItem[]> => {
       if (!searchFn || activeKeywords.length === 0) return []
       const fetchKeyword = async (keyword: string): Promise<RadarFeedItem[]> => {
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 8_500)
         try {
-          const rows = await searchFn(`${keyword} 最新 热点`, controller.signal)
+          const rows = await searchFn(`${keyword} 新闻`, controller.signal)
           return rows.flatMap<RadarFeedItem>(row => {
             const safeUrl = publicSourceUrl(row.url)
             const title = (row.title || "").replace(/\s+/g, " ").trim()
             if (!title || !safeUrl) return []
             let hostName = (row.source || "").trim()
             if (!hostName) {
-              try {
-                hostName = new URL(safeUrl).hostname
-              } catch {
-                hostName = "全网检索"
-              }
+              try { hostName = new URL(safeUrl).hostname } catch { hostName = "全网检索" }
             }
             return [{
               sourceName: hostName,
@@ -281,7 +353,7 @@ export async function runRadarScanForUser(params: {
         }
       }
       const rows: RadarFeedItem[] = []
-      // 覆盖所有关注词，但最多六个搜索并发，避免新词挤掉旧词或瞬时打满搜索配额。
+      // 覆盖所有关注词，但最多六个搜索并发，避免瞬时打满搜索配额。
       for (let offset = 0; offset < activeKeywords.length; offset += 6) {
         const settled = await Promise.allSettled(activeKeywords.slice(offset, offset + 6).map(fetchKeyword))
         rows.push(...settled.flatMap(entry => entry.status === "fulfilled" ? entry.value : []))
@@ -300,182 +372,109 @@ export async function runRadarScanForUser(params: {
       })),
     ])
     const rssItems = rssNested.flat()
-
-    const matchedHotItems: RadarFeedItem[] = []
-    const fallbackHotItems: RadarFeedItem[] = []
-    for (const h of hotRes.items) {
+    const matchedHotItems = hotRes.items.flatMap(h => {
       const hit = scoreHotTrendMatch(h, activeKeywords)
-      if (hit) {
-        matchedHotItems.push(hotTrendToFeedItem(h, hit))
-      } else if (fallbackHotItems.length < 8) {
-        fallbackHotItems.push(hotTrendToFeedItem(h))
-      }
-    }
-
-    // 检索词标签不等于内容真正相关，搜索结果仍需按标题和摘要匹配。
+      return hit ? [hotTrendToFeedItem(h, hit)] : []
+    })
+    // 检索词标签不等于内容相关，搜索结果仍需按标题和摘要匹配。
     const relevantSearchItems = activeKeywords.length > 0
       ? webSearchItems.flatMap(item => {
         const matchedKeyword = matchRadarFocus(`${item.title} ${item.summary}`, activeKeywords)
         return matchedKeyword ? [{ ...item, matchedKeyword }] : []
       })
       : webSearchItems
-    const primaryClues = [...relevantSearchItems, ...matchedHotItems, ...rssItems]
-    const hasFocus = activeKeywords.length > 0 || rssSources.length > 0
-    const allRealClues = (hasFocus ? primaryClues : [...primaryClues, ...fallbackHotItems])
-      .sort((left, right) => {
-        const titleRelevance = (item: RadarFeedItem) => matchRadarFocus(item.title, activeKeywords)?.length || 0
-        return titleRelevance(right) - titleRelevance(left)
-          || (Date.parse(right.publishedAt) || 0) - (Date.parse(left.publishedAt) || 0)
-      })
 
-    let pitches = buildDeterministicRadarPitches({
-      feedItems: allRealClues,
-      sources,
-      profile,
-      existingTitles,
-      limit: 5,
+    const funnel = emptyFunnel()
+    const found = dedupeClues([...relevantSearchItems, ...matchedHotItems, ...rssItems], existingTitleSet)
+    funnel.found = found.length
+    const screened = found.filter(item => {
+      if (lowValueClueReason(item)) { funnel.screenedOut += 1; return false }
+      if (item.origin !== "hot_board" && isStaleDate(item.publishedAt, nowMs)) { funnel.stale += 1; return false }
+      return true
+    }).sort((left, right) => {
+      const titleRelevance = (item: RadarFeedItem) => matchRadarFocus(item.title, activeKeywords)?.length || 0
+      return titleRelevance(right) - titleRelevance(left)
+        || (parseClueDate(right.publishedAt) || 0) - (parseClueDate(left.publishedAt) || 0)
     })
+    const toRead = screened.slice(0, MAX_READ_CANDIDATES)
 
-    let notice: string | undefined
-    if (allRealClues.length === 0) {
-      notice = hasFocus
-        ? `没有找到与${activeKeywords.length ? `「${activeKeywords.join("、")}」` : "订阅源"}相关的真实线索；不会用无关热榜补位。${research.search ? "可调整关注词或查看全网热榜。" : "请在 AI 平台配置中开启联网搜索，或添加 RSS 订阅。"}`
-        : "暂未抓取到外部真实热点，请检查服务器外网连通性或联网搜索配置。"
-    } else if (hasFocus && !research.search && activeKeywords.length > 0) {
-      notice = "尚未配置联网搜索，当前仅展示命中关注词的热榜或 RSS 线索；开启搜索后可扩大检索范围。"
-    }
+    const readResults = await Promise.all(toRead.map(async (item): Promise<ReadRadarClue | "stale" | null> => {
+      if (!item.link || isSearchPageUrl(item.link)) return null
+      try {
+        const body = (await research.read(item.link, AbortSignal.timeout(READ_TIMEOUT_MS))).trim()
+        if (!bodyLooksLikeArticle(body, item.origin === "rss" ? undefined : item.matchedKeyword)) return null
+        const knownDate = item.origin !== "hot_board" && parseClueDate(item.publishedAt) !== null ? item.publishedAt : ""
+        const publishedAt = knownDate || extractPublishedDate(body, nowMs) || ""
+        if (isStaleDate(publishedAt, nowMs)) return "stale"
+        return { ...item, publishedAt, body: body.slice(0, 8000) }
+      } catch {
+        return null
+      }
+    }))
+    const readClues = readResults.filter((item): item is ReadRadarClue => Boolean(item) && item !== "stale")
+    funnel.stale += readResults.filter(item => item === "stale").length
+    funnel.unreadable += readResults.filter(item => item === null).length
+    funnel.read = readClues.length
 
-    // Dashy (dsh) Agent 只分析真实外部线索，历史标题仅用于避重。
+    let pitches: RadarPitchCard[] = readClues.slice(0, 5).map((clue, index) => buildReadCluePitch(clue, index))
     let agentAnalyzed = false
-    const candidateClues = allRealClues.filter(item => !existingTitleSet.has(item.title.trim())).slice(0, 12)
-    const shouldRunAgent = params.useAgent !== false && candidateClues.length > 0 && hasArticleApiKey(cfg)
+    let notice: string | undefined
+
+    const shouldRunAgent = params.useAgent !== false && readClues.length > 0 && hasArticleApiKey(cfg)
     if (shouldRunAgent) {
       try {
+        const clues = readClues.slice(0, MAX_MODEL_CLUES)
         const { complete } = createArticleModel(cfg)
-        const clueDigest = candidateClues
-          .map((item, i) => [
-            `${i + 1}. [${item.sourceName}${item.matchedKeyword ? ` · 词:${item.matchedKeyword}` : ""}] ${item.title}`,
-            item.summary ? `摘要：${item.summary}` : "",
-            item.link ? `链接：${item.link}` : "",
-          ].filter(Boolean).join("\n"))
-          .join("\n\n")
-
-        const targetCount = Math.min(5, candidateClues.length)
-        const prompt = [
-          `你是 Dashy（dsh）智能编辑部 Agent 主编。只基于「今日全网真实热点线索」、用户关注词与目标读者，挑选最值得写的 ${targetCount} 条，给出说人话、有具体落点的原创选题建议。`,
-          "历史标题仅为去重黑名单，不是事实来源或创作素材。禁止重复已发标题，禁止改写、复用、呼应旧文章或建议重写。",
-          "严格禁止：禁止编造不在线索里的事件、禁止套用「这3个共识已过时」「别只看热闹」「普通人如何借势」这类空洞模板标题、禁止 emoji。",
-          "每条 differentiation 必须回答：和哪个关注词有关、读者遇到什么具体问题、建议核实什么材料；不要只写‘值得关注’或‘带来启示’。没有材料证实的结论只能作为待调查的问题。",
-          `已发标题去重黑名单（仅避重，不得作为素材）：${existingTitles.slice(0, 30).join("；") || "暂无"}`,
-          profile.audience ? `目标读者：${profile.audience}` : "",
-          activeKeywords.length > 0 ? `用户当前关注词：${activeKeywords.join("、")}` : "",
-          "",
-          "今日真实外部线索：",
-          clueDigest,
-          "",
-          `严格输出 JSON 数组（不要 Markdown 代码块包裹），长度 ${Math.min(targetCount, candidateClues.length)}，每项必须包含：`,
-          "- sourceIndex：1-based 整数，必须对应上方真实线索序号，且各项不得重复",
-          "- title：<=26字，基于该真实事件的具体文章标题（讲清具体事和观点）",
-          "- angle：<=10字切入角度（如「亲历对比」「学生视角」「趋势拆解」）",
-          "- differentiation：<=80字，说明为什么这条真实新闻值得写、具体从哪切入",
-          "- tags：2 个简短标签数组",
-        ].filter(Boolean).join("\n")
-
         const reply = await complete({
-          messages: [{ role: "user", content: prompt }],
-          temperature: 0.5,
+          messages: [{ role: "user", content: buildRadarAgentPrompt({ clues, audience: profile.audience, keywords: activeKeywords, existingTitles }) }],
+          temperature: 0.4,
           stream: false,
+        }, 1, MODEL_TIMEOUT_MS)
+        const parsed = parseRadarAgentReply({
+          rawText: String(reply.data.choices?.[0]?.message?.content || ""),
+          clues,
+          existingTitles: existingTitleSet,
         })
-        const rawText = String(reply.data.choices?.[0]?.message?.content || "")
-        const match = rawText.match(/\[[\s\S]*\]/)
-        if (match) {
-          const parsedAi = JSON.parse(match[0]) as Array<Record<string, unknown>>
-          if (Array.isArray(parsedAi) && parsedAi.length >= 1) {
-            const now = new Date().toISOString()
-            const usedRefIdx = new Set<number>()
-            const aiCards: RadarPitchCard[] = []
-            for (let idx = 0; idx < parsedAi.length && aiCards.length < 5; idx++) {
-              const item = parsedAi[idx]
-              if (!item || typeof item !== "object") continue
-              const rawIdx = typeof item.sourceIndex === "number" && Number.isInteger(item.sourceIndex)
-                ? item.sourceIndex - 1
-                : -1
-              if (rawIdx < 0 || rawIdx >= candidateClues.length || usedRefIdx.has(rawIdx)) continue
-              const ref = candidateClues[rawIdx]
-              const fullTitle = typeof item.title === "string" ? item.title.trim() : ""
-              const title = fullTitle.slice(0, 42)
-              const angle = typeof item.angle === "string" ? item.angle.trim().slice(0, 16) : ""
-              const diff = typeof item.differentiation === "string" ? item.differentiation.trim().slice(0, 150) : ""
-              if (!title || !angle || !diff || existingTitleSet.has(fullTitle) || existingTitleSet.has(title)) continue
-              usedRefIdx.add(rawIdx)
-              const tags = Array.isArray(item.tags)
-                ? item.tags.map(t => String(t).trim()).filter(Boolean).slice(0, 3)
-                : [ref.matchedKeyword || ref.sourceName].filter(Boolean)
-
-              aiCards.push({
-                id: `pitch-live-${Date.now()}-${aiCards.length + 1}`,
-                title,
-                angle,
-                differentiation: diff,
-                sourceName: ref.sourceName,
-                sourceTitle: ref.title,
-                sourceUrl: ref.link,
-                rawMaterials: [
-                  `## 真实线索：${ref.title}`,
-                  `- 来源：${ref.sourceName}`,
-                  ref.matchedKeyword ? `- 命中关注词：${ref.matchedKeyword}` : "",
-                  ref.link ? `- 原文链接：${ref.link}` : "",
-                  "",
-                  "### 原文摘要",
-                  ref.summary || "请点开原文链接核对细节与数据。",
-                  "",
-                  "### Dashy Agent 建议切入角度",
-                  `${angle}：${diff}`,
-                ].filter(Boolean).join("\n"),
-                suggestedTask: [
-                  `拟定标题：${title}`,
-                  `切入角度：${angle}`,
-                  `写作思路：${diff}`,
-                  `事实来源：${ref.title}（${ref.sourceName}${ref.link ? ` ${ref.link}` : ""}）`,
-                ].filter(Boolean).join("\n"),
-                tags: tags.length ? tags : [ref.sourceName.slice(0, 12)],
-                origin: ref.origin,
-                matchedKeyword: ref.matchedKeyword,
-                publishedAt: ref.publishedAt,
-                generatedAt: now,
-                agentAnalyzed: true,
-              })
-            }
-            if (aiCards.length > 0) {
-              pitches = aiCards
-              agentAnalyzed = true
-            }
-          }
+        pitches = parsed.pitches
+        agentAnalyzed = true
+        funnel.skippedByAgent = parsed.skipped.length + parsed.rejected
+        if (pitches.length === 0) {
+          notice = `读了 ${readClues.length} 篇原文，没有能写成文章的具体事件（${parsed.skipped.slice(0, 3).map(s => s.reason).join("；") || "事实无法在原文中核对"}）。可以换个关注词再试。`
         }
       } catch (aiErr: unknown) {
-        logger.warn("TOPIC_RADAR", "Dashy Agent 真实线索分析失败，已返回真实抓取线索", {
+        logger.warn("TOPIC_RADAR", "选题分析失败，返回已读原文的报道", {
           error: aiErr instanceof Error ? aiErr.message : String(aiErr),
         })
+        notice = "AI 分析没有成功，下面是已读到原文的报道，还没有提炼成选题。"
       }
+    } else if (readClues.length > 0 && params.useAgent !== false) {
+      notice = "未配置文章模型，下面是已读到原文的报道，还没有提炼成选题。"
     }
 
-    if (shouldRunAgent && !agentAnalyzed) {
-      notice = [notice, "AI 分析未成功，当前返回的是外部真实线索，不是 AI 分析结果。"].filter(Boolean).join(" ")
+    if (readClues.length === 0) {
+      notice = funnel.found === 0
+        ? (activeKeywords.length || rssSources.length
+          ? `没有搜到和「${activeKeywords.join("、") || "订阅源"}」相关的报道。${searchFn ? "可以换个更具体的关注词。" : "请在 AI 平台配置中开启联网搜索，或添加 RSS 订阅。"}`
+          : "先添加 2-3 个关注词，再抓取。")
+        : `搜到 ${funnel.found} 条，但都不是能读到正文的近期报道（聚合页/问答 ${funnel.screenedOut} 条，旧闻 ${funnel.stale} 条，读不到正文 ${funnel.unreadable} 条）。可以换个更具体的关注词。`
     }
+    funnel.pitched = pitches.length
 
     const now = new Date().toISOString()
     const payload: RadarScanResultPayload = {
       pitches,
       scannedAt: now,
-      fetchedCount: allRealClues.length,
+      fetchedCount: funnel.found,
       sourceCount: sources.length,
       webSearchCount: webSearchItems.length,
-      hotBoardCount: allRealClues.filter(item => item.origin === "hot_board").length,
+      hotBoardCount: matchedHotItems.length,
       rssCount: rssItems.length,
       usedKeywords: activeKeywords,
       agentAnalyzed,
       ragUsedCount: 0,
       ragReferences: [],
+      funnel,
+      pipelineVersion: RADAR_PIPELINE_VERSION,
       ...(notice ? { notice } : {}),
     }
     setSetting(pitchesKey(userId), payload)

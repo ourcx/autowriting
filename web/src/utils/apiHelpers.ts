@@ -1461,6 +1461,16 @@ export interface RadarRagReference {
   snippet: string
 }
 
+export interface RadarFunnel {
+  found: number
+  screenedOut: number
+  stale: number
+  unreadable: number
+  read: number
+  skippedByAgent: number
+  pitched: number
+}
+
 export async function updateRadarAutoConfig(patch: Partial<RadarAutoConfig>): Promise<RadarAutoConfig> {
   const response = await axios.put("/api/radar/auto-config", patch)
   return response.data as RadarAutoConfig
@@ -1475,6 +1485,7 @@ export async function fetchRadarPitches(): Promise<{
   ragUsedCount?: number
   ragReferences?: RadarRagReference[]
   autoConfig?: RadarAutoConfig
+  funnel?: RadarFunnel
   notice?: string
 }> {
   const response = await axios.get("/api/radar/pitches")
@@ -1487,6 +1498,7 @@ export async function fetchRadarPitches(): Promise<{
     ragUsedCount?: number
     ragReferences?: RadarRagReference[]
     autoConfig?: RadarAutoConfig
+    funnel?: RadarFunnel
     notice?: string
   }
 }
@@ -1503,12 +1515,14 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>, useAge
   agentAnalyzed?: boolean
   ragUsedCount?: number
   ragReferences?: RadarRagReference[]
+  funnel?: RadarFunnel
   notice?: string
 }> {
+  // 需要逐篇读原文再交给模型分析，耗时比只看搜索摘要长。
   const response = await axios.post(
     "/api/radar/scan",
     { aiConfig, useAgent },
-    { timeout: 60000 },
+    { timeout: 120000 },
   )
   return response.data as {
     pitches: RadarPitchCard[]
@@ -1522,6 +1536,7 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>, useAge
     agentAnalyzed?: boolean
     ragUsedCount?: number
     ragReferences?: RadarRagReference[]
+    funnel?: RadarFunnel
     notice?: string
   }
 }

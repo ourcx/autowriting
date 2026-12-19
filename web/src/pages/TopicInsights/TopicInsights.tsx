@@ -432,8 +432,9 @@ export default function TopicInsights() {
 
   const handleCreateArticleFromPitch = async (pitch: RadarPitchCard) => {
     let enrichedMaterials = pitch.rawMaterials
-    let fetchedFullText = false
-    if (pitch.sourceUrl && /^https?:\/\//i.test(pitch.sourceUrl)) {
+    let fetchedFullText = Boolean(pitch.bodyRead)
+    // 新版选题卡的素材里已经带了原文正文，不再重复抓取。
+    if (!pitch.bodyRead && pitch.sourceUrl && /^https?:\/\//i.test(pitch.sourceUrl)) {
       try {
         const fetched = await readRadarSourceUrl(pitch.sourceUrl)
         if (fetched.fetched && fetched.content.trim()) {

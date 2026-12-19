@@ -862,6 +862,45 @@
   line-height: 1.5;
 }
 
+.trp-funnel {
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.trp-pitch-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--brand-600);
+}
+
+.trp-pitch-fact-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.trp-pitch-fact-row dt {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trp-pitch-fact-row dd {
+  margin: 0;
+  color: var(--color-body);
+}
+
+.trp-pitch-fact-row ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
 .trp-real-source-link {
   display: inline-flex;
   align-items: center;
