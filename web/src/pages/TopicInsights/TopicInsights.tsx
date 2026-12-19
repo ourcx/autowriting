@@ -173,7 +173,8 @@ export default function TopicInsights() {
   const [keepAliveHint, setKeepAliveHint] = useState<string>("")
 
   const snapshot = snapshots[index]
-  const visibleAgentInsight = agentInsight?.snapshotCollectedAt === snapshot?.collectedAt ? agentInsight : null
+  const visibleAgentInsight = agentInsight?.snapshotCollectedAt === snapshot?.collectedAt
+    && !agentInsight?.ragUsedCount && !agentInsight?.ragConnections.length ? agentInsight : null
   const analysis = useMemo(() => (snapshot ? analyzeTopic(snapshot, keyword) : null), [snapshot, keyword])
 
   const articlePageCount = Math.max(1, Math.ceil((analysis?.articles.length ?? 0) / ARTICLE_PAGE_SIZE))
@@ -345,13 +346,14 @@ export default function TopicInsights() {
   const runAgentInsight = async () => {
     if (analyzingInsight) return
     setAnalyzingInsight(true)
+    setAgentInsight(null)
     try {
       const aiPayload: Record<string, unknown> = Object.fromEntries(
         Object.entries(aiRequestConfig(loadAIConfig())),
       )
       const result = await generateWechatAgentInsight(aiPayload)
       setAgentInsight(result)
-      if (result.agentModelUsed) toast.success(`AI 已完成数据分析${result.ragUsedCount ? `，关联 ${result.ragUsedCount} 篇素材` : ""}`)
+      if (result.agentModelUsed) toast.success("AI 已完成当前数据分析，不使用知识库旧稿")
       else toast.warn("当前为规则分析，未使用 AI；建议与数据限制已列在下方")
     } catch (caught) {
       toast.error(extractErrorMessage(caught, "Agent 数据分析失败"))
@@ -955,14 +957,14 @@ export default function TopicInsights() {
                   )}
                 </section>
 
-                {/* ── Dashy (dsh) Agent + RAG 自动数据洞察 ── */}
-                <section className="topic-card topic-agent-card" aria-label="Dashy Agent 与 RAG 数据洞察">
+                {/* ── 仅根据后台数据分析表现与下一步行动 ── */}
+                <section className="topic-card topic-agent-card" aria-label="数据表现与行动建议">
                   <div className="topic-card-head">
                     <div className="topic-agent-head-left">
                       <h2 className="topic-card-title">Dashy (dsh) Agent 数据洞察</h2>
                       {visibleAgentInsight && (
                         <span className="topic-rag-badge">
-                          {visibleAgentInsight.agentModelUsed ? "AI 分析" : "规则分析（未使用 AI）"} · 关联 {visibleAgentInsight.ragUsedCount} 篇素材
+                          {visibleAgentInsight.agentModelUsed ? "AI 分析" : "规则分析（未使用 AI）"} · 仅依据后台数据
                         </span>
                       )}
                     </div>
@@ -998,18 +1000,6 @@ export default function TopicInsights() {
                           </div>
                         )}
                       </div>
-                      {visibleAgentInsight.ragConnections.length > 0 && (
-                        <div className="topic-agent-rag-list">
-                          <h3>知识库 RAG 可复用素材</h3>
-                          <ul>
-                            {visibleAgentInsight.ragConnections.map((conn, idx) => (
-                              <li key={idx}>
-                                <strong>《{conn.title}》</strong>：{conn.note}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
                       {visibleAgentInsight.nextTopics.length > 0 && (
                         <div className="topic-agent-topics">
                           {visibleAgentInsight.nextTopics.map((topic, idx) => (
@@ -1035,7 +1025,7 @@ export default function TopicInsights() {
                     </div>
                   ) : (
                     <p className="topic-agent-empty">
-                      {index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。" : "点击「重新分析」，查看有文章依据、具体动作和验证方法的建议。"}
+                      {analyzingInsight ? "正在分析当前数据，完成后展示本次结果，不沿用旧总结…" : index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。" : "点击「重新分析」，查看数据依据、具体动作和验证方法；不联动知识库旧稿。"}
                       {index !== 0 && <Button variant="secondary" onClick={() => setIndex(0)}>切换到最新数据</Button>}
                     </p>
                   )}

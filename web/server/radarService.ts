@@ -18,7 +18,6 @@ import { hasArticleApiKey } from "./utils/providerKeys.ts"
 import { createArticleModel } from "./utils/index.ts"
 import { createWritingWebResearch, publicSourceUrl } from "./writingResearch.ts"
 import { fetchLiveHotTrends } from "./radarHotFeeds.ts"
-import { retrieveRelevant } from "./rag.ts"
 import { matchRadarFocus, radarFocusKeywords } from "../shared/radarFocus.ts"
 
 export interface RadarAutoConfig {
@@ -124,6 +123,22 @@ export function loadSavedPitches(userId: string): {
   }
   const obj = raw as Record<string, unknown>
   const rawPitches = Array.isArray(obj.pitches) ? (obj.pitches as RadarPitchCard[]) : []
+  // 旧 RAG 联动结果只失效展示，不删除持久数据。
+  const hasLegacyRag = Number(obj.ragUsedCount) > 0
+    || (Array.isArray(obj.ragReferences) && obj.ragReferences.length > 0)
+    || rawPitches.some(item => item && typeof item === "object" && "ragConnection" in item)
+  if (hasLegacyRag) {
+    return {
+      pitches: [],
+      scannedAt: null,
+      fetchedCount: 0,
+      usedKeywords: [],
+      agentAnalyzed: false,
+      ragUsedCount: 0,
+      ragReferences: [],
+      notice: "旧版知识库联动选题已失效，请重新扫描外部真实线索。",
+    }
+  }
   const cleaned = rawPitches.filter(item => item && !isLegacyFakeRadarPitch(item))
   return {
     pitches: cleaned,
@@ -133,8 +148,8 @@ export function loadSavedPitches(userId: string): {
       ? obj.usedKeywords.filter((k): k is string => typeof k === "string" && k.trim().length > 0)
       : [],
     agentAnalyzed: Boolean(obj.agentAnalyzed),
-    ragUsedCount: typeof obj.ragUsedCount === "number" ? obj.ragUsedCount : 0,
-    ragReferences: Array.isArray(obj.ragReferences) ? (obj.ragReferences as RadarRagReference[]) : [],
+    ragUsedCount: 0,
+    ragReferences: [],
     notice: typeof obj.notice === "string" ? obj.notice : undefined,
   }
 }
@@ -218,12 +233,14 @@ export async function runRadarScanForUser(params: {
     const sources = loadSources(userId).filter(s => s.enabled)
     const profile = normalizeCreatorWritingProfile(getSetting(`creator_writing_profile:${userId}`))
     const existingArticles = listUserArticleDigests(userId)
-    const existingTitles = existingArticles.slice(0, 30).map(a => a.title)
+    // 历史文章只作为去重黑名单，不能用于推导素材或重写建议。
+    const existingTitles = existingArticles.map(a => a.title.trim()).filter(Boolean)
+    const existingTitleSet = new Set(existingTitles)
 
     const userKeywords = extractKeywordsFromSources(sources)
     const inferredKeywords = userKeywords.length > 0
       ? []
-      : inferAccountTopicKeywords(profile, existingArticles, 3)
+      : inferAccountTopicKeywords(profile, [], 3)
     const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferredKeywords).slice(0, 20)
 
     const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
@@ -311,40 +328,6 @@ export async function runRadarScanForUser(params: {
           || (Date.parse(right.publishedAt) || 0) - (Date.parse(left.publishedAt) || 0)
       })
 
-    // 2. RAG 检索知识库中与当前关注词 & 热点线索相关的历史文章和素材
-    let ragReferences: RadarRagReference[] = []
-    let ragBlock = ""
-    const ragQuery = [
-      ...activeKeywords,
-      ...allRealClues.slice(0, 4).map(item => item.title),
-    ].join(" ").slice(0, 320).trim()
-
-    if (ragQuery) {
-      try {
-        const retrieved = await retrieveRelevant(ragQuery, {
-          topK: 4,
-          aiConfig: cfg,
-          userId,
-          scoreThreshold: 0.32,
-        })
-        ragReferences = retrieved.map(hit => ({
-          title: hit.articleTitle || hit.articleId || "知识库片段",
-          score: Math.round(hit.score * 100) / 100,
-          snippet: hit.content.replace(/\s+/g, " ").trim().slice(0, 140),
-        }))
-        if (ragReferences.length > 0) {
-          ragBlock = ragReferences
-            .map((ref, idx) => `${idx + 1}. 《${ref.title}》（相关度 ${ref.score}）：${ref.snippet}`)
-            .join("\n")
-        }
-      } catch (ragErr: unknown) {
-        logger.warn("TOPIC_RADAR", "选题雷达 RAG 检索降级跳过", {
-          userId,
-          error: ragErr instanceof Error ? ragErr.message : String(ragErr),
-        })
-      }
-    }
-
     let pitches = buildDeterministicRadarPitches({
       feedItems: allRealClues,
       sources,
@@ -362,13 +345,13 @@ export async function runRadarScanForUser(params: {
       notice = "尚未配置联网搜索，当前仅展示命中关注词的热榜或 RSS 线索；开启搜索后可扩大检索范围。"
     }
 
-    // 3. Dashy (dsh) Agent 自动分析：结合真实外部线索 + RAG 知识库沉淀，提炼差异化切入点
+    // Dashy (dsh) Agent 只分析真实外部线索，历史标题仅用于避重。
     let agentAnalyzed = false
-    const shouldRunAgent = params.useAgent !== false && allRealClues.length > 0 && hasArticleApiKey(cfg)
+    const candidateClues = allRealClues.filter(item => !existingTitleSet.has(item.title.trim())).slice(0, 12)
+    const shouldRunAgent = params.useAgent !== false && candidateClues.length > 0 && hasArticleApiKey(cfg)
     if (shouldRunAgent) {
       try {
         const { complete } = createArticleModel(cfg)
-        const candidateClues = allRealClues.slice(0, 12)
         const clueDigest = candidateClues
           .map((item, i) => [
             `${i + 1}. [${item.sourceName}${item.matchedKeyword ? ` · 词:${item.matchedKeyword}` : ""}] ${item.title}`,
@@ -377,15 +360,15 @@ export async function runRadarScanForUser(params: {
           ].filter(Boolean).join("\n"))
           .join("\n\n")
 
-        const targetCount = Math.min(5, Math.max(3, candidateClues.length))
+        const targetCount = Math.min(5, candidateClues.length)
         const prompt = [
-          `你是 Dashy（dsh）智能编辑部 Agent 主编。请结合「今日全网真实热点线索」与「创作者 RAG 知识库历史素材」，挑选最值得写的 ${targetCount} 条，给出说人话、有具体落点、能衔接历史沉淀的写作切入建议。`,
+          `你是 Dashy（dsh）智能编辑部 Agent 主编。只基于「今日全网真实热点线索」、用户关注词与目标读者，挑选最值得写的 ${targetCount} 条，给出说人话、有具体落点的原创选题建议。`,
+          "历史标题仅为去重黑名单，不是事实来源或创作素材。禁止重复已发标题，禁止改写、复用、呼应旧文章或建议重写。",
           "严格禁止：禁止编造不在线索里的事件、禁止套用「这3个共识已过时」「别只看热闹」「普通人如何借势」这类空洞模板标题、禁止 emoji。",
           "每条 differentiation 必须回答：和哪个关注词有关、读者遇到什么具体问题、建议核实什么材料；不要只写‘值得关注’或‘带来启示’。没有材料证实的结论只能作为待调查的问题。",
-          `创作者真实历史文章参考：${existingTitles.slice(0, 10).join("；") || "暂无"}`,
+          `已发标题去重黑名单（仅避重，不得作为素材）：${existingTitles.slice(0, 30).join("；") || "暂无"}`,
           profile.audience ? `目标读者：${profile.audience}` : "",
           activeKeywords.length > 0 ? `用户当前关注词：${activeKeywords.join("、")}` : "",
-          ragBlock ? `\n创作者 RAG 知识库命中素材（请在分析中优先联动或避重）：\n${ragBlock}` : "",
           "",
           "今日真实外部线索：",
           clueDigest,
@@ -395,7 +378,6 @@ export async function runRadarScanForUser(params: {
           "- title：<=26字，基于该真实事件的具体文章标题（讲清具体事和观点）",
           "- angle：<=10字切入角度（如「亲历对比」「学生视角」「趋势拆解」）",
           "- differentiation：<=80字，说明为什么这条真实新闻值得写、具体从哪切入",
-          "- ragConnection：<=50字，说明如何复用或呼应知识库历史素材/文章（无直接关联可写空字符串）",
           "- tags：2 个简短标签数组",
         ].filter(Boolean).join("\n")
 
@@ -414,24 +396,18 @@ export async function runRadarScanForUser(params: {
             const aiCards: RadarPitchCard[] = []
             for (let idx = 0; idx < parsedAi.length && aiCards.length < 5; idx++) {
               const item = parsedAi[idx]
-              const rawIdx = typeof item.sourceIndex === "number" ? Math.floor(item.sourceIndex) - 1 : -1
-              const ref = rawIdx >= 0 && rawIdx < candidateClues.length && !usedRefIdx.has(rawIdx)
-                ? candidateClues[rawIdx]
-                : candidateClues.find((_, ci) => !usedRefIdx.has(ci))
-              if (!ref) continue
-              const actualIdx = candidateClues.indexOf(ref)
-              usedRefIdx.add(actualIdx)
-
-              const title = typeof item.title === "string" && item.title.trim()
-                ? item.title.trim().slice(0, 42)
-                : ref.title
-              const angle = typeof item.angle === "string" && item.angle.trim()
-                ? item.angle.trim().slice(0, 16)
-                : (ref.matchedKeyword ? `关注词 · ${ref.matchedKeyword}` : "热点切入")
-              const diff = typeof item.differentiation === "string" && item.differentiation.trim()
-                ? item.differentiation.trim().slice(0, 150)
-                : (ref.summary || `基于「${ref.sourceName}」真实动态切入`)
-              const ragConnection = typeof item.ragConnection === "string" ? item.ragConnection.trim().slice(0, 90) : ""
+              if (!item || typeof item !== "object") continue
+              const rawIdx = typeof item.sourceIndex === "number" && Number.isInteger(item.sourceIndex)
+                ? item.sourceIndex - 1
+                : -1
+              if (rawIdx < 0 || rawIdx >= candidateClues.length || usedRefIdx.has(rawIdx)) continue
+              const ref = candidateClues[rawIdx]
+              const fullTitle = typeof item.title === "string" ? item.title.trim() : ""
+              const title = fullTitle.slice(0, 42)
+              const angle = typeof item.angle === "string" ? item.angle.trim().slice(0, 16) : ""
+              const diff = typeof item.differentiation === "string" ? item.differentiation.trim().slice(0, 150) : ""
+              if (!title || !angle || !diff || existingTitleSet.has(fullTitle) || existingTitleSet.has(title)) continue
+              usedRefIdx.add(rawIdx)
               const tags = Array.isArray(item.tags)
                 ? item.tags.map(t => String(t).trim()).filter(Boolean).slice(0, 3)
                 : [ref.matchedKeyword || ref.sourceName].filter(Boolean)
@@ -455,13 +431,11 @@ export async function runRadarScanForUser(params: {
                   "",
                   "### Dashy Agent 建议切入角度",
                   `${angle}：${diff}`,
-                  ragConnection ? `\n### RAG 知识库联动建议\n${ragConnection}` : "",
                 ].filter(Boolean).join("\n"),
                 suggestedTask: [
                   `拟定标题：${title}`,
                   `切入角度：${angle}`,
                   `写作思路：${diff}`,
-                  ragConnection ? `知识库联动：${ragConnection}` : "",
                   `事实来源：${ref.title}（${ref.sourceName}${ref.link ? ` ${ref.link}` : ""}）`,
                 ].filter(Boolean).join("\n"),
                 tags: tags.length ? tags : [ref.sourceName.slice(0, 12)],
@@ -469,7 +443,6 @@ export async function runRadarScanForUser(params: {
                 matchedKeyword: ref.matchedKeyword,
                 publishedAt: ref.publishedAt,
                 generatedAt: now,
-                ...(ragConnection ? { ragConnection } : {}),
                 agentAnalyzed: true,
               })
             }
@@ -486,6 +459,10 @@ export async function runRadarScanForUser(params: {
       }
     }
 
+    if (shouldRunAgent && !agentAnalyzed) {
+      notice = [notice, "AI 分析未成功，当前返回的是外部真实线索，不是 AI 分析结果。"].filter(Boolean).join(" ")
+    }
+
     const now = new Date().toISOString()
     const payload: RadarScanResultPayload = {
       pitches,
@@ -493,12 +470,12 @@ export async function runRadarScanForUser(params: {
       fetchedCount: allRealClues.length,
       sourceCount: sources.length,
       webSearchCount: webSearchItems.length,
-      hotBoardCount: matchedHotItems.length > 0 ? matchedHotItems.length : (primaryClues.length < 3 ? fallbackHotItems.length : 0),
+      hotBoardCount: allRealClues.filter(item => item.origin === "hot_board").length,
       rssCount: rssItems.length,
       usedKeywords: activeKeywords,
       agentAnalyzed,
-      ragUsedCount: ragReferences.length,
-      ragReferences,
+      ragUsedCount: 0,
+      ragReferences: [],
       ...(notice ? { notice } : {}),
     }
     setSetting(pitchesKey(userId), payload)

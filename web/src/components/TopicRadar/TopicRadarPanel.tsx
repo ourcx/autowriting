@@ -39,7 +39,6 @@ import {
   searchRadarLive,
   updateRadarAutoConfig,
   type RadarAutoConfig,
-  type RadarRagReference,
 } from "../../utils/apiHelpers"
 import Button from "../Button/Button"
 import { Checkbox, Input, SelectField } from "../FormControls/FormControls"
@@ -207,14 +206,13 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   const [searchingLive, setSearchingLive] = useState(false)
   const [searchWebAvailable, setSearchWebAvailable] = useState(true)
 
-  // 视图 B：关注词抓真料选题卡 + Dashy Agent (RAG) 自动分析
+  // 视图 B：仅依据外部真实线索分析，不检索知识库旧稿。
   const [pitches, setPitches] = useState<RadarPitchCard[]>([])
   const [scannedAt, setScannedAt] = useState<string | null>(null)
   const [fetchedCount, setFetchedCount] = useState(0)
   const [usedKeywords, setUsedKeywords] = useState<string[]>([])
   const [scanNotice, setScanNotice] = useState<string | null>(null)
   const [agentAnalyzed, setAgentAnalyzed] = useState(false)
-  const [ragReferences, setRagReferences] = useState<RadarRagReference[]>([])
   const [autoConfig, setAutoConfig] = useState<RadarAutoConfig>({
     enabled: true,
     intervalMinutes: 60,
@@ -257,14 +255,13 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
       setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : nextPitches.length)
       setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
       setAgentAnalyzed(Boolean(res.agentAnalyzed))
-      setRagReferences(Array.isArray(res.ragReferences) ? res.ragReferences : [])
       setScanNotice(res.notice || null)
       setExpandedMaterials({})
       if (!options.silent) {
         if (nextPitches.length > 0) {
           toast.success(
             res.agentAnalyzed
-              ? `Dashy Agent 已结合 RAG 抓取 ${res.fetchedCount} 条真料，输出 ${nextPitches.length} 个选题`
+              ? `AI 已分析 ${res.fetchedCount} 条外部线索，输出 ${nextPitches.length} 个选题`
               : `已抓取 ${res.fetchedCount} 条真实线索，整理出 ${nextPitches.length} 个可写切入点`,
           )
         } else {
@@ -307,15 +304,15 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         setPresets(Array.isArray(sourcesRes.presets) ? sourcesRes.presets : [])
         setDerivedFromAccount(Boolean(sourcesRes.derivedFromAccount))
 
-        const cleanPitches = (Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
-          .filter(item => !isLegacyFakeRadarPitch(item))
+        const legacyRagCache = Boolean(pitchesRes.ragUsedCount || pitchesRes.ragReferences?.length)
+        const cleanPitches = (legacyRagCache ? [] : Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
+          .filter(item => !isLegacyFakeRadarPitch(item) && !item.ragConnection)
         setPitches(cleanPitches)
         const nextScannedAt = cleanPitches.length > 0 ? (pitchesRes.scannedAt ?? null) : null
         setScannedAt(nextScannedAt)
         setFetchedCount(cleanPitches.length > 0 && typeof pitchesRes.fetchedCount === "number" ? pitchesRes.fetchedCount : 0)
         setUsedKeywords(Array.isArray(pitchesRes.usedKeywords) ? pitchesRes.usedKeywords : [])
         setAgentAnalyzed(Boolean(pitchesRes.agentAnalyzed))
-        setRagReferences(Array.isArray(pitchesRes.ragReferences) ? pitchesRes.ragReferences : [])
         setScanNotice(pitchesRes.notice || null)
         if (pitchesRes.autoConfig) {
           setAutoConfig(pitchesRes.autoConfig)
@@ -337,7 +334,6 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : fresh.length)
               setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
               setAgentAnalyzed(Boolean(res.agentAnalyzed))
-              setRagReferences(Array.isArray(res.ragReferences) ? res.ragReferences : [])
               setScanNotice(res.notice || null)
             }).catch(error => {
               if (active && version === sourceVersion.current) setScanNotice(extractErrorMessage(error, "自动检索失败，请点击联网抓真料重试"))
@@ -1002,9 +998,6 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                       {agentAnalyzed && (
                         <span className="trp-agent-pill">dsh Agent 已分析</span>
                       )}
-                      {ragReferences.length > 0 && (
-                        <span className="trp-rag-pill">RAG 关联 {ragReferences.length} 篇知识库素材</span>
-                      )}
                     </div>
                   )}
                   <div className="trp-pitch-list">
@@ -1034,12 +1027,6 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                               <h4 className="trp-pitch-title">{pitch.title}</h4>
                               <p className="trp-pitch-diff">{pitch.differentiation}</p>
                               {pitch.matchedKeyword && <p className="trp-pitch-rag"><strong>关联关注词：</strong>{pitch.matchedKeyword}</p>}
-                              {pitch.ragConnection && (
-                                <p className="trp-pitch-rag">
-                                  <strong>RAG 知识库联动：</strong>
-                                  {pitch.ragConnection}
-                                </p>
-                              )}
 
                               {sourceHref && (
                                 <a

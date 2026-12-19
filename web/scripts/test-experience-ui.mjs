@@ -33,7 +33,7 @@ function harness(view) {
   ].join("")
 }
 
-async function setup(view, { scanFails = false, staleInsight = false } = {}) {
+async function setup(view, { scanFails = false, staleInsight = false, legacyRagInsight = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await context.newPage()
   const errors = [], unexpected = []
@@ -47,7 +47,7 @@ async function setup(view, { scanFails = false, staleInsight = false } = {}) {
     if (path === "/api/config/status") return route.fulfill({ json: { articleReady: true } })
     if (path === "/api/articles") return route.fulfill({ json: [] })
     if (path === "/api/wechat-session") return route.fulfill({ json: { session: { connected: false } } })
-    if (path === "/api/wechat-analytics") return route.fulfill({ json: { snapshots: [snapshot], state: { status: "idle" }, autoConfig: { enabled: false, intervalHours: 6 }, agentInsight: staleInsight ? { ...insight, summary: "不应显示的旧总结", snapshotCollectedAt: "2026-12-01T00:00:00Z" } : insight } })
+    if (path === "/api/wechat-analytics") return route.fulfill({ json: { snapshots: [snapshot], state: { status: "idle" }, autoConfig: { enabled: false, intervalHours: 6 }, agentInsight: legacyRagInsight ? { ...insight, summary: "不应显示的RAG旧总结", ragUsedCount: 4, ragConnections: [{ title: "已发布旧稿", note: "旧联动" }] } : staleInsight ? { ...insight, summary: "不应显示的旧总结", snapshotCollectedAt: "2026-12-01T00:00:00Z" } : insight } })
     if (path === "/api/wechat-analytics/agent-insight") return route.fulfill({ json: insight })
     if (path === "/api/wechat-analytics/distill-rules") return route.fulfill({ json: distillWinningRules([snapshot], []) })
     if (path === "/api/radar/sources" && request.method() === "GET") return route.fulfill({ json: { sources, presets: [], derivedFromAccount: true } })
@@ -71,6 +71,7 @@ try {
     assert.equal(await page.locator(".trp-pitch-card").count(), 1)
     assert.match(await page.locator(".trp-pitch-card").innerText(), /广州大学/)
     assert.equal(await page.getByText(unrelated.title, { exact: true }).count(), 0)
+    assert.doesNotMatch(await page.locator(".trp-root").innerText(), /RAG|知识库联动/)
     await page.getByRole("button", { name: "联网抓真料", exact: true }).click()
     await page.locator(".trp-notice-bar").filter({ hasText: "关注词检索暂时失败" }).waitFor()
     await page.getByRole("tab", { name: "全网实时热榜" }).click()
@@ -91,6 +92,7 @@ try {
     await page.getByRole("button", { name: "重新分析", exact: true }).click()
     await page.getByText("当前为规则分析，未使用 AI；建议与数据限制已列在下方", { exact: true }).waitFor()
     assert.match(await page.locator(".topic-rag-badge").innerText(), /未使用 AI/)
+    assert.doesNotMatch(await page.locator(".topic-agent-card").innerText(), /RAG|关联 [0-9]+ 篇素材/)
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, [])
     await context.close(); console.log("PASS: 建议依据直接可见、采纳入口和规则降级提示")
   }
@@ -99,6 +101,17 @@ try {
     await page.getByText("已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。", { exact: true }).waitFor()
     assert.equal(await page.getByText("不应显示的旧总结", { exact: true }).count(), 0)
     assert.deepEqual(errors, []); await context.close(); console.log("PASS: 旧快照总结不得混入当前窗口")
+  }
+  {
+    const { context, page, errors, unexpected } = await setup("analytics", { legacyRagInsight: true })
+    await page.getByText("已有分析对应旧快照，请点击「重新分析」获取当前数据的建议。", { exact: true }).waitFor()
+    assert.equal(await page.getByText("不应显示的RAG旧总结", { exact: true }).count(), 0)
+    assert.equal(await page.getByText("已发布旧稿", { exact: true }).count(), 0)
+    await page.getByRole("button", { name: "重新分析", exact: true }).click()
+    await page.locator(".topic-agent-summary").waitFor()
+    assert.match(await page.locator(".topic-rag-badge").innerText(), /仅依据后台数据/)
+    assert.deepEqual(errors, []); assert.deepEqual(unexpected, [])
+    await context.close(); console.log("PASS: 旧RAG缓存不得复用，重新分析只展示当前数据结果")
   }
   {
     const { context, page, errors } = await setup("collector")
