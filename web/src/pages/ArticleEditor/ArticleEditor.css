@@ -2431,9 +2431,12 @@
 }
 
 .editor-panel--studio-full {
-  max-width: 1320px;
+  /* Keep the scrollport at the page edge, centering content with gutters instead. */
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding-inline: max(24px, calc((100% - 1272px) / 2));
 }
 
 .fullpage-section-head {
@@ -3046,6 +3049,11 @@
   .editor-panel {
     padding: 12px;
     overflow: visible;
+  }
+
+  .editor-panel--studio-full {
+    flex: 0 0 auto;
+    padding-inline: 12px;
   }
 
   .publish-platform-tabs {
