@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import {
   Check,
   ChevronDown,
@@ -27,6 +27,7 @@ import {
   type RadarSource,
 } from "../../../shared/growthEngine"
 import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
+import { focusedRadarPitches } from "../../../shared/radarFocus"
 import {
   addRadarSource,
   deleteRadarSource,
@@ -178,7 +179,10 @@ function buildPitchFromSearchItem(item: RadarFeedItem, idx: number): RadarPitchC
 
 export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadarPanelProps) {
   const formIdPrefix = useId()
-  const [rightView, setRightView] = useState<RightView>("hot")
+  const [rightView, setRightView] = useState<RightView>("pitches")
+  // React loading 状态无法同步阻止初始化扫描与点击扫描重入。
+  const scanInFlight = useRef(false)
+  const sourceVersion = useRef(0)
 
   // 左侧：关注词 & 订阅源
   const [sources, setSources] = useState<RadarSource[]>([])
@@ -236,7 +240,9 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   }, [])
 
   const handleScanPitches = useCallback(async (options: { silent?: boolean; keepTab?: boolean } = {}) => {
-    if (scanning) return
+    if (scanInFlight.current) return
+    scanInFlight.current = true
+    const version = sourceVersion.current
     if (!options.keepTab) setRightView("pitches")
     setScanning(true)
     try {
@@ -244,6 +250,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         Object.entries(aiRequestConfig(loadAIConfig())),
       )
       const res = await scanRadarTopics(aiPayload, autoConfig.autoAgentAnalyze)
+      if (version !== sourceVersion.current) return
       const nextPitches = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
       setPitches(nextPitches)
       setScannedAt(res.scannedAt || new Date().toISOString())
@@ -265,11 +272,13 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         }
       }
     } catch (error: unknown) {
+      if (version === sourceVersion.current) setScanNotice(extractErrorMessage(error, "抓取真实选题失败，请重试"))
       if (!options.silent) toast.error(extractErrorMessage(error, "抓取真实选题失败"))
     } finally {
+      scanInFlight.current = false
       setScanning(false)
     }
-  }, [autoConfig.autoAgentAnalyze, scanning])
+  }, [autoConfig.autoAgentAnalyze])
 
   const handleUpdateAutoConfig = async (patch: Partial<RadarAutoConfig>) => {
     try {
@@ -285,12 +294,15 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     let active = true
     const init = async () => {
       try {
-        const [sourcesRes, pitchesRes, hotRes] = await Promise.all([
-          fetchRadarSources(),
-          fetchRadarPitches(),
-          fetchRadarHotTrends(),
+        const [sourcesResult, pitchesResult, hotResult] = await Promise.allSettled([
+          fetchRadarSources(), fetchRadarPitches(), fetchRadarHotTrends(),
         ])
         if (!active) return
+        if (sourcesResult.status !== "fulfilled" || pitchesResult.status !== "fulfilled") {
+          throw new Error("关注词或选题加载失败，请刷新页面重试")
+        }
+        const sourcesRes = sourcesResult.value
+        const pitchesRes = pitchesResult.value
         setSources(Array.isArray(sourcesRes.sources) ? sourcesRes.sources : [])
         setPresets(Array.isArray(sourcesRes.presets) ? sourcesRes.presets : [])
         setDerivedFromAccount(Boolean(sourcesRes.derivedFromAccount))
@@ -310,11 +322,15 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
           const intervalMs = pitchesRes.autoConfig.intervalMinutes * 60_000
           const lastMs = nextScannedAt ? Date.parse(nextScannedAt) : 0
           if (pitchesRes.autoConfig.enabled && (!nextScannedAt || !Number.isFinite(lastMs) || Date.now() - lastMs >= intervalMs)) {
+            if (scanInFlight.current) return
+            scanInFlight.current = true
+            setScanning(true)
+            const version = sourceVersion.current
             void scanRadarTopics(
               Object.fromEntries(Object.entries(aiRequestConfig(loadAIConfig()))),
               pitchesRes.autoConfig.autoAgentAnalyze,
             ).then(res => {
-              if (!active) return
+              if (!active || version !== sourceVersion.current) return
               const fresh = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
               setPitches(fresh)
               setScannedAt(res.scannedAt || new Date().toISOString())
@@ -323,14 +339,22 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               setAgentAnalyzed(Boolean(res.agentAnalyzed))
               setRagReferences(Array.isArray(res.ragReferences) ? res.ragReferences : [])
               setScanNotice(res.notice || null)
-            }).catch(() => {})
+            }).catch(error => {
+              if (active && version === sourceVersion.current) setScanNotice(extractErrorMessage(error, "自动检索失败，请点击联网抓真料重试"))
+            }).finally(() => {
+              scanInFlight.current = false
+              if (active) setScanning(false)
+            })
           }
         }
 
-        setHotItems(Array.isArray(hotRes.items) ? hotRes.items : [])
-        setHotUpdatedAt(hotRes.updatedAt || null)
+        if (hotResult.status === "fulfilled") {
+          setHotItems(Array.isArray(hotResult.value.items) ? hotResult.value.items : [])
+          setHotUpdatedAt(hotResult.value.updatedAt || null)
+        }
       } catch (error: unknown) {
         if (!active) return
+        setScanNotice(extractErrorMessage(error, "加载选题雷达失败"))
         toast.error(extractErrorMessage(error, "加载选题雷达失败"))
       } finally {
         if (active) setLoadingHot(false)
@@ -353,6 +377,15 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     return () => window.clearInterval(timer)
   }, [autoConfig.enabled, autoConfig.intervalMinutes, handleScanPitches, loadHotTrends])
 
+  const invalidatePitches = () => {
+    sourceVersion.current += 1
+    setPitches([])
+    setScannedAt(null)
+    setUsedKeywords([])
+    setRightView("pitches")
+    setScanNotice("关注词已更新，请点击「联网抓真料」获取新的相关选题")
+  }
+
   const handleAddKeyword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmed = keywordInput.trim()
@@ -370,6 +403,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     try {
       const created = await addRadarSource({ kind: "keyword", name: trimmed, keywords: trimmed })
       setSources(prev => [created, ...prev])
+      invalidatePitches()
       setKeywordInput("")
       toast.success(`已关注「${created.name}」`)
     } catch (error: unknown) {
@@ -395,6 +429,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     try {
       const created = await addRadarSource({ kind: "rss", name, url })
       setSources(prev => [created, ...prev])
+      invalidatePitches()
       setRssName("")
       setRssUrl("")
       setShowRssForm(false)
@@ -421,6 +456,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         ...(preset.keywords ? { keywords: preset.keywords } : {}),
       })
       setSources(prev => [created, ...prev])
+      invalidatePitches()
       toast.success(`已关注「${created.name}」`)
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, "添加关注词失败"))
@@ -435,6 +471,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     try {
       await deleteRadarSource(source.id)
       setSources(prev => prev.filter(item => item.id !== source.id))
+      invalidatePitches()
       toast.info(`已移除「${source.name}」`)
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, "移除失败"))
@@ -498,6 +535,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   const visibleHotItems = platformFilter === "all"
     ? hotItems
     : hotItems.filter(item => item.platform === platformFilter)
+  const visiblePitches = focusedRadarPitches(pitches, sources)
 
   return (
     <section className="trp-root" aria-label="实时热点与选题雷达">
@@ -594,7 +632,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
           <div className="trp-active-block">
             {sources.length === 0 ? (
               <div className="trp-empty-sources">
-                添加你的领域词，点击词条即可实时搜近 7 天新闻；或直接从下方一键加入。
+                添加你的领域词，点击词条即可检索公开报道；也可从下方一键加入。
               </div>
             ) : (
               <ul className="trp-source-list">
@@ -695,7 +733,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               >
                 <Sparkles size={14} aria-hidden="true" />
                 关键词选题
-                {pitches.length > 0 && <span className="trp-view-badge">{pitches.length}</span>}
+                {visiblePitches.length > 0 && <span className="trp-view-badge">{visiblePitches.length}</span>}
               </Button>
             </div>
 
@@ -732,7 +770,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                     variant="brand"
                     type="button"
                     className="trp-head-btn"
-                    disabled={scanning}
+                    disabled={scanning || loadingHot}
                     onClick={() => void handleScanPitches()}
                   >
                     {scanning
@@ -774,7 +812,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                     className="trp-live-search-input"
                     value={searchInput}
                     onChange={e => setSearchInput(e.target.value)}
-                    placeholder="搜任意词近 7 天新闻…"
+                    placeholder="检索关注主题的公开报道…"
                     maxLength={60}
                   />
                   {searchInput && (
@@ -936,12 +974,12 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
             <div className="trp-pitches-stage">
               {scanNotice && <div className="trp-notice-bar">{scanNotice}</div>}
 
-              {scanning ? (
+              {scanning || loadingHot ? (
                 <div className="trp-loading-box">
                   <Loader2 size={18} className="trp-spin" aria-hidden="true" />
                   <span>正在联网搜索关注词、匹配今日热榜并结合账号定位提炼真实切入点…</span>
                 </div>
-              ) : pitches.length === 0 ? (
+              ) : visiblePitches.length === 0 ? (
                 <div className="trp-empty-stage">
                   <p>
                     {sources.length > 0
@@ -970,7 +1008,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                     </div>
                   )}
                   <div className="trp-pitch-list">
-                    {pitches.map((pitch, index) => {
+                    {visiblePitches.map((pitch, index) => {
                       const isExpanded = Boolean(expandedMaterials[pitch.id])
                       const isCreating = creatingId === pitch.id
                       const sourceHref = safeExternalUrl(pitch.sourceUrl)
@@ -995,6 +1033,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                               </div>
                               <h4 className="trp-pitch-title">{pitch.title}</h4>
                               <p className="trp-pitch-diff">{pitch.differentiation}</p>
+                              {pitch.matchedKeyword && <p className="trp-pitch-rag"><strong>关联关注词：</strong>{pitch.matchedKeyword}</p>}
                               {pitch.ragConnection && (
                                 <p className="trp-pitch-rag">
                                   <strong>RAG 知识库联动：</strong>

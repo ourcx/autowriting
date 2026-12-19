@@ -19,6 +19,7 @@ import { createArticleModel } from "./utils/index.ts"
 import { createWritingWebResearch, publicSourceUrl } from "./writingResearch.ts"
 import { fetchLiveHotTrends } from "./radarHotFeeds.ts"
 import { retrieveRelevant } from "./rag.ts"
+import { matchRadarFocus, radarFocusKeywords } from "../shared/radarFocus.ts"
 
 export interface RadarAutoConfig {
   enabled: boolean
@@ -139,47 +140,11 @@ export function loadSavedPitches(userId: string): {
 }
 
 export function extractKeywordsFromSources(sources: RadarSource[]): string[] {
-  const result: string[] = []
-  const seen = new Set<string>()
-  const push = (raw: string) => {
-    const cleaned = raw.trim()
-    if (!cleaned || cleaned.length < 2) return
-    const key = cleaned.toLowerCase()
-    if (seen.has(key)) return
-    seen.add(key)
-    result.push(cleaned)
-  }
-  for (const src of sources) {
-    if (!src.enabled) continue
-    if (src.kind === "keyword") {
-      push(src.name)
-      if (src.keywords) {
-        for (const k of src.keywords.split(/[,，、\s]+/)) push(k)
-      }
-    } else if (src.kind === "benchmark") {
-      if (src.keywords) {
-        for (const k of src.keywords.split(/[,，、]+/)) push(k)
-      } else {
-        push(src.name)
-      }
-    }
-  }
-  return result
+  return radarFocusKeywords(sources)
 }
 
 export function scoreHotTrendMatch(item: HotTrendItem, keywords: string[]): string | null {
-  if (keywords.length === 0) return null
-  const haystack = `${item.title} ${item.summary} ${item.tag || ""}`.toLowerCase()
-  for (const kw of keywords) {
-    const lower = kw.toLowerCase()
-    if (haystack.includes(lower)) return kw
-    if (lower.length >= 4) {
-      const head = lower.slice(0, 2)
-      const tail = lower.slice(-2)
-      if (haystack.includes(head) && haystack.includes(tail)) return kw
-    }
-  }
-  return null
+  return matchRadarFocus(`${item.title} ${item.summary} ${item.tag || ""}`, keywords)
 }
 
 export function hotTrendToFeedItem(item: HotTrendItem, matchedKeyword?: string): RadarFeedItem {
@@ -259,7 +224,7 @@ export async function runRadarScanForUser(params: {
     const inferredKeywords = userKeywords.length > 0
       ? []
       : inferAccountTopicKeywords(profile, existingArticles, 3)
-    const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferredKeywords).slice(0, 4)
+    const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferredKeywords).slice(0, 20)
 
     const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
     const research = createWritingWebResearch(cfg)
@@ -267,40 +232,44 @@ export async function runRadarScanForUser(params: {
     const searchFn = research.search
     const searchJob = async (): Promise<RadarFeedItem[]> => {
       if (!searchFn || activeKeywords.length === 0) return []
-      const settled = await Promise.allSettled(
-        activeKeywords.slice(0, 3).map(async keyword => {
-          const controller = new AbortController()
-          const timer = setTimeout(() => controller.abort(), 8_500)
-          try {
-            const rows = await searchFn(`${keyword} 最新 热点`, controller.signal)
-            return rows.flatMap<RadarFeedItem>(row => {
-              const safeUrl = publicSourceUrl(row.url)
-              const title = (row.title || "").replace(/\s+/g, " ").trim()
-              if (!title || !safeUrl) return []
-              let hostName = (row.source || "").trim()
-              if (!hostName) {
-                try {
-                  hostName = new URL(safeUrl).hostname
-                } catch {
-                  hostName = "全网检索"
-                }
+      const fetchKeyword = async (keyword: string): Promise<RadarFeedItem[]> => {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 8_500)
+        try {
+          const rows = await searchFn(`${keyword} 最新 热点`, controller.signal)
+          return rows.flatMap<RadarFeedItem>(row => {
+            const safeUrl = publicSourceUrl(row.url)
+            const title = (row.title || "").replace(/\s+/g, " ").trim()
+            if (!title || !safeUrl) return []
+            let hostName = (row.source || "").trim()
+            if (!hostName) {
+              try {
+                hostName = new URL(safeUrl).hostname
+              } catch {
+                hostName = "全网检索"
               }
-              return [{
-                sourceName: hostName,
-                title: title.slice(0, 120),
-                link: safeUrl,
-                summary: (row.snippet || "").replace(/\s+/g, " ").trim().slice(0, 260),
-                publishedAt: row.datePublished || new Date().toISOString(),
-                origin: "web_search",
-                matchedKeyword: keyword,
-              }]
-            })
-          } finally {
-            clearTimeout(timer)
-          }
-        }),
-      )
-      return settled.flatMap(entry => (entry.status === "fulfilled" ? entry.value : []))
+            }
+            return [{
+              sourceName: hostName,
+              title: title.slice(0, 120),
+              link: safeUrl,
+              summary: (row.snippet || "").replace(/\s+/g, " ").trim().slice(0, 260),
+              publishedAt: row.datePublished || "",
+              origin: "web_search",
+              matchedKeyword: keyword,
+            }]
+          })
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      const rows: RadarFeedItem[] = []
+      // 覆盖所有关注词，但最多六个搜索并发，避免新词挤掉旧词或瞬时打满搜索配额。
+      for (let offset = 0; offset < activeKeywords.length; offset += 6) {
+        const settled = await Promise.allSettled(activeKeywords.slice(offset, offset + 6).map(fetchKeyword))
+        rows.push(...settled.flatMap(entry => entry.status === "fulfilled" ? entry.value : []))
+      }
+      return rows
     }
 
     const rssSources = sources.filter(s => s.kind === "rss" && s.url).slice(0, 8)
@@ -326,10 +295,21 @@ export async function runRadarScanForUser(params: {
       }
     }
 
-    const primaryClues = [...webSearchItems, ...matchedHotItems, ...rssItems]
-    const allRealClues = primaryClues.length >= 3
-      ? primaryClues
-      : [...primaryClues, ...fallbackHotItems]
+    // 检索词标签不等于内容真正相关，搜索结果仍需按标题和摘要匹配。
+    const relevantSearchItems = activeKeywords.length > 0
+      ? webSearchItems.flatMap(item => {
+        const matchedKeyword = matchRadarFocus(`${item.title} ${item.summary}`, activeKeywords)
+        return matchedKeyword ? [{ ...item, matchedKeyword }] : []
+      })
+      : webSearchItems
+    const primaryClues = [...relevantSearchItems, ...matchedHotItems, ...rssItems]
+    const hasFocus = activeKeywords.length > 0 || rssSources.length > 0
+    const allRealClues = (hasFocus ? primaryClues : [...primaryClues, ...fallbackHotItems])
+      .sort((left, right) => {
+        const titleRelevance = (item: RadarFeedItem) => matchRadarFocus(item.title, activeKeywords)?.length || 0
+        return titleRelevance(right) - titleRelevance(left)
+          || (Date.parse(right.publishedAt) || 0) - (Date.parse(left.publishedAt) || 0)
+      })
 
     // 2. RAG 检索知识库中与当前关注词 & 热点线索相关的历史文章和素材
     let ragReferences: RadarRagReference[] = []
@@ -375,9 +355,11 @@ export async function runRadarScanForUser(params: {
 
     let notice: string | undefined
     if (allRealClues.length === 0) {
-      notice = "暂未抓取到外部真实热点，请检查服务器外网连通性或联网搜索配置。"
-    } else if (primaryClues.length === 0 && activeKeywords.length > 0 && !research.search) {
-      notice = `尚未配置联网搜索，已展示今日全网实时热榜真实线索（当前关注词：${activeKeywords.join("、")}）。`
+      notice = hasFocus
+        ? `没有找到与${activeKeywords.length ? `「${activeKeywords.join("、")}」` : "订阅源"}相关的真实线索；不会用无关热榜补位。${research.search ? "可调整关注词或查看全网热榜。" : "请在 AI 平台配置中开启联网搜索，或添加 RSS 订阅。"}`
+        : "暂未抓取到外部真实热点，请检查服务器外网连通性或联网搜索配置。"
+    } else if (hasFocus && !research.search && activeKeywords.length > 0) {
+      notice = "尚未配置联网搜索，当前仅展示命中关注词的热榜或 RSS 线索；开启搜索后可扩大检索范围。"
     }
 
     // 3. Dashy (dsh) Agent 自动分析：结合真实外部线索 + RAG 知识库沉淀，提炼差异化切入点
@@ -399,6 +381,7 @@ export async function runRadarScanForUser(params: {
         const prompt = [
           `你是 Dashy（dsh）智能编辑部 Agent 主编。请结合「今日全网真实热点线索」与「创作者 RAG 知识库历史素材」，挑选最值得写的 ${targetCount} 条，给出说人话、有具体落点、能衔接历史沉淀的写作切入建议。`,
           "严格禁止：禁止编造不在线索里的事件、禁止套用「这3个共识已过时」「别只看热闹」「普通人如何借势」这类空洞模板标题、禁止 emoji。",
+          "每条 differentiation 必须回答：和哪个关注词有关、读者遇到什么具体问题、建议核实什么材料；不要只写‘值得关注’或‘带来启示’。没有材料证实的结论只能作为待调查的问题。",
           `创作者真实历史文章参考：${existingTitles.slice(0, 10).join("；") || "暂无"}`,
           profile.audience ? `目标读者：${profile.audience}` : "",
           activeKeywords.length > 0 ? `用户当前关注词：${activeKeywords.join("、")}` : "",
