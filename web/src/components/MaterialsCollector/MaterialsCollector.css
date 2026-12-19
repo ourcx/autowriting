@@ -765,8 +765,6 @@
   border-top: 1px solid var(--color-hairline-soft);
   background: var(--neutral-50);
   padding: 12px 14px;
-  max-height: 320px;
-  overflow-y: auto;
 }
 
 .mc-item-pre {
