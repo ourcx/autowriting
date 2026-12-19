@@ -91,18 +91,18 @@ const ICONS: Record<ToastType, React.ReactNode> = {
   info:    <Info size={16} />,
 }
 
+const MAX_TOASTS = 3
+
 export default function ToastProvider() {
   const [toasts, setToasts]     = useState<ToastItem[]>([])
   const [confirms, setConfirms] = useState<ConfirmItem[]>([])
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
 
   const removeToast = useCallback((id: number) => {
-    setToasts(prev => prev.map(t =>
-      t.id === id ? { ...t, _exiting: true } as ToastItem & { _exiting: boolean } : t
-    ))
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id))
-    }, 300)
+    const timer = timers.current.get(id)
+    if (timer !== undefined) clearTimeout(timer)
+    timers.current.delete(id)
+    setToasts(prev => prev.filter(t => t.id !== id))
   }, [])
 
   const addToast = useCallback((e: ToastEvent) => {
@@ -112,13 +112,36 @@ export default function ToastProvider() {
       duration: e.duration ?? 2500,
       action: e.action,
     }
-    setToasts(prev => [...prev, item])
-    // duration=0 时不自动消失
-    if (item.duration > 0) {
-      const t = setTimeout(() => removeToast(id), item.duration)
-      timers.current.set(id, t)
+    setToasts(prev => {
+      // 无操作的重复通知防重；不同操作回调不能合并，以免丢失用户操作。
+      const duplicate = prev.some(t =>
+        t.type === item.type && t.message === item.message &&
+        t.action?.label === item.action?.label && t.action?.onClick === item.action?.onClick
+      )
+      if (duplicate) return prev
+      if (prev.length < MAX_TOASTS) return [...prev, item]
+      // 优先腾出自动消失通知的位置，避免普通提示挤走永久错误。
+      const expiringIndex = prev.findIndex(t => t.duration > 0)
+      const removeIndex = expiringIndex >= 0 ? expiringIndex : 0
+      return [...prev.filter((_, index) => index !== removeIndex), item]
+    })
+  }, [])
+
+  useEffect(() => {
+    const activeIds = new Set(toasts.map(t => t.id))
+    for (const [id, timer] of timers.current) {
+      if (!activeIds.has(id)) {
+        clearTimeout(timer)
+        timers.current.delete(id)
+      }
     }
-  }, [removeToast])
+    for (const item of toasts) {
+      // duration=0 时不自动消失；已有计时不因其他通知或防重而重置。
+      if (item.duration > 0 && !timers.current.has(item.id)) {
+        timers.current.set(item.id, setTimeout(() => removeToast(item.id), item.duration))
+      }
+    }
+  }, [toasts, removeToast])
 
   const addConfirm = useCallback((e: ConfirmEvent) => {
     const id = ++_idSeq
@@ -128,9 +151,12 @@ export default function ToastProvider() {
   useEffect(() => {
     _toastDispatch  = addToast
     _confirmDispatch = addConfirm
+    const activeTimers = timers.current
     return () => {
       _toastDispatch  = null
       _confirmDispatch = null
+      for (const timer of activeTimers.values()) clearTimeout(timer)
+      activeTimers.clear()
     }
   }, [addToast, addConfirm])
 
@@ -157,12 +183,12 @@ export default function ToastProvider() {
             {t.action && (
               <Button variant="plain"
                 className="toast-action"
-                onClick={() => { t.action!.onClick(); removeToast(t.id) }}
+                onClick={() => { t.action?.onClick(); removeToast(t.id) }}
               >
                 {t.action.label}
               </Button>
             )}
-            <Button variant="plain" className="toast-close" onClick={e => { e.stopPropagation(); removeToast(t.id) }}>
+            <Button variant="plain" className="toast-close" aria-label="关闭通知" onClick={e => { e.stopPropagation(); removeToast(t.id) }}>
               <X size={13} />
             </Button>
           </div>
