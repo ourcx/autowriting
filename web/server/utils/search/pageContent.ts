@@ -8,7 +8,10 @@ const MAIN_SELECTORS = [
   "#js_content", ".rich_media_content", "#vsb_content", ".v_news_content",
   "[itemprop='articleBody']", "#text_content", "#wza_content", ".article-content",
   ".article_content", ".post-content", ".entry-content", ".news-content",
-  ".detail-content", ".content-detail", ".dy-article", "article", "main", "[role='main']",
+  ".detail-content", ".content-detail", ".dy-article",
+  // 常见中文新闻站正文容器
+  ".left_zw", "#artibody", ".post_body", ".TRS_Editor", "#zoom",
+  "article", "main", "[role='main']",
 ]
 const NOISE_SELECTOR = [
   "script", "style", "noscript", "template", "iframe", "canvas", "svg", "video", "audio",
@@ -118,5 +121,30 @@ export function extractReadablePage(html: string, articleUrl: string, fullText =
   candidates.sort((left, right) => right.score - left.score || right.quality.textLength - left.quality.textLength)
   const best = candidates[0]
   if (best) return { title: pageTitle(html), text: fullText ? best.text : best.text.slice(0, 24_000), selector: best.selector, quality: best.quality }
+  const dense = densestParagraphContainer(html, articleUrl)
+  if (dense) return { title: pageTitle(html), text: fullText ? dense.text : dense.text.slice(0, 24_000), selector: "paragraph-density", quality: dense.quality }
   return { title: pageTitle(html), text: "", selector: "", quality: assessPageText("") }
+}
+
+/** 没有语义容器时，取直接包含最多正文段落的元素。 */
+function densestParagraphContainer(html: string, articleUrl: string): { text: string; quality: PageTextQuality } | null {
+  const $ = load(html)
+  $(NOISE_SELECTOR).remove()
+  const totals = new Map<ReturnType<typeof $>[number], number>()
+  $("p").each((_index, paragraph) => {
+    const node = $(paragraph)
+    const length = node.text().replace(/\s/g, "").length - node.find("a").text().replace(/\s/g, "").length
+    if (length < 24) return
+    const parent = node.parent().get(0)
+    if (parent) totals.set(parent, (totals.get(parent) || 0) + length)
+  })
+  let bestNode: ReturnType<typeof $>[number] | null = null
+  let bestTotal = 0
+  for (const [node, total] of totals) {
+    if (total > bestTotal) { bestNode = node; bestTotal = total }
+  }
+  if (!bestNode || bestTotal < 180) return null
+  const text = toMarkdown($(bestNode).html() || "", articleUrl)
+  const quality = assessPageText(text)
+  return quality.usable ? { text, quality } : null
 }
