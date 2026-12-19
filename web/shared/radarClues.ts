@@ -144,7 +144,11 @@ function formatDay(raw: string | undefined): string {
 
 /** 正文第一段像样的叙述，用作没有 AI 时的事件摘要。 */
 export function leadParagraph(body: string, maxChars = 140): string {
-  const lines = body.split(/\n+/).map(line => line.replace(/^[#>*\-\s]+/, "").trim())
+  const lines = body.split(/\n+/).map(line => line
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^[#>*\-\s]+/, "")
+    .trim())
   const lead = lines.find(line => (line.match(/[\u4e00-\u9fa5]/g) || []).length >= 30 && /[。！？；]/.test(line))
     || lines.find(line => (line.match(/[\u4e00-\u9fa5]/g) || []).length >= 30)
     || ""

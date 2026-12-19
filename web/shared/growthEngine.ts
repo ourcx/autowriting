@@ -144,7 +144,7 @@ const TOPIC_STOPWORDS = new Set([
 const DOMAIN_ENTITY_PATTERN =
   /(?:[\u4e00-\u9fa5]{0,2}(?:大学|学院)|(?:高校|校园|大学生|研究生|考研|保研|留学|实习|求职|就业|职场|副业|理财|楼市|房价|教育|育儿|亲子|婚姻|心理|健康|消费|创业|自媒体|大模型|人工智能|电动车|新能源|出海|外贸|芯片|医疗|养老|旅游)|(?:AI|DeepSeek|ChatGPT|OpenAI|Claude|小红书|微信|抖音|B站|知乎))/g
 
-const VERB_PREFIX_STOP = /[上去了在到的和与给从向打看听爱想说做让把被]/
+const VERB_PREFIX_STOP = /[上去了在到的和与给从向打看听爱想说做让把被这那哪所该本某每]/
 
 function cleanKeywordCandidate(raw: string): string {
   const trimmed = raw

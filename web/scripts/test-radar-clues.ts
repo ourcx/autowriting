@@ -12,6 +12,7 @@ import {
   quoteAppearsInBody,
   type ReadRadarClue,
 } from "../shared/radarClues.ts"
+import { extractReadablePage } from "../server/utils/search/pageContent.ts"
 
 const NOW = Date.parse("2026-12-19T12:00:00+08:00")
 
@@ -67,7 +68,17 @@ describe("radar clue screening", () => {
 })
 
 describe("radar pitch building", () => {
+  it("reads article text from news pages without a known content container", () => {
+    const paragraphs = body.split("\n").map(line => `<p>${line}</p>`).join("")
+    const html = `<html><head><title>t</title></head><body><div class="nav"><a href="/">首页</a></div><div class="zw_box">${paragraphs}</div><div class="foot"><p>版权所有</p></div></body></html>`
+    const page = extractReadablePage(html, "https://news.example.com/a.html", true)
+    assert.equal(page.selector, "paragraph-density")
+    assert.match(page.text, /教务处负责人表示/)
+    assert.ok(!page.text.includes("版权所有"))
+  })
   it("builds an unanalysed clue card that carries the article body", () => {
+    const linked = buildReadCluePitch(clue({ body: `[中新网](https://www.chinanews.com.cn/)${body}` }), 0)
+    assert.ok(!linked.differentiation.includes("]("), "摘要里不能带 Markdown 链接")
     const card = buildReadCluePitch(clue(), 0, "2026-12-19T00:00:00.000Z")
     assert.equal(card.bodyRead, true)
     assert.equal(card.agentAnalyzed, false)
