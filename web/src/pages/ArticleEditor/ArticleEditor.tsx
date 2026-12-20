@@ -3,6 +3,7 @@ import Button from "../../components/Button/Button"
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { toast } from '../../components/Toast/Toast'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import posthog from 'posthog-js'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -628,6 +629,7 @@ export default function ArticleEditor() {
       setMaterialsSubView('library')
       setRightTab('materials')
       setMobilePane('right')
+      posthog.capture('article_outline_generated')
       toast.success('大纲已生成，请在右侧素材区确认后追加')
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : '生成大纲失败')
@@ -683,6 +685,7 @@ export default function ArticleEditor() {
       openArticleOnLeft('wechat')
     }
 
+    posthog.capture('article_generated', { platforms })
     const msg = platforms === 'wechat'
       ? '公众号文章已生成'
       : platforms === 'toutiao'

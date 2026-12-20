@@ -1,5 +1,6 @@
 /** Official DeepSeek application APIs. No automatic retries: tools may already be billed. */
 import { assertPublicHttpUrl } from './networkPolicy.ts'
+import { trackGeneration } from '../posthogAi.ts'
 
 export interface DeepSeekConfig {
   enabled: boolean
@@ -176,7 +177,7 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
     if (data.error) throw new DeepSeekError('DeepSeek 未能完成请求；未自动重试，以避免重复计费')
     return data
   }
-  async function complete(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number) {
+  async function completeUntracked(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number) {
     // 审核在模型生成结束后才完成，调用方只接收审核通过的完整正文或合法工具调用。
     const hasTools = Array.isArray(body.tools) && body.tools.length > 0
     const hasFunctionTools = hasTools && (body.tools as Array<Record<string, unknown>>).some(tool => tool?.type === 'function')
@@ -226,6 +227,19 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
       finishReason: 'stop' as const,
       usage: object(data.usage),
     }
+  }
+  /** 所有 DeepSeek chat/completions 调用（文章流程与 /api/deepseek 对话）统一在此上报 $ai_generation */
+  function complete(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number) {
+    return trackGeneration(
+      { provider: 'deepseek', model: DEEPSEEK_MODEL, body },
+      () => completeUntracked(body, signal, timeoutMs),
+      result => ({
+        output: [{ role: 'assistant', content: result.content, ...(result.toolCalls.length ? { tool_calls: result.toolCalls } : {}) }],
+        inputTokens: typeof result.usage.prompt_tokens === 'number' ? result.usage.prompt_tokens : undefined,
+        outputTokens: typeof result.usage.completion_tokens === 'number' ? result.usage.completion_tokens : undefined,
+        stopReason: result.finishReason,
+      }),
+    )
   }
 
   return {

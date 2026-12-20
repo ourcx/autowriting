@@ -12,6 +12,7 @@ import { findUserById, findUserByUsername, touchUserActivity } from "./db.ts"
 import { logger } from "./logger.ts"
 import { JWT_SECRET } from "./routes/auth.ts"
 import { bindBrowserModelSession } from "./browserModel.ts"
+import { runWithAiTrace } from "./posthogAi.ts"
 import type { AuthedRequest } from "./types.ts"
 
 const AGENT_ROUTE_ALLOWLIST = [
@@ -70,7 +71,7 @@ function authenticateAgent(req: AuthedRequest, res: Response, next: NextFunction
   }
   req.authType = "agent"
   req.user = { id: user.id, username: user.username, role: user.role }
-  next()
+  runWithAiTrace(user.id, req.originalUrl, next)
   return true
 }
 
@@ -99,7 +100,7 @@ export function authMiddleware(req: AuthedRequest, res: Response, next: NextFunc
     req.authType = "jwt"
     req.user = { id: user.id, username: user.username, role: user.role as "admin" | "user" }
     touchUserActivity(user.id)
-    bindBrowserModelSession(req, res, next)
+    runWithAiTrace(user.id, req.originalUrl, () => bindBrowserModelSession(req, res, next))
   } catch {
     res.status(401).json({ error: "Token 无效或已过期，请重新登录" })
   }
