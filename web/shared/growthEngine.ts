@@ -62,6 +62,10 @@ export interface RadarPitchCard {
   keyFacts?: string[]
   /** 读者最想知道的问题，即文章要回答的问题。 */
   readerQuestion?: string
+  /** 和当前账号的契合度，1-5。 */
+  fitScore?: number
+  /** 为什么适合（或不太适合）这个账号。 */
+  fitReason?: string
 }
 
 export interface DistilledRuleItem {

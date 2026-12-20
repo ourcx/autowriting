@@ -862,6 +862,24 @@
   line-height: 1.5;
 }
 
+.trp-fit-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--rounded-xs);
+  background: var(--neutral-100);
+  color: var(--color-body);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.trp-fit-badge.is-fit-4,
+.trp-fit-badge.is-fit-5 {
+  background: var(--brand-600);
+  color: #ffffff;
+}
+
 .trp-funnel {
   margin-left: auto;
   color: var(--color-muted);

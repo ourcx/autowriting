@@ -10,6 +10,7 @@ import {
   numbersGroundedInBody,
   parseRadarAgentReply,
   quoteAppearsInBody,
+  rankPitchesByFit,
   type ReadRadarClue,
 } from "../shared/radarClues.ts"
 import { extractReadablePage } from "../server/utils/search/pageContent.ts"
@@ -139,6 +140,26 @@ describe("radar pitch building", () => {
     assert.equal(result.pitches.length, 1)
     assert.equal(result.pitches[0].bodyRead, false)
     assert.deepEqual(result.pitches[0].keyFacts, ["各招60人"])
+  })
+
+  it("gives the model the account's top articles and ranks pitches by fit", () => {
+    const prompt = buildRadarAgentPrompt({ clues: [clue()], keywords: ["广州大学"], existingTitles: [], persona: "广大校园号",
+      topArticles: [{ title: "广州大学商中回归", reads: 16281 }], medianReads: 1299 })
+    assert.match(prompt, /账号定位：广大校园号/)
+    assert.match(prompt, /《广州大学商中回归》16281 阅读/)
+    assert.match(prompt, /中位数 1299/)
+    assert.match(prompt, /fitScore/)
+    const clues = [clue(), clue({ title: "二", link: "https://news.example.com/2" }), clue({ title: "三", link: "https://news.example.com/3" })]
+    const rawText = JSON.stringify([
+      { sourceIndex: 1, event: "广州大学转专业改为一年两次", title: "低分", angle: "a", readerQuestion: "q", fitScore: 2, fitReason: "太泛",
+        facts: [{ text: "一年两次", quote: "转专业申请窗口从每年一次增加到两次" }] },
+      { sourceIndex: 2, event: "广州大学转专业改为一年两次", title: "高分", angle: "a", readerQuestion: "q", fitScore: 9, fitReason: "和商中同一批读者",
+        facts: [] },
+    ])
+    const parsed = parseRadarAgentReply({ rawText, clues, existingTitles: new Set() })
+    assert.equal(parsed.byIndex.get(1)?.fitScore, 5, "超出范围的分数要截到 5")
+    const cards = clues.map((item, index) => parsed.byIndex.get(index) || buildReadCluePitch(item, index))
+    assert.deepEqual(rankPitchesByFit(cards).map(card => card.title), ["高分", "低分", "三"])
   })
 
   it("keeps a model pitch whose quotes all fail, just without facts", () => {

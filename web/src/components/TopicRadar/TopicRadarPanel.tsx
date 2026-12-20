@@ -1022,6 +1022,11 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                             <div className="trp-pitch-main">
                               <div className="trp-pitch-meta-row">
                                 <span className="trp-pitch-index">{String(index + 1).padStart(2, "0")}</span>
+                                {isPitch && typeof pitch.fitScore === "number" && (
+                                  <span className={`trp-fit-badge is-fit-${pitch.fitScore}`} title="和你账号的契合度">
+                                    {pitch.fitScore >= 4 ? "值得做" : pitch.fitScore === 3 ? "可以做" : "不太对口"} · {pitch.fitScore}/5
+                                  </span>
+                                )}
                                 {isPitch
                                   ? <span className="trp-angle-badge">{pitch.angle}</span>
                                   : <span className="trp-origin-tag">{pitch.bodyRead === false ? "搜索摘要 · 未提炼" : "原文报道 · 未提炼"}</span>}
@@ -1037,6 +1042,12 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                                     <div className="trp-pitch-fact-row">
                                       <dt>发生了什么</dt>
                                       <dd>{pitch.event}</dd>
+                                    </div>
+                                  )}
+                                  {pitch.fitReason && (
+                                    <div className="trp-pitch-fact-row">
+                                      <dt>适合你吗</dt>
+                                      <dd>{pitch.fitReason}</dd>
                                     </div>
                                   )}
                                   {pitch.readerQuestion && (

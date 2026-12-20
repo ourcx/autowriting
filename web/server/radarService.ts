@@ -19,6 +19,8 @@ import {
   isSearchPageUrl,
   parseClueDate,
   parseRadarAgentReply,
+  rankPitchesByFit,
+  type AccountTopArticle,
   type ReadRadarClue,
 } from "../shared/radarClues.ts"
 import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
@@ -27,6 +29,8 @@ import { createArticleModel } from "./utils/index.ts"
 import { createWritingWebResearch, publicSourceUrl } from "./writingResearch.ts"
 import { fetchLiveHotTrends } from "./radarHotFeeds.ts"
 import { matchRadarFocus, radarFocusKeywords } from "../shared/radarFocus.ts"
+import { getWechatAnalyticsSnapshots } from "./wechatAnalyticsStore.ts"
+import { rankWechatArticles } from "../shared/wechatAnalytics.ts"
 
 export interface RadarAutoConfig {
   enabled: boolean
@@ -258,6 +262,24 @@ const MAX_CARDS = 10
 const READ_TIMEOUT_MS = 12_000
 const MODEL_TIMEOUT_MS = 40_000
 
+/** 公众号后台阅读最高的文章，用来判断什么线索适合这个号。读取失败时返回空。 */
+export function loadAccountPerformance(userId: string): { topArticles: AccountTopArticle[]; medianReads: number } {
+  try {
+    const latest = getWechatAnalyticsSnapshots(userId)[0]
+    if (!latest) return { topArticles: [], medianReads: 0 }
+    const ranked = rankWechatArticles(latest).filter(article => article.reads > 0)
+    const reads = ranked.map(article => article.reads).sort((a, b) => a - b)
+    const mid = Math.floor(reads.length / 2)
+    const medianReads = !reads.length ? 0 : reads.length % 2 ? reads[mid] : Math.round((reads[mid - 1] + reads[mid]) / 2)
+    return { topArticles: ranked.slice(0, 6).map(article => ({ title: article.title, reads: article.reads })), medianReads }
+  } catch (error: unknown) {
+    logger.warn("TOPIC_RADAR", "读取公众号表现数据失败，选题不参考阅读数据", {
+      userId, error: error instanceof Error ? error.message : String(error),
+    })
+    return { topArticles: [], medianReads: 0 }
+  }
+}
+
 function emptyFunnel(): RadarFunnel {
   return { found: 0, screenedOut: 0, stale: 0, unreadable: 0, read: 0, skippedByAgent: 0, pitched: 0 }
 }
@@ -412,9 +434,15 @@ export async function runRadarScanForUser(params: {
     const shouldRunAgent = params.useAgent !== false && clues.length > 0 && hasArticleApiKey(cfg)
     if (shouldRunAgent) {
       try {
+        const account = loadAccountPerformance(userId)
+        const persona = [profile.persona.accountName, profile.persona.accountInfo, profile.persona.expertise]
+          .map(text => text.trim()).filter(Boolean).join("；").slice(0, 200)
         const { complete } = createArticleModel(cfg)
         const reply = await complete({
-          messages: [{ role: "user", content: buildRadarAgentPrompt({ clues, audience: profile.audience, keywords: activeKeywords, existingTitles }) }],
+          messages: [{ role: "user", content: buildRadarAgentPrompt({
+            clues, audience: profile.audience, persona, keywords: activeKeywords, existingTitles,
+            topArticles: account.topArticles, medianReads: account.medianReads,
+          }) }],
           temperature: 0.4,
           stream: false,
         }, 1, MODEL_TIMEOUT_MS)
@@ -425,7 +453,7 @@ export async function runRadarScanForUser(params: {
           limit: clues.length,
         })
         // AI 没提炼成功的条目保留原始线索卡，不会消失。
-        pitches = clues.map((clue, index) => parsed.byIndex.get(index) || pitches[index])
+        pitches = rankPitchesByFit(clues.map((clue, index) => parsed.byIndex.get(index) || pitches[index]))
         agentAnalyzed = parsed.byIndex.size > 0
         funnel.skippedByAgent = clues.length - parsed.byIndex.size
       } catch (aiErr: unknown) {
