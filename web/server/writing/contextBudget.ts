@@ -25,27 +25,27 @@ export interface WritingContextBudget {
 }
 
 export const DEFAULT_WRITING_BUDGET: WritingContextBudget = {
-  maxStyleExampleChars: 1400,
-  maxStyleExamplesTotal: 3600,
-  maxDecisionEvidencePerSource: 3200,
-  maxDecisionMaterialsChars: 9000,
-  maxFinalEvidencePerSource: 12000,
-  maxFinalEvidenceTotal: 28000,
-  maxFactCheckContextChars: 18000,
+  maxStyleExampleChars: 1100,
+  maxStyleExamplesTotal: 2800,
+  maxDecisionEvidencePerSource: 2400,
+  maxDecisionMaterialsChars: 8000,
+  maxFinalEvidencePerSource: 6000,
+  maxFinalEvidenceTotal: 14000,
+  maxFactCheckContextChars: 16000,
 }
 
 /**
  * 1M 上下文前沿模型（如 DeepSeek V4.1-Flash-1214 / Gemini 2.5+ / GPT-5）专用预算：
- * 充分利用 CED 架构极低 KV-Cache 成本与超大窗口，完整保留财报表格、长报告与多源对照细节。
+ * 在保持长文细节的同时主动控制成稿期外部网页总字数，避免注意力稀释导致文章发散、套话增多。
  */
 export const FRONTIER_1M_WRITING_BUDGET: WritingContextBudget = {
-  maxStyleExampleChars: 2200,
-  maxStyleExamplesTotal: 5600,
-  maxDecisionEvidencePerSource: 6400,
-  maxDecisionMaterialsChars: 18000,
-  maxFinalEvidencePerSource: 24000,
-  maxFinalEvidenceTotal: 64000,
-  maxFactCheckContextChars: 36000,
+  maxStyleExampleChars: 1400,
+  maxStyleExamplesTotal: 3600,
+  maxDecisionEvidencePerSource: 3600,
+  maxDecisionMaterialsChars: 12000,
+  maxFinalEvidencePerSource: 9000,
+  maxFinalEvidenceTotal: 22000,
+  maxFactCheckContextChars: 24000,
 }
 
 export function resolveWritingBudget(capabilities?: ModelCapabilities): WritingContextBudget {
@@ -124,13 +124,76 @@ export function condenseStyleExamples(
   return result
 }
 
+function extractRelevanceTerms(queryHint?: string): string[] {
+  if (!queryHint) return []
+  const matches = queryHint.match(/[\u4e00-\u9fff]{2,8}|[A-Za-z0-9][A-Za-z0-9._-]{1,24}/g) || []
+  const stop = new Set(["文章", "深度", "评论", "观察", "分析", "写作", "任务", "素材", "可以", "如何", "什么", "为什么", "我们", "一个", "以及", "关于"])
+  const unique: string[] = []
+  for (const term of matches) {
+    const clean = term.toLowerCase()
+    if (stop.has(clean) || unique.includes(clean)) continue
+    unique.push(clean)
+    if (unique.length >= 16) break
+  }
+  return unique
+}
+
+function scoreParagraphSignal(paragraph: string, terms: readonly string[]): number {
+  const lower = paragraph.toLowerCase()
+  let score = 0
+  for (const term of terms) {
+    if (lower.includes(term)) score += 3
+  }
+  if (/\d+(?:\.\d+)?%|\d{4}年|\d+(?:万|亿|元|美元|小时|倍|台|家|人)/.test(paragraph)) score += 2
+  if (/[“「『][^”」』]{4,}[”」』]/.test(paragraph)) score += 2
+  if (paragraph.length >= 40 && paragraph.length <= 420) score += 1
+  return score
+}
+
 /**
- * 裁剪网页正文集合，使每篇及总量都在预算内，同时保留头部和关键事实段（返回文本仍为连续可切片文本）。
+ * 裁剪网页正文集合，使每篇及总量都在预算内。
+ * 提供 queryHint 时优先保留开头段落 + 与任务最相关且含具体数据/引语的高信号段落（按原文顺序拼接），
+ * 避免直接硬截断丢掉正文后半段的关键数据。
  */
-export function budgetSourceText(text: string, maxChars: number): string {
+export function budgetSourceText(text: string, maxChars: number, queryHint?: string): string {
   const normalized = text.trim()
   if (maxChars <= 0 || normalized.length <= maxChars) return normalized
-  return `${normalized.slice(0, maxChars).trimEnd()}\n…（后文已按预算截断）`
+  const paragraphs = normalized.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+  const terms = extractRelevanceTerms(queryHint)
+  if (paragraphs.length < 5 || !terms.length) {
+    return `${normalized.slice(0, maxChars).trimEnd()}\n…（后文已按预算截断）`
+  }
+
+  const chosen = new Set<number>([0])
+  let used = paragraphs[0].length
+  if (paragraphs[1] && used + paragraphs[1].length + 2 <= maxChars * 0.45) {
+    chosen.add(1)
+    used += paragraphs[1].length + 2
+  }
+
+  const ranked = paragraphs
+    .map((paragraph, index) => ({ index, paragraph, score: scoreParagraphSignal(paragraph, terms) }))
+    .filter(item => !chosen.has(item.index))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+
+  for (const item of ranked) {
+    const addition = item.paragraph.length + 2
+    if (used + addition > maxChars) continue
+    chosen.add(item.index)
+    used += addition
+    if (used >= maxChars * 0.92) break
+  }
+
+  const ordered = [...chosen].sort((a, b) => a - b)
+  const pieces: string[] = []
+  let prev = -1
+  for (const idx of ordered) {
+    if (prev >= 0 && idx > prev + 1) pieces.push("…")
+    pieces.push(paragraphs[idx])
+    prev = idx
+  }
+  const merged = pieces.join("\n\n").trim()
+  return merged.length <= maxChars ? merged : `${merged.slice(0, maxChars).trimEnd()}\n…（后文已按预算截断）`
 }
 
 /**

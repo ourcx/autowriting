@@ -180,13 +180,16 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
     // 审核在模型生成结束后才完成，调用方只接收审核通过的完整正文或合法工具调用。
     const hasTools = Array.isArray(body.tools) && body.tools.length > 0
     const hasFunctionTools = hasTools && (body.tools as Array<Record<string, unknown>>).some(tool => tool?.type === 'function')
+    const requestedModel = typeof body.model === 'string' && /^deepseek-[\w.-]+$/i.test(body.model.trim())
+      ? body.model.trim()
+      : DEEPSEEK_MODEL
     const data = await json('/chat/completions', {
       messages: body.messages,
       temperature: body.temperature,
       ...(hasTools ? { tools: body.tools } : {}),
       ...(hasFunctionTools && body.parallel_tool_calls !== false ? { parallel_tool_calls: true } : {}),
       ...(hasFunctionTools && body.tool_choice !== undefined ? { tool_choice: body.tool_choice } : {}),
-      model: DEEPSEEK_MODEL,
+      model: requestedModel,
       thinking: { type: body.thinking === true ? 'enabled' : 'disabled' },
       safety_check: { level: 'high' },
       stream: false,

@@ -6,6 +6,7 @@ import {
   createGenerationCandidates, extractErrorMessage, fetchGenerationCandidates,
   streamGenerationCandidate,
 } from "../../utils/apiHelpers"
+import { bucketCharLength, classifyErrorCategory, trackEvent } from "../../utils/analytics"
 import type { ArticleImageMode, ArticleWritingMode, CandidatePlatform, CandidateTarget, GenerationCandidate } from "../../../shared/generationCandidate"
 import { EXPLORATION_PRESETS, getExplorationPreset, type ExplorationPresetChoice } from "../../../shared/writingExploration"
 import MarkdownIt from "markdown-it"
@@ -38,12 +39,13 @@ function DraftPreview({ content, label }: { content: string; label: string }) {
 export default function GenerateModal({ articleId, task, materials, sourceArticle = "", aiConfig, initialPlatform = "wechat", initialPreset = "auto", onGenerationDone, onComplete, onClose }: Props) {
   const [platform, setPlatform] = useState<CandidateTarget>(initialPlatform)
   const [count, setCount] = useState(1)
+  const [writingAgent, setWritingAgent] = useState(true)
   const [explorationPreset, setExplorationPreset] = useState<ExplorationPresetChoice>(initialPreset)
   const [writingMode, setWritingMode] = useState<ArticleWritingMode>("standard")
   const [imageMode, setImageMode] = useState<ArticleImageMode>("web")
   const [imageCount, setImageCount] = useState(3)
-  const [browserTools, setBrowserTools] = useState(true)
-  const [terminalTools, setTerminalTools] = useState(true)
+  const [browserTools, setBrowserTools] = useState(false)
+  const [terminalTools, setTerminalTools] = useState(false)
   const [rows, setRows] = useState<GenerationCandidate[]>([])
   const [activeId, setActiveId] = useState("")
   const [view, setView] = useState<"setup" | "draft" | "trace" | "compare">("setup")
@@ -107,6 +109,7 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
     if (controllers.current.has(candidate.id)) return null
     const controller = new AbortController()
     let completed: GenerationCandidate | null = null
+    const startedAt = Date.now()
     controllers.current.set(candidate.id, controller)
     update(candidate.id, { status: "generating", finishedAt: undefined, message: "等待模型输出" })
     try {
@@ -115,6 +118,14 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
           update(candidate.id, event.candidate)
           if (event.event === "done") {
             completed = event.candidate
+            trackEvent("article_generate_completed", {
+              platform: event.candidate.platform,
+              writingAgent,
+              durationMs: Date.now() - startedAt,
+              contentLength: event.candidate.content.length,
+              qualityScore: event.candidate.qualityReport?.overall,
+              sourceCount: event.candidate.researchSources?.length || 0,
+            })
             onGenerationDone?.()
           }
         }
@@ -132,11 +143,25 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
           }))
         }
         if (event.event === "status" && event.message) update(candidate.id, { message: event.message })
-        if (event.event === "error") update(candidate.id, { status: "interrupted", message: event.message || "生成中断" })
+        if (event.event === "error") {
+          trackEvent("article_generate_failed", {
+            platform: candidate.platform,
+            writingAgent,
+            errorCategory: classifyErrorCategory(event.message || ""),
+          })
+          update(candidate.id, { status: "interrupted", message: event.message || "生成中断" })
+        }
       })
     } catch (cause) {
       const finishedAt = new Date().toISOString()
       const message = controller.signal.aborted ? "已停止，可继续生成" : extractErrorMessage(cause)
+      if (!controller.signal.aborted) {
+        trackEvent("article_generate_failed", {
+          platform: candidate.platform,
+          writingAgent,
+          errorCategory: classifyErrorCategory(message),
+        })
+      }
       if (mounted.current) setRows(previous => previous.map(row => row.id === candidate.id ? {
         ...row, status: "interrupted", finishedAt, message,
         trace: row.trace?.map(step => step.status === "running" ? { ...step, status: "interrupted" } : step),
@@ -152,9 +177,23 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
     setCreating(true)
     setError("")
     try {
+      trackEvent("article_generate_started", {
+        platform,
+        count,
+        writingAgent,
+        writingMode,
+        imageMode,
+        explorationPreset,
+        browserTools: writingAgent ? browserTools : false,
+        terminalTools: writingAgent ? terminalTools : false,
+        materialsLengthBucket: bucketCharLength(materials.trim().length),
+      })
       const created = await createGenerationCandidates(articleId, {
-        task, materials, sourceArticle, platform, count, selectedRagContext: "", referenceArticleIds: [], writingAgent: true,
-        writingMode, imageMode, imageCount, browserTools, terminalTools, explorationPreset,
+        task, materials, sourceArticle, platform, count, selectedRagContext: "", referenceArticleIds: [], writingAgent,
+        writingMode, imageMode, imageCount,
+        browserTools: writingAgent ? browserTools : false,
+        terminalTools: writingAgent ? terminalTools : false,
+        explorationPreset,
       })
       if (stopped.current || !mounted.current) return
       setRows(previous => [...created, ...previous])
@@ -185,6 +224,11 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
       } else {
         await onComplete(candidate.platform === "wechat" ? candidate.content : "", candidate.platform === "toutiao" ? candidate.content : "", candidate.platform, candidate.id)
       }
+      trackEvent("article_candidate_applied", {
+        platform: candidate.pairId ? "both" : candidate.platform,
+        writingMode: candidate.writingMode || writingMode,
+        qualityScore: candidate.qualityReport?.overall,
+      })
       stop()
       onClose()
     } catch (cause) { setError(extractErrorMessage(cause, "选用失败，候选稿仍保留")) }
@@ -262,6 +306,24 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             </div>
           </fieldset>
           <fieldset className="gc-choice">
+            <legend>调研方式</legend>
+            <div className="gc-segmented" role="group" aria-label="调研方式">
+              {([
+                [true, "Agent 联网调研"],
+                [false, "直接写作（不联网）"],
+              ] as const).map(([enabled, label]) => (
+                <Button
+                  variant="plain"
+                  key={String(enabled)}
+                  aria-pressed={writingAgent === enabled}
+                  onClick={() => setWritingAgent(enabled)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="gc-choice">
             <legend>候选数量</legend>
             <div className="gc-segmented gc-count-options" role="group" aria-label="候选数量">
               {[1, 2, 3].map(value => <Button variant="plain" key={value} aria-pressed={count === value} onClick={() => setCount(value)}>{value}</Button>)}
@@ -311,15 +373,21 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             <Select label="目标图片数" value={String(imageCount)} onValueChange={value => setImageCount(Number(value))}
               options={[2, 3, 4, 5, 6, 7, 8].map(value => ({ value: String(value), label: `${value} 张` }))} />
           </fieldset>}
-          <div className="gc-tool-options">
-            <Checkbox checked={browserTools} onCheckedChange={setBrowserTools}>浏览器操控与多模态视觉看图</Checkbox>
-            <Checkbox checked={terminalTools} onCheckedChange={setTerminalTools}>离线终端整理数据（按需加载）</Checkbox>
-          </div>
+          {writingAgent && (
+            <div className="gc-tool-options">
+              <Checkbox checked={browserTools} onCheckedChange={setBrowserTools}>浏览器操控与多模态视觉看图（按需开启）</Checkbox>
+              <Checkbox checked={terminalTools} onCheckedChange={setTerminalTools}>离线终端整理数据（按需开启）</Checkbox>
+            </div>
+          )}
         </div>
         <div className="gc-settings-notes">
+          <p>{writingAgent
+            ? "Agent 模式将自动检索公开网页（自动脱敏政务/敏感词噪声并控制上下文长度）、拟定提纲、成稿并审稿精修。"
+            : "直接写作模式不调用 Agent 联网调研写稿，正文完全基于当前任务与素材生成；如开启正文配图，仍会自动找真实图片或按需 AI 补图。"}</p>
+          {!writingAgent && !materials.trim() && <p className="gc-alert">当前素材为空：关闭 Agent 联网调研时，请先在编辑页补充素材后再生成。</p>}
           <p>{imageMode === "none" ? "本次只生成正文。" : imageMode === "generate" ? "真实图片不足时将自动调用平台已配置的生图模型（通义万相 / 豆包 / 智谱 / SiliconFlow 等）补图，并在图注明示 AI 生成。" : "优先原始照片、官方图和真实截图。找不到合适图片时会提示缺图，不会自动生成。"}</p>
           {writingMode === "image_story" && <p>默认目标 6 张图，要求模型至少配 2 张；正文以 300–600 字为目标。缺图不会中断正文生成。</p>}
-          <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。前沿模型（如 DeepSeek V4.1 Flash）将自动启用并行工具波次、多模态看图读表与深度思考，显著缩短调研等待时间。</p>
+          <p>当前素材 {materials.trim().length.toLocaleString("zh-CN")} 字。</p>
         </div>
       </div>}
             {view === "trace" && active && <CandidateTrajectory key={active.id} candidate={active} now={now} />}
@@ -376,8 +444,8 @@ export default function GenerateModal({ articleId, task, materials, sourceArticl
             {view !== "setup" && !active && <div className="gc-empty"><FileText size={30} /><strong>{loading ? "读取中" : "还没有候选稿"}</strong><span>生成后可在这里阅读、比较和查看执行轨迹。</span></div>}
           </div>
           {view === "setup" && <footer className="gc-dock">
-            <span className="gc-dock-note">{busy ? "当前候选稿正在生成，可先调整下一批设置" : "新候选稿会保留已有正文"}</span>
-            <Button variant="primary" disabled={busy || loading || applying} onClick={() => void start()}>
+            <span className="gc-dock-note">{busy ? "当前候选稿正在生成，可先调整下一批设置" : !writingAgent && !materials.trim() ? "直接写作模式需要先填写素材" : "新候选稿会保留已有正文"}</span>
+            <Button variant="primary" disabled={busy || loading || applying || (!writingAgent && !materials.trim())} onClick={() => void start()}>
               <Zap size={14} />{platform === "both" ? "生成双平台版本" : `生成${platform === "wechat" ? "公众号母稿" : "今日头条版本"}`}
             </Button>
           </footer>}

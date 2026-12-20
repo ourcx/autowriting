@@ -106,7 +106,7 @@ export function createArticleModel(config: AIConfig, deepseek?: ReturnType<typeo
   async function complete(body: Record<string, unknown>, maxRetries = 3, timeoutMs = 90000, signal?: AbortSignal): Promise<{ data: ArticleCompletion }> {
     if (browserUrl) return { data: await browserModelJson<ArticleCompletion>(browserUrl, articleCompletionBody(body, model, browserUrl), timeoutMs, signal) }
     if (!deepseekClient) return callLLMWithRetry(url, articleCompletionBody(body, model, url), headers, maxRetries, timeoutMs, signal)
-    const { content, reasoningContent, toolCalls, finishReason, usage } = await deepseekClient.complete(body, signal, timeoutMs)
+    const { content, reasoningContent, toolCalls, finishReason, usage } = await deepseekClient.complete({ ...body, model }, signal, timeoutMs)
     return {
       data: {
         choices: [{

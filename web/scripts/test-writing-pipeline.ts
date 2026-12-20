@@ -14,11 +14,19 @@ const {
 } = await import("../shared/writingExploration.ts")
 const {
   DEFAULT_WRITING_BUDGET,
+  budgetSourceText,
   buildFactCheckContext,
   compactTextWindow,
   condenseStyleExamples,
   estimateTokens,
 } = await import("../server/writing/contextBudget.ts")
+const {
+  buildSafetyFallbackWritingContext,
+  isHighRiskGovDomain,
+  prioritizeSearchResults,
+  sanitizeWebContent,
+} = await import("../server/writing/contentSanitizer.ts")
+const { createDeepSeekClient } = await import("../server/utils/deepseek.ts")
 const { detectAiCliches } = await import("../server/writing/humanVoicePolicy.ts")
 const { buildCandidateQualityReport } = await import("../server/writing/qualityEvaluator.ts")
 const { prepareArticleWriting } = await import("../server/articleWritingAgent.ts")
@@ -174,6 +182,99 @@ try {
   assert.ok(created[0].label.includes("犀利深评"))
   assert.ok(created[1].label.includes("反常识破局"))
   assert.ok(created[2].label.includes("人物叙事"))
+
+  // 8. 支持关闭 Agent 联网调研（直接写作模式）
+  const directInput = parseCandidateInput({
+    task: "运维人员的能力模型正在被重新定义",
+    materials: "实测数据：液冷机柜 PUE 降到 1.15，但核心瓶颈在故障定位与自动化排障。",
+    platform: "wechat",
+    count: 1,
+    writingAgent: false,
+    imageMode: "none",
+  })
+  assert.equal(directInput.writingAgent, undefined)
+  assert.throws(() => parseCandidateInput({
+    task: "运维人员的能力模型正在被重新定义",
+    materials: "",
+    platform: "wechat",
+    count: 1,
+    writingAgent: false,
+  }), /素材/)
+
+  // 9. 网页敏感词脱敏、政务噪声清理与非政策选题排序降权
+  assert.equal(isHighRiskGovDomain("https://www.miit.gov.cn/zwgk/index.html"), true)
+  assert.equal(isHighRiskGovDomain("https://tech.example.com/liquid-cooling"), false)
+
+  const govPage = [
+    "主办单位：某部委信息中心",
+    "网站标识码：bm01000001",
+    "深入贯彻习近平新时代中国特色社会主义思想，坚持两个维护，落实党中央国务院部署。",
+    "行业数据：2026 年液冷机柜单机功率突破 120kW，PUE 降至 1.15，运维团队自动化覆盖率提升至 78%。",
+    "联系人手机：13812345678，邮箱 ops@example.com。",
+    "京ICP备05000001号",
+  ].join("\n")
+  const sanitized = sanitizeWebContent(govPage, { url: "https://www.miit.gov.cn/zwgk/index.html" })
+  assert.equal(sanitized.changed, true)
+  assert.equal(sanitized.isGovDomain, true)
+  assert.ok(sanitized.strippedBoilerplateLines >= 3)
+  assert.ok(sanitized.redactedCount >= 5)
+  assert.ok(!sanitized.text.includes("主办单位"))
+  assert.ok(!sanitized.text.includes("习近平"))
+  assert.ok(!sanitized.text.includes("两个维护"))
+  assert.ok(!sanitized.text.includes("13812345678"))
+  assert.ok(!sanitized.text.includes("ops@example.com"))
+  assert.ok(sanitized.text.includes("液冷机柜单机功率突破 120kW"))
+  assert.ok(sanitized.text.includes("PUE 降至 1.15"))
+
+  const rankedTech = prioritizeSearchResults([
+    { url: "https://www.gov.cn/zhengce/1.htm", title: "政策" },
+    { url: "https://www.infoq.cn/article/liquid-cooling", title: "行业一线实测" },
+  ], "运维人员的能力模型正在被重新定义，但方向不是学更多液冷知识")
+  assert.equal(rankedTech[0].url, "https://www.infoq.cn/article/liquid-cooling")
+
+  const rankedPolicy = prioritizeSearchResults([
+    { url: "https://www.gov.cn/zhengce/1.htm", title: "政策" },
+    { url: "https://www.infoq.cn/article/liquid-cooling", title: "行业一线实测" },
+  ], "解读最新工信部数据中心能效政策与国家标准")
+  assert.equal(rankedPolicy[0].url, "https://www.gov.cn/zhengce/1.htm")
+
+  const fallbackCtx = buildSafetyFallbackWritingContext([
+    "# 本次提示词\n任务：液冷运维能力模型",
+    "# 网页搜索层：实际读到的公开网页\nW1 原始政务网页内容：党中央国务院文件……",
+    "# 汇总层\n## 写作提纲\n- 聚焦排障能力而非单纯背诵液冷参数",
+  ].join("\n\n"))
+  assert.ok(!fallbackCtx.includes("原始政务网页内容"))
+  assert.ok(fallbackCtx.includes("聚焦排障能力"))
+
+  // 10. 相关度感知证据提炼：长网页保留开头与含关键数据段落
+  const multiParaWeb = [
+    "开头段：数据中心正在从风冷走向液冷，但运维痛点已经变化。",
+    ...Array.from({ length: 8 }, (_, idx) => `背景填充段落 ${idx + 1}：这里是一段与核心指标无关的常规介绍文字，用于模拟长网页里的冗余铺垫。`),
+    "关键实测段：2026 年某头部云厂商 120kW 液冷集群运维报告指出，78% 的故障来自链路告警与自动化脚本缺失，而非液冷硬件本身。",
+    "结尾段：能力模型的真正分水岭在系统级排障。",
+  ].join("\n\n")
+  const distilled = budgetSourceText(multiParaWeb, 360, "运维人员 液冷 能力模型 故障 自动化")
+  assert.ok(distilled.includes("开头段"))
+  assert.ok(distilled.includes("78% 的故障来自链路告警"))
+  assert.ok(distilled.length <= 380)
+
+  // 11. DeepSeek 客户端支持按阶段透传合法自定义模型，缺省仍为 deepseek-flash
+  let lastModelSent = ""
+  const dsModelCheck = createDeepSeekClient(
+    { enabled: true, apiKey: "sk-test-model-routing" },
+    async (_url, init) => {
+      const parsedBody = JSON.parse(String(init?.body || "{}")) as { model?: string }
+      lastModelSent = parsedBody.model || ""
+      return new Response(JSON.stringify({
+        choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+        usage: { total_tokens: 10 },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  )
+  await dsModelCheck.complete({ messages: [{ role: "user", content: "hi" }], model: "deepseek-reasoner" })
+  assert.equal(lastModelSent, "deepseek-reasoner")
+  await dsModelCheck.complete({ messages: [{ role: "user", content: "hi" }], model: "invalid-model" })
+  assert.equal(lastModelSent, "deepseek-flash")
 
   console.log("test-writing-pipeline: all assertions passed")
 } finally {
