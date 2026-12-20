@@ -2,6 +2,7 @@ import { Checkbox, Input, SelectField, Textarea } from "../../components/FormCon
 import Button from "../../components/Button/Button"
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import posthog from 'posthog-js'
 import {
   RefreshCw, FileText, Layers,
   ExternalLink, Link2, Loader2, Trash2,
@@ -345,6 +346,7 @@ export default function WeChatDrafts() {
         options: publishOptions,
       }, getWxHeaders())
       setPublishTarget(null)
+      posthog.capture('wechat_draft_published', { status: result.status })
       toast.success(
         result.status === 'reviewing'
           ? `「${item.title}」已提交微信审核`

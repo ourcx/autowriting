@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react'
 import axios from 'axios'
+import posthog from 'posthog-js'
 import type { UserQuotaSnapshot } from '../../shared/platformAiConfig'
 
 export interface AuthUser {
@@ -34,6 +35,16 @@ let state: AuthState = {
 }
 
 const listeners = new Set<() => void>()
+
+// ── PostHog：用稳定的用户 id 识别用户，邮箱/用户名作为 person properties ──
+function identifyUser(user: AuthUser) {
+  if (!user?.id || !posthog.__loaded) return
+  posthog.identify(user.id, {
+    username: user.username,
+    role: user.role,
+    ...(user.email ? { email: user.email } : {}),
+  })
+}
 
 function notify() {
   listeners.forEach(fn => fn())
@@ -74,6 +85,8 @@ export async function login(username: string, password: string): Promise<void> {
   const { token, user } = res.data as { token: string; user: AuthUser }
   localStorage.setItem(TOKEN_KEY, token)
   setState({ token, user })
+  identifyUser(user)
+  if (posthog.__loaded) posthog.capture('user_logged_in')
 }
 
 // ── 注册（支持可选邮箱与 6 位验证码） ──
@@ -90,6 +103,13 @@ export async function register(
   const { token, user } = res.data as { token: string; user: AuthUser }
   localStorage.setItem(TOKEN_KEY, token)
   setState({ token, user })
+  identifyUser(user)
+  if (posthog.__loaded) {
+    posthog.capture('user_registered', {
+      has_email: Boolean(email && email.trim()),
+      has_verification_code: Boolean(verificationCode && verificationCode.trim()),
+    })
+  }
 }
 
 export function updateAuthUserEmail(email: string | null) {
@@ -100,10 +120,12 @@ export function updateAuthUserEmail(email: string | null) {
 function clearAuthState() {
   localStorage.removeItem(TOKEN_KEY)
   setState({ token: null, user: null })
+  if (posthog.__loaded) posthog.reset()
 }
 
 // ── 登出 ──
 export function logout() {
+  if (posthog.__loaded && state.user) posthog.capture('user_logged_out')
   const token = state.token || localStorage.getItem(TOKEN_KEY)
   if (token && !logoutRequestInFlight) {
     logoutRequestInFlight = true
@@ -130,6 +152,7 @@ export async function initAuth(): Promise<boolean> {
     // /api/auth/me 返回 { user: AuthUser }
     const user = (res.data.user ?? res.data) as AuthUser
     setState({ user, initialized: true })
+    identifyUser(user)
     return true
   } catch {
     // token 无效，清除

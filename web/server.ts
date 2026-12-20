@@ -6,6 +6,7 @@ import type { RequestHandler } from "express"
 import { PORT, HOST, PROJECT_ROOT, DRAFTS_DIR, CACHE_DIR, STATIC_DIR } from "./server/config.ts"
 import { getPublicPlatformStatus } from "./server/aiPlatformConfig.ts"
 import { logger } from "./server/logger.ts"
+import { posthogLogger } from "./server/posthogLogs.ts"
 import { performanceMonitorMiddleware } from "./server/performanceMonitor.ts"
 import browserModelRouter from "./server/routes/browserModel.ts"
 import articlesRouter from "./server/routes/articles.ts"
@@ -217,5 +218,6 @@ startDashboardAutoRefreshWorker()
 
 app.listen(Number(PORT), HOST, () => {
   logger.info("SERVER", "服务启动成功", { host: HOST, port: PORT, projectRoot: PROJECT_ROOT, draftsDir: DRAFTS_DIR, dbPath: `${CACHE_DIR}/../app.db` })
+  posthogLogger.info("server", "server_started", { port: Number(PORT), node_env: process.env.NODE_ENV || "development" })
   console.log(`Server running at http://${HOST}:${PORT}`)
 })

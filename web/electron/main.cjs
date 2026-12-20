@@ -158,7 +158,7 @@ function createWindow() {
         ...details.responseHeaders,
         'Content-Security-Policy': [
           `default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: ` +
-          `http://localhost:${SERVER_PORT} ws://localhost:*`,
+          `http://localhost:${SERVER_PORT} ws://localhost:* https://*.posthog.com`,
         ],
       },
     })

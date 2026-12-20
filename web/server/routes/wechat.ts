@@ -18,6 +18,7 @@ import multer from 'multer'
 import sharp from 'sharp'
 import zlib from 'zlib'
 import { logger } from '../logger.js'
+import { posthogLogger } from '../posthogLogs.ts'
 import { authMiddleware } from '../authMiddleware.ts'
 import { readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArticleWorkflow, recordArticleWorkflowEvent } from '../articleStorage.ts'
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
@@ -854,6 +855,7 @@ router.post('/draft', async (req, res) => {
       submitted = false
       persistReceipt('failed', undefined, `微信拒绝请求：${resp.data.errcode}`)
       logger.error(WECHAT, '推送草稿失败', { errcode: resp.data.errcode, errmsg: resp.data.errmsg })
+      posthogLogger.error('wechat', 'wechat_draft_push_rejected', { errcode: Number(resp.data.errcode) || 0 })
       return res.status(400).json({
         error: `推送失败: [${resp.data.errcode}] ${resp.data.errmsg}`,
         errcode: resp.data.errcode,
@@ -873,6 +875,7 @@ router.post('/draft', async (req, res) => {
       } catch { /* 日历同步失败不影响推送结果 */ }
     }
     logger.info(WECHAT, '草稿新增成功', { mediaId: resp.data.media_id })
+    posthogLogger.info('wechat', 'wechat_draft_pushed', { article_type: normalizedArticleType, rewritten_images: rewrittenContent.rewritten })
     res.json({
       success: true,
       media_id: resp.data.media_id,
@@ -883,6 +886,7 @@ router.post('/draft', async (req, res) => {
     try { persistReceipt(submitted ? 'unknown' : 'failed', undefined, submitted ? '请求已发出，结果未确认，请核对微信草稿箱' : '准备推送失败，可重试') }
     catch { logger.error(WECHAT, '推送回执保存失败', { articleId: req.body.articleId }) }
     logger.error(WECHAT, '新增草稿失败', { error: err.message })
+    posthogLogger.error('wechat', 'wechat_draft_push_failed', { result_unconfirmed: submitted })
     res.status(500).json({ error: submitted ? '推送结果未确认，请先核对微信草稿箱，避免重复推送' : err.message })
   } finally {
     if (articlePath) activeDrafts.delete(articlePath)

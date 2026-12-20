@@ -9,6 +9,7 @@ import {
   Eye, Layers, ImagePlus,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import posthog from 'posthog-js'
 import MarkdownIt from 'markdown-it'
 import { markdownItMath } from '../../utils/mathPlugin'
 import { fetchAllTemplates, BUILTIN_TEMPLATES, TemplateItem } from '../../utils/templateStore'
@@ -505,6 +506,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     const ok = copyWechatHtmlToClipboard(exportHtml, effectiveCss, fontSize)
     if (ok) {
       setCopied(true)
+      posthog.capture('article_html_copied', { converted_diagrams: convertedDiagrams })
       if (convertedDiagrams > 0) {
         toast.success(`已复制排版（含 ${convertedDiagrams} 张 2× 高清信息图）`)
       }
@@ -628,6 +630,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         coverImageUrl: selectedCoverImage?.imageUrl ?? null,
       })
       setTtPushDone(true)
+      posthog.capture('toutiao_article_published', { has_cover_image: Boolean(selectedCoverImage?.imageUrl) })
       toast.success(result.message ?? '文章已发布到今日头条！', {
         duration: 0,
         action: { label: '去头条号', onClick: () => window.open('https://mp.toutiao.com/profile_v4/graphic/articles', '_blank') },
@@ -684,6 +687,11 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         },
       })
       setXhsPushDone(true)
+      posthog.capture('xiaohongshu_article_published', {
+        topic_count: xhsTopics.length,
+        template_name: xhsTemplateName,
+        cover_type: xhsCoverType,
+      })
       const noteUrl = result.noteUrl
       toast.success('文章已同步到小红书长文并完成发布', {
         duration: 0,
@@ -801,6 +809,12 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       }, getWxHeaders())
       setPushDone(true)
       onDraftPushed?.({ templateId })
+      posthog.capture('wechat_draft_pushed', {
+        template_id: templateId,
+        has_cover_image: Boolean(coverImageUrl),
+        converted_diagrams: convertedDiagrams,
+        failed_image_count: Array.isArray(d.failed_images) ? d.failed_images.length : 0,
+      })
       if (Array.isArray(d.failed_images) && d.failed_images.length > 0) {
         toast.warn(`有 ${d.failed_images.length} 张正文图片未能转存到微信，发布后可能仍不显示`, { duration: 5000 })
       } else if ((d.rewritten_images ?? 0) > 0 || convertedDiagrams > 0) {

@@ -6,6 +6,7 @@
  */
 import { z } from "zod"
 import type { OpenAiToolCall } from "../utils/public.ts"
+import { captureToolSpan } from "../posthogAi.ts"
 import type {
   HarnessExecutedTool,
   HarnessToolContext,
@@ -21,6 +22,20 @@ const GROUP_LABELS: Record<HarnessToolGroup, string> = {
   browser: "动态网页浏览器操控",
   vision: "多模态视觉看图",
   terminal: "离线数据终端",
+}
+
+/** 每次工具执行上报为 PostHog $ai_span，与同一请求内的模型调用共享 trace */
+function recordToolSpan(item: HarnessExecutedTool, round: number): void {
+  captureToolSpan({
+    toolCallId: item.toolCallId,
+    name: item.name,
+    round,
+    argsRaw: item.argsRaw,
+    outputText: item.result.text,
+    durationMs: item.durationMs,
+    status: item.result.status,
+    parallel: item.parallelWave,
+  })
 }
 
 export class HarnessToolRegistry {
@@ -268,6 +283,7 @@ export class HarnessToolRegistry {
         )
         for (const item of waveResults) {
           executed.push(item)
+          recordToolSpan(item, round)
           if (item.result.stopLoop) stopLoop = true
         }
       } else {
@@ -275,6 +291,7 @@ export class HarnessToolRegistry {
           signal.throwIfAborted()
           const item = await this.runSingleCall(call, round, signal, false)
           executed.push(item)
+          recordToolSpan(item, round)
           if (item.result.stopLoop) stopLoop = true
         }
       }

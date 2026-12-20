@@ -30,6 +30,7 @@ import { resolveArticleApiKey } from "./providerKeys.ts"
 import { createDeepSeekClient, DEEPSEEK_MODEL, DEEPSEEK_ORIGIN, type DeepSeekToolCall } from "./deepseek.ts"
 import { resolveDeepSeekConfig } from "../deepseekCredentials.ts"
 import { resolveModelCapabilities } from "../../shared/modelCapabilities.ts"
+import { summarizeChatCompletion, trackGeneration, trackStreamGeneration } from "../posthogAi.ts"
 
 // ── LLM 请求构建（统一入口）────────────────────────────────────────────────────
 
@@ -104,8 +105,23 @@ export function createArticleModel(config: AIConfig, deepseek?: ReturnType<typeo
   const capabilities = resolveModelCapabilities(config.articleProvider, model, url)
   const deepseekClient = isDeepSeek ? deepseek ?? createDeepSeekClient(resolveDeepSeekConfig(config.deepseekApiKey)) : undefined
   async function complete(body: Record<string, unknown>, maxRetries = 3, timeoutMs = 90000, signal?: AbortSignal): Promise<{ data: ArticleCompletion }> {
-    if (browserUrl) return { data: await browserModelJson<ArticleCompletion>(browserUrl, articleCompletionBody(body, model, browserUrl), timeoutMs, signal) }
-    if (!deepseekClient) return callLLMWithRetry(url, articleCompletionBody(body, model, url), headers, maxRetries, timeoutMs, signal)
+    // DeepSeek 直连路径在 deepseek.ts 的 complete 内上报，这里只上报浏览器中转与 HTTP 直连路径
+    if (browserUrl) {
+      const requestBody = articleCompletionBody(body, model, browserUrl)
+      return trackGeneration(
+        { provider: config.articleProvider, model, body: requestBody },
+        async () => ({ data: await browserModelJson<ArticleCompletion>(browserUrl, requestBody, timeoutMs, signal) }),
+        result => summarizeChatCompletion(result.data),
+      )
+    }
+    if (!deepseekClient) {
+      const requestBody = articleCompletionBody(body, model, url)
+      return trackGeneration(
+        { provider: config.articleProvider, model, body: requestBody },
+        () => callLLMWithRetry(url, requestBody, headers, maxRetries, timeoutMs, signal),
+        result => summarizeChatCompletion(result.data),
+      )
+    }
     const { content, reasoningContent, toolCalls, finishReason, usage } = await deepseekClient.complete(body, signal, timeoutMs)
     return {
       data: {
@@ -123,8 +139,20 @@ export function createArticleModel(config: AIConfig, deepseek?: ReturnType<typeo
   }
 
   async function stream(body: Record<string, unknown>, options: { timeout?: number; signal?: AbortSignal } = {}): Promise<{ data: Readable }> {
-    if (browserUrl) return { data: await requestBrowserModel(browserUrl, { ...articleCompletionBody(body, model, browserUrl), stream: true }, options.timeout ?? 120000, options.signal) }
-    if (!isDeepSeek) return axios.post(url, { ...articleCompletionBody(body, model, url), stream: true }, { ...options, headers, responseType: "stream" })
+    if (browserUrl) {
+      const requestBody = { ...articleCompletionBody(body, model, browserUrl), stream: true }
+      return trackStreamGeneration(
+        { provider: config.articleProvider, model, body: requestBody },
+        async () => ({ data: await requestBrowserModel(browserUrl, requestBody, options.timeout ?? 120000, options.signal) }),
+      )
+    }
+    if (!isDeepSeek) {
+      const requestBody = { ...articleCompletionBody(body, model, url), stream: true }
+      return trackStreamGeneration(
+        { provider: config.articleProvider, model, body: requestBody },
+        () => axios.post(url, requestBody, { ...options, headers, responseType: "stream" }),
+      )
+    }
     const { data } = await complete(body, 1, options.timeout ?? 120000, options.signal)
     options.signal?.throwIfAborted()
     const chunks = [

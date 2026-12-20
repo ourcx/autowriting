@@ -1,5 +1,6 @@
 import { getSetting, isUserEligibleForBackgroundTasks, setSetting } from "./db.ts"
 import { logger } from "./logger.ts"
+import { runWithAiTrace } from "./posthogAi.ts"
 import { resolveEffectiveAIConfig } from "./aiPlatformConfig.ts"
 import { hasArticleApiKey } from "./utils/providerKeys.ts"
 import { createArticleModel } from "./utils/index.ts"
@@ -328,7 +329,7 @@ async function runDashboardSchedulerSweep(): Promise<void> {
       try {
         await collectWechatAnalytics(userId, cookies, { persistRefreshedSession: true })
         if (cfg.autoAgentInsight) {
-          await generateDashboardAgentInsight({ userId, role: eligibility.role || "user" })
+          await runWithAiTrace(userId, null, () => generateDashboardAgentInsight({ userId, role: eligibility.role || "user" }))
         }
         logger.info(LOG_MODULE, "看板后台定时同步完成", { userId })
       } catch (err: unknown) {
@@ -348,7 +349,7 @@ async function runDashboardSchedulerSweep(): Promise<void> {
         continue
       }
       try {
-        await runRadarScanForUser({ userId, role: eligibility.role || "user", useAgent: true })
+        await runWithAiTrace(userId, null, () => runRadarScanForUser({ userId, role: eligibility.role || "user", useAgent: true }))
         logger.info(LOG_MODULE, "选题雷达自动抓取与 Agent 分析完成", { userId })
       } catch (err: unknown) {
         logger.warn(LOG_MODULE, "选题雷达自动巡航失败", {
