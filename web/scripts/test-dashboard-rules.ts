@@ -1,66 +1,93 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { buildRuleInsight, channelAction } from "../shared/dashboardInsightRules.ts"
+import { buildChangeBreakdown, buildRuleInsight, pickRadarTopics, type PeriodData } from "../shared/dashboardInsightRules.ts"
+
+const current: PeriodData = {
+  period: { start: "2026-12-05", end: "2026-12-18" },
+  articles: [
+    { title: "商中回归", reads: 16281 }, { title: "第三轮双一流", reads: 14097 }, { title: "梅四凌晨", reads: 12037 },
+    { title: "新超市", reads: 685 }, { title: "生存手册", reads: 701 },
+  ],
+  daily: [{ date: "2026-12-10", readers: 40000 }, { date: "2026-12-11", readers: 27162 }],
+  trafficSources: [{ name: "推荐", percent: 45 }, { name: "朋友转发", percent: 40 }],
+}
+const prior: PeriodData = {
+  period: { start: "2026-11-21", end: "2026-12-04" },
+  articles: [
+    { title: "宿舍断电", reads: 30000 }, { title: "食堂涨价", reads: 15000 }, { title: "图书馆", reads: 9000 },
+    { title: "选课", reads: 3000 }, { title: "社团", reads: 2000 }, { title: "考研", reads: 1500 },
+  ],
+  daily: [{ date: "2026-11-25", readers: 50000 }, { date: "2026-11-26", readers: 34775 }],
+  trafficSources: [{ name: "推荐", percent: 62 }, { name: "朋友转发", percent: 30 }],
+}
 
 const base = {
-  period: { start: "2026-12-17", end: "2026-12-18" },
-  articleCount: 3,
+  period: current.period,
+  articleCount: 5,
   collectionComplete: true,
-  totalReads: 300,
-  totalShares: 30,
-  totalCollects: 6,
-  medianReads: 50,
-  leading: { title: "大学生实习申请", reads: 120 },
-  weakest: { title: "广州大学报名须知", reads: 10 },
-  topSource: { name: "朋友转发", percent: 60 },
+  totalReads: 67162,
+  totalShares: 300,
+  totalCollects: 60,
+  medianReads: 12037,
+  leading: { title: "商中回归", reads: 16281 },
+  weakest: { title: "新超市", reads: 685 },
+  topSource: { name: "推荐", percent: 45 },
+  changeBreakdown: ["x"],
+  nextTopics: [],
   snapshotCollectedAt: "2026-12-19T00:00:00.000Z",
   generatedAt: "2026-12-19T00:00:00.000Z",
 }
 
+describe("dashboard change breakdown", () => {
+  it("breaks the change down by total, article count, head articles, the rest, channels and peak day", () => {
+    const lines = buildChangeBreakdown(current, prior)
+    assert.match(lines[0], /阅读 67,162，比上期（2026-11-21 至 2026-12-04）少 17,613（-21%）/)
+    assert.match(lines[1], /本期 5 篇，上期 6 篇/)
+    assert.match(lines[2], /本期最高《商中回归》16,281，上期最高《宿舍断电》30,000；前 3 篇合计 42,415 对 54,000，少 11,585/)
+    assert.match(lines[3], /其余文章：合计 1,386 对 6,500，少 5,114/)
+    assert.match(lines[4], /「推荐」占比 62% → 45%，「朋友转发」占比 30% → 40%/)
+    assert.match(lines[5], /单日峰值：本期 2026-12-10 40,000，上期 2026-11-25 50,000/)
+  })
+
+  it("says plainly when there is no comparable period", () => {
+    assert.deepEqual(buildChangeBreakdown(current), ["没有上一个同长周期的完整数据，暂时没法拆解涨跌。多同步一个周期后再看。"])
+  })
+
+  it("notes when channels did not move", () => {
+    const lines = buildChangeBreakdown(current, { ...prior, trafficSources: [{ name: "推荐", percent: 47 }] })
+    assert.ok(lines.some(line => line.includes("涨跌不是渠道带来的")))
+  })
+})
+
+describe("dashboard radar topic picks", () => {
+  it("only recommends analysed radar clues that fit the account and are not already published", () => {
+    const picks = pickRadarTopics([
+      { title: "已发标题", sourceTitle: "a", sourceUrl: "https://a.example/1", agentAnalyzed: true, fitScore: 5, fitReason: "对口" },
+      { title: "高契合", sourceTitle: "b", sourceUrl: "https://a.example/2", agentAnalyzed: true, fitScore: 5, fitReason: "和商中那篇同一类读者" },
+      { title: "一般", sourceTitle: "c", sourceUrl: "https://a.example/3", agentAnalyzed: true, fitScore: 3 , readerQuestion: "值不值？" },
+      { title: "不对口", sourceTitle: "d", sourceUrl: "https://a.example/4", agentAnalyzed: true, fitScore: 2 },
+      { title: "未分析", sourceTitle: "e", sourceUrl: "https://a.example/5", agentAnalyzed: false },
+    ], new Set(["已发标题"]))
+    assert.deepEqual(picks.map(pick => pick.title), ["高契合", "一般"])
+    assert.equal(picks[0].reason, "和商中那篇同一类读者")
+    assert.equal(picks[0].sourceUrl, "https://a.example/2")
+    assert.equal(picks[1].reason, "值不值？")
+  })
+})
+
 describe("dashboard rule insight", () => {
-  it("states plain conclusions with article titles and numbers", () => {
-    const result = buildRuleInsight(base)
-    assert.equal(result.agentModelUsed, false)
-    assert.equal(result.version, 2)
-    assert.match(result.summary, /3 篇文章，阅读 300、分享 30、收藏 6/)
-    assert.ok(result.highlights.some(value => /表现最好：《大学生实习申请》120 阅读，是本期中位数 50 的 2\.4 倍/.test(value)))
-    assert.ok(result.highlights.some(value => /表现最差：《广州大学报名须知》10 阅读/.test(value)))
-    assert.ok(result.highlights.some(value => /朋友转发.*60%/.test(value)))
-    assert.match(result.opportunities[0], /大学生实习申请.*明显跑赢/)
-    assert.match(result.opportunities[1], /大学生实习申请.*广州大学报名须知.*标题、第一段/)
-    assert.match(result.opportunities[2], /转发理由/)
-    assert.deepEqual(result.nextTopics, [])
+  it("states plain conclusions and carries the breakdown and radar picks", () => {
+    const result = buildRuleInsight({ ...base, priorReads: 84775, nextTopics: [{ title: "t", reason: "r", sourceUrl: "https://a.example" }] })
+    assert.equal(result.version, 3)
+    assert.match(result.summary, /5 篇文章，阅读 67,162.*少 21%/)
+    assert.ok(result.highlights.some(value => /表现最好：《商中回归》16281 阅读/.test(value)))
+    assert.deepEqual(result.changeBreakdown, ["x"])
+    assert.deepEqual(result.opportunities, [])
+    assert.equal(result.nextTopics.length, 1)
   })
 
-  it("does not pad the output with statistical disclaimers", () => {
-    const text = JSON.stringify(buildRuleInsight({ ...base, collectionComplete: false, priorReads: 150 }))
-    for (const hedge of ["不代表因果", "不能直接归因", "不证明", "不是周期去重", "不把"]) {
-      assert.ok(!text.includes(hedge), `出现免责话：${hedge}`)
-    }
-  })
-
-  it("mentions incomplete collection and period-over-period change only when known", () => {
-    const partial = buildRuleInsight({ ...base, collectionComplete: false, priorReads: 150 })
-    assert.ok(partial.highlights.some(value => value.includes("只采集到 3 篇")))
-    assert.match(partial.summary, /比上一个同长周期多 100%/)
-    const down = buildRuleInsight({ ...base, priorReads: 600 })
-    assert.match(down.summary, /少 50%/)
-    assert.ok(!buildRuleInsight(base).summary.includes("上一个同长周期"))
-  })
-
-  it("does not call a winner when reads are close or missing", () => {
-    const flat = buildRuleInsight({ ...base, leading: { title: "A", reads: 55 }, medianReads: 50 })
-    assert.match(flat.opportunities[0], /差距不大/)
-    const empty = buildRuleInsight({ ...base, leading: undefined, weakest: undefined, topSource: undefined })
-    assert.deepEqual(empty.highlights, ["本期文章还没有阅读数据。"])
-    assert.equal(empty.opportunities.length, 1)
-    assert.match(empty.opportunities[0], /同步/)
-  })
-
-  it("gives a channel-specific action", () => {
-    assert.match(channelAction({ name: "公众号消息", percent: 40 }), /标题/)
-    assert.match(channelAction({ name: "推荐", percent: 40 }), /开头三句/)
-    assert.match(channelAction({ name: "搜一搜", percent: 40 }), /会搜的词/)
-    assert.match(channelAction({ name: "其他", percent: 12.345 }), /12\.3%/)
+  it("does not pad the output with disclaimers or title-writing tips", () => {
+    const text = JSON.stringify(buildRuleInsight({ ...base, collectionComplete: false }))
+    for (const word of ["不代表因果", "不能直接归因", "不证明", "标题写", "开头三句"]) assert.ok(!text.includes(word), word)
   })
 })

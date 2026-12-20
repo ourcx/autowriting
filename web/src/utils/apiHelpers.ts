@@ -406,11 +406,17 @@ export interface DashboardAgentInsight {
   highlights: string[]
   opportunities: string[]
   ragConnections: Array<{ title: string; note: string }>
-  nextTopics: Array<{ title: string; reason: string }>
+  /** 涨跌拆解（确定性计算） */
+  changeBreakdown?: string[]
+  /** AI 对涨跌原因的解释 */
+  changeReasons?: string[]
+  /** 推荐选题，来自选题雷达的新线索 */
+  nextTopics: Array<{ title: string; reason: string; sourceTitle?: string; sourceUrl?: string }>
   ragUsedCount: number
   agentModelUsed: boolean
   snapshotCollectedAt: string | null
   generatedAt: string
+  version?: number
 }
 
 export interface WechatAnalyticsResponse {

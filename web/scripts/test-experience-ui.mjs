@@ -8,10 +8,10 @@ const metadata = JSON.parse(await readFile(new URL("../node_modules/.vite/deps/_
 const routerUrl = `/node_modules/.vite/deps/react-router-dom.js?v=${metadata.browserHash}`
 const browser = await chromium.launch({ headless: true })
 const snapshot = { version: 1, source: "wechat-browser", accountName: "校园账号", collectedAt: "2026-12-19T10:00:00Z", period: { start: "2026-12-01", end: "2026-12-18" }, scope: "period-article-list", metric: "period-readers", collection: { complete: true, nextOffset: 0 }, trafficSources: [{ name: "推荐", percent: 60 }], dashboard: { daily: [{ date: "2026-12-18", readers: 1000, sharers: 50, collectors: 10, sourceReaders: 600, publishedArticles: 1 }] }, articles: [{ id: "a1", title: "广州大学学生选课实测", publishedAt: "2026-12-15", reads: 1000, shareOfReads: 100 }] }
-const insight = { summary: "2026-12-01 至 2026-12-18：1 篇文章，阅读 1,000。", highlights: ["表现最好：《广州大学学生选课实测》1000 阅读。"], opportunities: ["阅读主要来自「推荐」（60%）。推荐看重读完和互动，开头三句就进入正题，别铺垫。"], ragConnections: [], nextTopics: [{ title: "广州大学选课失败后怎么办", reason: "《广州大学学生选课实测》1000 阅读，读者关心选课结果。" }], ragUsedCount: 0, agentModelUsed: false, snapshotCollectedAt: snapshot.collectedAt, generatedAt: "2026-12-19T11:00:00Z", version: 2 }
+const insight = { summary: "2026-12-01 至 2026-12-18：1 篇文章，阅读 1,000。", highlights: ["表现最好：《广州大学学生选课实测》1000 阅读。"], opportunities: [], changeBreakdown: ["阅读 1,000，比上期少 500（-33%）。"], changeReasons: [], ragConnections: [], nextTopics: [{ title: "广州大学选课失败后怎么办", reason: "《广州大学学生选课实测》1000 阅读，读者关心选课结果。", sourceTitle: "广州大学发布补退选通知", sourceUrl: "https://example.com/course" }], ragUsedCount: 0, agentModelUsed: false, snapshotCollectedAt: snapshot.collectedAt, generatedAt: "2026-12-19T11:00:00Z", version: 3 }
 const sources = [{ id: "s1", kind: "keyword", name: "广州大学", enabled: true, addedAt: "2026-12-19T00:00:00Z" }]
 function pitch(title, id) { return { id, title, angle: "学生视角", differentiation: title, sourceName: "学校公告", sourceTitle: title, sourceUrl: `https://example.com/${id}`, rawMaterials: title, suggestedTask: title, tags: [], origin: "web_search", matchedKeyword: title.includes("广州大学") ? "广州大学" : undefined, generatedAt: "2026-12-19T10:00:00Z" } }
-const campus = { ...pitch("广州大学选课新通知", "campus"), agentAnalyzed: true, bodyRead: true, publishedAt: "2026-12-18", event: "广州大学发布通知，选课改为两轮进行", readerQuestion: "第一轮没抢到课还有机会吗？", keyFacts: ["第二轮选课在开学第一周进行"] }
+const campus = { ...pitch("广州大学选课新通知", "campus"), agentAnalyzed: true, fitScore: 5, fitReason: "和选课实测那篇是同一批读者", bodyRead: true, publishedAt: "2026-12-18", event: "广州大学发布通知，选课改为两轮进行", readerQuestion: "第一轮没抢到课还有机会吗？", keyFacts: ["第二轮选课在开学第一周进行"] }
 const unrelated = pitch("日本发生地震", "earthquake")
 
 function harness(view) {
@@ -75,6 +75,8 @@ try {
     assert.match(cardText, /文章回答[\s\S]*第一轮没抢到课/)
     assert.match(cardText, /原文事实[\s\S]*开学第一周/)
     assert.doesNotMatch(cardText, /关联关注词/)
+    assert.match(cardText, /值得做 · 5\/5/)
+    assert.match(cardText, /适合你吗[\s\S]*选课实测那篇/)
     assert.match(await page.locator(".trp-funnel").innerText(), /共 9 条 · 读到原文 3 篇 · AI 提炼 1 个/)
     assert.equal(await page.getByText(unrelated.title, { exact: true }).count(), 0)
     assert.doesNotMatch(await page.locator(".trp-root").innerText(), /RAG|知识库联动/)
@@ -92,7 +94,8 @@ try {
   {
     const { context, page, errors, unexpected } = await setup("analytics")
     await page.locator(".topic-agent-topic").waitFor()
-    assert.match(await page.locator(".topic-agent-topic").innerText(), /1000 阅读/)
+    assert.match(await page.locator(".topic-agent-topic").innerText(), /1000 阅读[\s\S]*原文：广州大学发布补退选通知/)
+    assert.match(await page.locator(".topic-agent-card").innerText(), /涨跌原因[\s\S]*比上期少 500/)
     await page.getByRole("button", { name: "+ 采纳这个选题", exact: true }).click()
     assert.equal(await page.locator("input, textarea").evaluateAll(elements => elements.some(element => element.value === "广州大学选课失败后怎么办")), true)
     await page.getByRole("button", { name: "重新分析", exact: true }).click()

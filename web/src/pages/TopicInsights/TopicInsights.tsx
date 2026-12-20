@@ -992,13 +992,28 @@ export default function TopicInsights() {
                             </ul>
                           </div>
                         )}
-                        {visibleAgentInsight.opportunities.length > 0 && (
+                        {((visibleAgentInsight.changeReasons?.length ?? 0) > 0 || (visibleAgentInsight.changeBreakdown?.length ?? 0) > 0) && (
                           <div className="topic-agent-col">
-                            <h3>下一篇怎么做</h3>
+                            <h3>涨跌原因</h3>
                             <ul>
-                              {visibleAgentInsight.opportunities.map((item, idx) => <li key={idx}>{item}</li>)}
+                              {(visibleAgentInsight.changeReasons?.length ? visibleAgentInsight.changeReasons : visibleAgentInsight.changeBreakdown || [])
+                                .map((item, idx) => <li key={idx}>{item}</li>)}
                             </ul>
+                            {(visibleAgentInsight.changeReasons?.length ?? 0) > 0 && (visibleAgentInsight.changeBreakdown?.length ?? 0) > 0 && (
+                              <div className="topic-agent-breakdown">
+                                <p>拆解数据</p>
+                                <ul>
+                                  {(visibleAgentInsight.changeBreakdown || []).map((item, idx) => <li key={idx}>{item}</li>)}
+                                </ul>
+                              </div>
+                            )}
                           </div>
+                        )}
+                      </div>
+                      <div className="topic-agent-topics-head">
+                        <h3>推荐选题（来自选题雷达）</h3>
+                        {visibleAgentInsight.nextTopics.length === 0 && (
+                          <span>暂无合适的新线索。先到「选题雷达」抓取一次，再回来重新分析。</span>
                         )}
                       </div>
                       {visibleAgentInsight.nextTopics.length > 0 && (
@@ -1007,18 +1022,24 @@ export default function TopicInsights() {
                             <div key={idx} className="topic-agent-topic">
                               <h3>{topic.title}</h3>
                               <p>{topic.reason}</p>
-                            <Button
-                              variant="secondary"
-                              className="topic-agent-topic-chip"
-                              onClick={() => {
-                                setQuestion(topic.title)
-                                setMaterials(prev => (prev ? `${prev}\n${topic.reason}` : topic.reason))
-                                toast.info("已填入下方选题任务，可直接创建写作任务")
-                              }}
-                              title={topic.reason}
-                            >
-                              + 采纳这个选题
-                            </Button>
+                              {topic.sourceUrl && /^https?:\/\//i.test(topic.sourceUrl) && (
+                                <a className="topic-agent-topic-source" href={topic.sourceUrl} target="_blank" rel="noopener noreferrer">
+                                  原文：{topic.sourceTitle || topic.sourceUrl}
+                                </a>
+                              )}
+                              <Button
+                                variant="secondary"
+                                className="topic-agent-topic-chip"
+                                onClick={() => {
+                                  const clue = [topic.reason, topic.sourceUrl ? `原文：${topic.sourceTitle || ""} ${topic.sourceUrl}` : ""].filter(Boolean).join("\n")
+                                  setQuestion(topic.title)
+                                  setMaterials(prev => (prev ? `${prev}\n${clue}` : clue))
+                                  toast.info("已填入下方选题任务，可直接创建写作任务")
+                                }}
+                                title={topic.reason}
+                              >
+                                + 采纳这个选题
+                              </Button>
                             </div>
                           ))}
                         </div>
@@ -1026,7 +1047,7 @@ export default function TopicInsights() {
                     </div>
                   ) : (
                     <p className="topic-agent-empty">
-                      {analyzingInsight ? "正在分析当前数据，完成后展示本次结果，不沿用旧总结…" : index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "数据已更新，点击「重新分析」获取最新建议。" : "点击「重新分析」，看看哪篇表现好、下一篇该怎么写。"}
+                      {analyzingInsight ? "正在分析当前数据，完成后展示本次结果，不沿用旧总结…" : index !== 0 ? "当前为历史数据窗口。分析服务使用最新快照，请先切换到最新窗口再生成建议。" : agentInsight ? "数据已更新，点击「重新分析」获取最新建议。" : "点击「重新分析」，看看阅读为什么涨跌，以及选题雷达里哪些新线索值得写。"}
                       {index !== 0 && <Button variant="secondary" onClick={() => setIndex(0)}>切换到最新数据</Button>}
                     </p>
                   )}

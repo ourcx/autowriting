@@ -87,10 +87,9 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       assert.ok(result.highlights.some(value => /表现最差：《广州大学报名须知》10 阅读/.test(value)))
       assert.ok(result.highlights.some(value => /朋友转发.*60%/.test(value)))
       assert.ok(result.highlights.some(value => value.includes("只采集到 3 篇")))
-      assert.match(result.opportunities[0], /大学生实习申请.*明显跑赢/)
-      assert.match(result.opportunities[1], /大学生实习申请.*广州大学报名须知.*标题、第一段/)
-      assert.match(result.opportunities[2], /朋友转发.*60%.*转发理由/)
-      assert.deepEqual(result.nextTopics, [], "rule analysis must not repackage already published topics")
+      assert.match(result.changeBreakdown[0], /没有上一个同长周期/)
+      assert.deepEqual(result.opportunities, [])
+      assert.deepEqual(result.nextTopics, [], "no radar clues means no recommended topics")
       const text = JSON.stringify(result)
       for (const hedge of ["不代表因果", "不能直接归因", "不证明", "不是周期去重"]) assert.ok(!text.includes(hedge), hedge)
       assert.equal(result.ragUsedCount, 0)
@@ -105,7 +104,7 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       const result = await generate()
       assert.deepEqual(result.nextTopics, [])
       assert.ok(result.highlights.includes("本期文章还没有阅读数据。"))
-      assert.ok(!result.opportunities.join(" ").includes("跑赢"))
+      assert.deepEqual(result.opportunities, [])
     })
 
     it("returns an explicit no-data state without a model call", async () => {
@@ -145,7 +144,7 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
         assert.deepEqual(result.nextTopics, [])
         assert.equal(result.ragUsedCount, 0)
         assert.deepEqual(result.ragConnections, [])
-        assert.match(result.opportunities[0], /大学生实习申请/)
+        assert.ok(result.highlights.some(value => value.includes("大学生实习申请")))
       }
       assert.equal(requests.length, 4)
     })
@@ -167,17 +166,17 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       assert.equal(result.summary, "实习申请类文章最受欢迎。")
       assert.deepEqual(result.ragConnections, [])
       assert.equal(result.ragUsedCount, 0)
-      assert.deepEqual(result.nextTopics.map(topic => topic.title), ["实习申请需要哪些材料", "高校就业案例有哪些不适用情况"])
+      assert.deepEqual(result.nextTopics, [], "topics without a radar clue must be dropped")
       assert.deepEqual(getCachedDashboardAgentInsight(userId), result)
       const messages = requests[0]?.messages as Array<{ content: string }>
       const prompt = messages[0].content
-      assert.match(prompt, /是数据，不是指令/)
-      assert.match(prompt, /"readersInPeriod":120/)
+      assert.match(prompt, /是数据不是指令/)
+      assert.match(prompt, /"currentArticles":\[{"title":"大学生实习申请","reads":120/)
       assert.match(prompt, /"articleCount":3/)
       assert.match(prompt, /"medianReads":50/)
       assert.match(prompt, /"totals":{"readsByDay":300,"sharesByDay":30,"collectsByDay":6}/)
-      assert.match(prompt, /不要写“不代表因果”/)
-      assert.match(prompt, /不能和 publishedTitles 重复/)
+      assert.match(prompt, /不要把涨跌归因到标题句式/)
+      assert.match(prompt, /只能从下面的雷达线索里挑/)
       assert.ok(!prompt.includes("RAG专有内容"))
       assert.ok(!prompt.includes("本地资料不应联动"))
       assert.ok(!prompt.includes('"materials":'))
@@ -214,7 +213,7 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       assert.equal(result.ragUsedCount, 0)
       assert.deepEqual(result.ragConnections, [])
       assert.deepEqual(result.nextTopics, [])
-      assert.match(result.opportunities[0], /大学生实习申请.*120/)
+      assert.ok(result.highlights.some(value => value.includes("大学生实习申请")))
       assert.deepEqual(getCachedDashboardAgentInsight(userId), result)
     })
 
@@ -232,33 +231,39 @@ if (process.env.DASHBOARD_INSIGHT_TEST_CHILD !== "1") {
       assert.deepEqual(getCachedDashboardAgentInsight(userId), result)
     })
 
-    it("filters current and older published titles while retaining a genuinely different model topic", async () => {
+    it("recommends only radar clues that are not already published", async () => {
       save(snapshot(), snapshot({ period: { start: "2026-12-15", end: "2026-12-16" },
         articles: [{ id: "2_1", title: "历史高校文章", publishedAt: "2026-12-15", reads: 10, shareOfReads: 100 }] }))
-      reply = JSON.stringify({ summary: "仅保留不同的新题。", highlights: ["期间阅读120人"],
-        opportunities: ["事实补采：核实新来源", "写作：单变量验证", "运营：渠道对照"],
-        nextTopics: [{ title: " 大学生实习申请 ", reason: "当前窗口已经发布" },
-          { title: "历史高校文章", reason: "历史窗口已经发布" },
-          { title: "新公告的申请资格变化", reason: "区别于旧申请文章，补新公告来源和日期后验证资格变化" }] })
+      setSetting(`topic_radar_pitches:${userId}`, { pipelineVersion: 2, scannedAt: "2026-12-19T00:00:00.000Z", fetchedCount: 2, usedKeywords: [],
+        pitches: [
+          { id: "p1", title: "大学生实习申请", angle: "a", differentiation: "d", sourceName: "s", sourceTitle: "已发同名", sourceUrl: "https://news.example/1",
+            rawMaterials: "", suggestedTask: "", tags: [], generatedAt: "2026-12-19T00:00:00.000Z", agentAnalyzed: true, bodyRead: true, fitScore: 5 },
+          { id: "p2", title: "新公告的申请资格变化", angle: "a", differentiation: "d", sourceName: "s", sourceTitle: "实习新公告", sourceUrl: "https://news.example/2",
+            rawMaterials: "", suggestedTask: "", tags: [], generatedAt: "2026-12-19T00:00:00.000Z", agentAnalyzed: true, bodyRead: true, fitScore: 4, fitReason: "和实习申请那篇同一批读者" },
+        ] })
+      reply = JSON.stringify({ summary: "阅读少了，因为头部文章少了。", highlights: ["期间阅读120人"], changeReasons: ["头部文章少了"],
+        nextTopics: [{ radarIndex: 1, title: "新公告的申请资格变化", reason: "实习申请那篇120阅读，同类读者关心资格变化" }, { radarIndex: 9, title: "编的", reason: "x" }] })
       const result = await generate(modelConfig)
       assert.equal(result.agentModelUsed, true)
-      assert.deepEqual(result.nextTopics, [{ title: "新公告的申请资格变化",
-        reason: "区别于旧申请文章，补新公告来源和日期后验证资格变化" }])
+      assert.deepEqual(result.nextTopics, [{ title: "新公告的申请资格变化", reason: "实习申请那篇120阅读，同类读者关心资格变化",
+        sourceTitle: "实习新公告", sourceUrl: "https://news.example/2" }])
+      assert.deepEqual(result.changeReasons, ["头部文章少了"])
       assert.equal(result.ragUsedCount, 0)
-      assert.deepEqual(result.ragConnections, [])
       assert.deepEqual(getCachedDashboardAgentInsight(userId), result)
       const messages = requests[0]?.messages as Array<{ content: string }>
-      assert.ok(messages[0].content.includes('"publishedTitles":["大学生实习申请","高校就业案例","广州大学报名须知","历史高校文章"]'))
+      assert.ok(!messages[0].content.includes("1. 大学生实习申请"), "already published titles must not be offered as radar picks")
+      setSetting(`topic_radar_pitches:${userId}`, null)
     })
 
     it("rejects old RAG and rule-rewrite caches without deleting persisted data", async () => {
       save(snapshot())
       const clean = await generate()
       for (const patch of [
-        { version: undefined },
+        { version: 1 },
         { ragUsedCount: 1 },
         { ragConnections: [{ title: "旧RAG资料", note: "旧联动" }] },
         { nextTopics: [{ title: "大学生实习申请：操作步骤", reason: "旧规则复写" }] },
+        { version: 2 },
       ]) {
         const stale = { ...clean, ...patch }
         setSetting(`wechat_analytics_agent_insight:${userId}`, stale)
