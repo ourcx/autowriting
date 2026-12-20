@@ -16,6 +16,7 @@ import Button from "../../components/Button/Button"
 import { Checkbox, Collapse, Input, Select } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
 import { fetchServerStatus } from "../../store/useConfigStore"
+import { trackEvent } from "../../utils/analytics"
 import {
   buildLegacyBrowserImportPayload,
   inspectLegacyBrowserAiConfig,
@@ -279,6 +280,7 @@ export default function AdminAIConfigPanel() {
       setClearList([])
       setDirty(false)
       void fetchServerStatus()
+      trackEvent("ai_config_saved", { provider: view.writing.articleProvider })
       toast.success("平台 AI 配置已加密保存并即时生效")
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "保存失败"
@@ -316,11 +318,12 @@ export default function AdminAIConfigPanel() {
             {markedClear ? "待清除" : status?.configured ? `已保存 (${status.masked})` : "未配置"}
           </span>
         </div>
-        <div className="aic-secret-input-row">
+        <div className="aic-secret-input-row ph-no-capture" data-clarity-mask="true">
           <Input
             id={`secret-${key}`}
             type="password"
             autoComplete="new-password"
+            data-private="true"
             value={secretInputs[key] || ""}
             onChange={e => updateSecret(key, e.target.value)}
             placeholder={status?.configured ? "留空保持原密钥不变，输入可覆盖" : placeholder}

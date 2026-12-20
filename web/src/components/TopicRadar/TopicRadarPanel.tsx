@@ -27,6 +27,7 @@ import {
   type RadarSource,
 } from "../../../shared/growthEngine"
 import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
+import { trackEvent } from "../../utils/analytics"
 import { focusedRadarPitches } from "../../../shared/radarFocus"
 import {
   addRadarSource,
@@ -513,6 +514,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
       setSearchResults([])
       return
     }
+    trackEvent("radar_searched", { queryLength: searchInput.trim().length })
     void runLiveSearch(searchInput)
   }
 
@@ -527,6 +529,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     setCreatingId(id)
     try {
       await onCreateArticleFromPitch(pitch)
+      trackEvent("radar_topic_adopted", { origin: pitch.origin || "unknown", tagCount: pitch.tags.length })
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, "建稿失败，请稍后重试"))
     } finally {

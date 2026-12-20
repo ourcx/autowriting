@@ -11,6 +11,7 @@ import { syncAIConfigFromServer } from './utils/aiConfig'
 import { autoSyncLegacyBrowserAiConfigForAdmin, resetLegacyBrowserAutoSyncGuard } from './utils/migrateLegacyBrowserAiConfig'
 import { initAuth, useAuth } from './store/useAuth'
 import { fetchServerStatus } from './store/useConfigStore'
+import { identifyAnalyticsUser, resetAnalyticsUser, trackPageView } from './utils/analytics'
 import { articleWorkspacePath, type ArticleWorkspace } from '../shared/articleUrl'
 
 // Keep the landing workspace light; editors and administrative tools load on entry.
@@ -47,8 +48,25 @@ function LegacyArticleRoute({ workspace }: { workspace: ArticleWorkspace }) {
   return <Navigate to={`${articleWorkspacePath(workspace, articleId)}${search}`} replace />
 }
 
+function AnalyticsRouteTracker() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    trackPageView(pathname)
+  }, [pathname])
+  return null
+}
+
 export default function App() {
-  const { initialized, isLoggedIn, isAdmin } = useAuth()
+  const { initialized, isLoggedIn, isAdmin, user } = useAuth()
+
+  useEffect(() => {
+    if (!initialized) return
+    if (isLoggedIn && user) {
+      identifyAnalyticsUser({ id: user.id, role: user.role })
+    } else {
+      resetAnalyticsUser()
+    }
+  }, [initialized, isLoggedIn, user])
 
   useEffect(() => {
     // 先恢复登录态，再同步 AI 配置与平台状态
@@ -73,6 +91,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <AnalyticsRouteTracker />
       <SeoMetadata rootIsPrivate={initialized && isLoggedIn} />
       <ToastProvider />
       <IconTooltipProvider />

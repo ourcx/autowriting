@@ -1,5 +1,6 @@
 allowBuilds:
   better-sqlite3: true
+  core-js: false
   electron-winstaller: true
   esbuild: true
   hnswlib-node: true

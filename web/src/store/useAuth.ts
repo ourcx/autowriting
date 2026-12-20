@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react'
 import axios from 'axios'
 import type { UserQuotaSnapshot } from '../../shared/platformAiConfig'
+import { resetAnalyticsUser, trackEvent } from '../utils/analytics'
 
 export interface AuthUser {
   id: string
@@ -74,6 +75,7 @@ export async function login(username: string, password: string): Promise<void> {
   const { token, user } = res.data as { token: string; user: AuthUser }
   localStorage.setItem(TOKEN_KEY, token)
   setState({ token, user })
+  trackEvent('auth_login_succeeded', { role: user.role })
 }
 
 // ── 注册（支持可选邮箱与 6 位验证码） ──
@@ -90,6 +92,7 @@ export async function register(
   const { token, user } = res.data as { token: string; user: AuthUser }
   localStorage.setItem(TOKEN_KEY, token)
   setState({ token, user })
+  trackEvent('auth_register_succeeded', { hasEmail: Boolean(email?.trim()) })
 }
 
 export function updateAuthUserEmail(email: string | null) {
@@ -104,6 +107,8 @@ function clearAuthState() {
 
 // ── 登出 ──
 export function logout() {
+  trackEvent('auth_logout')
+  resetAnalyticsUser()
   const token = state.token || localStorage.getItem(TOKEN_KEY)
   if (token && !logoutRequestInFlight) {
     logoutRequestInFlight = true

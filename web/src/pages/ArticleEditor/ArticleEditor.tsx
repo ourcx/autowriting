@@ -58,6 +58,7 @@ import { renderWechatMarkdown } from '../../utils/wechatMarkdown'
 import { hydrateWechatDiagramsInContainer } from '../../utils/wechatDiagrams'
 import { loadWechatTypographyOptions } from '../../../shared/wechatTypography'
 import { sanitizeHtml } from '../../utils/sanitizeHtml'
+import { bucketCharLength, trackEvent } from '../../utils/analytics'
 import CoverGenerator from '../../components/CoverGenerator/CoverGenerator'
 import ImageLibrary from '../../components/ImageLibrary/ImageLibrary'
 import MarkdownEditor from '../../components/MarkdownEditor/MarkdownEditor'
@@ -438,6 +439,10 @@ export default function ArticleEditor() {
       setRecovery(null)
       sessionStorage.removeItem(recoveryKey)
       localStorage.removeItem(`article_title_${articleId}`)
+      trackEvent('article_saved', {
+        isLocal: isLocalArticle,
+        lengthBucket: bucketCharLength(data.article.length),
+      })
       return true
     } catch {
       toast.error('保存失败，请重试')

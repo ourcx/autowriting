@@ -58,6 +58,7 @@ import { hasXiaohongshuCookies, loadXiaohongshuCookies } from '../../utils/accou
 import { loadAIConfig } from '../../utils/aiConfig'
 import { normalizePlatformCookieInput } from '../../utils/platformCookieInput'
 import { sanitizeHtml } from '../../utils/sanitizeHtml'
+import { trackEvent } from '../../utils/analytics'
 import './WeChatRenderer.css'
 
 type PlatformMode = 'wechat' | 'toutiao' | 'xiaohongshu'
@@ -628,12 +629,14 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         coverImageUrl: selectedCoverImage?.imageUrl ?? null,
       })
       setTtPushDone(true)
+      trackEvent('article_published', { channel: 'toutiao', success: true })
       toast.success(result.message ?? '文章已发布到今日头条！', {
         duration: 0,
         action: { label: '去头条号', onClick: () => window.open('https://mp.toutiao.com/profile_v4/graphic/articles', '_blank') },
       })
     } catch (e) {
       const message = e instanceof Error ? e.message : '推送失败，请检查网络'
+      trackEvent('article_published', { channel: 'toutiao', success: false })
       if (message.includes('Cookie')) {
         toast.error('Cookie 已失效，请重新配置', {
           duration: 0,
@@ -684,12 +687,14 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         },
       })
       setXhsPushDone(true)
+      trackEvent('article_published', { channel: 'xiaohongshu', success: true })
       const noteUrl = result.noteUrl
       toast.success('文章已同步到小红书长文并完成发布', {
         duration: 0,
         action: noteUrl ? { label: '打开发布页', onClick: () => window.open(noteUrl, '_blank') } : undefined,
       })
     } catch (error) {
+      trackEvent('article_published', { channel: 'xiaohongshu', success: false })
       toast.error(error instanceof Error ? error.message : '小红书长文发布失败')
     } finally {
       setXhsPushing(false)
@@ -800,6 +805,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         coverImageUrl,
       }, getWxHeaders())
       setPushDone(true)
+      trackEvent('article_published', { channel: 'wechat_draft', success: true })
       onDraftPushed?.({ templateId })
       if (Array.isArray(d.failed_images) && d.failed_images.length > 0) {
         toast.warn(`有 ${d.failed_images.length} 张正文图片未能转存到微信，发布后可能仍不显示`, { duration: 5000 })
@@ -816,6 +822,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         },
       })
     } catch (e) {
+      trackEvent('article_published', { channel: 'wechat_draft', success: false })
       toast.error(e instanceof Error ? e.message : '推送失败')
     } finally {
       pushLock.current = false

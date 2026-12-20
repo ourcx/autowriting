@@ -1,11 +1,13 @@
 import Button from "../../components/Button/Button"
-import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, Activity, CheckCircle2, Zap, TrendingUp, RefreshCw } from 'lucide-react'
+import { Input } from "../../components/FormControls/FormControls"
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertCircle, Activity, CheckCircle2, Zap, TrendingUp, RefreshCw, Video, ExternalLink } from 'lucide-react'
 import axios, { AxiosError } from 'axios'
 import WorkspaceLayout from '../../layouts/WorkspaceLayout'
+import { getAnalyticsStatus } from '../../utils/analytics'
 import './MonitoringPage.css'
 
-type MonitoringTab = 'logs' | 'metrics' | 'alerts' | 'health'
+type MonitoringTab = 'logs' | 'metrics' | 'alerts' | 'health' | 'replay'
 type LogLevelFilter = 'ALL' | 'ERROR' | 'WARN' | 'INFO'
 
 interface LogEntry {
@@ -61,10 +63,41 @@ interface Alert {
 
 const MONITORING_TABS: ReadonlyArray<{ id: MonitoringTab; label: string; icon: typeof TrendingUp }> = [
   { id: 'metrics', label: '性能指标', icon: TrendingUp },
+  { id: 'replay', label: '会话回放', icon: Video },
   { id: 'logs', label: '日志', icon: Activity },
   { id: 'alerts', label: '告警', icon: AlertCircle },
   { id: 'health', label: '健康检查', icon: Zap },
 ]
+
+const EMBED_STORAGE_KEY = 'dashy_posthog_embed_url'
+const PROJECT_ID_STORAGE_KEY = 'dashy_posthog_project_id'
+
+const FUNNEL_EVENTS: ReadonlyArray<{ name: string; desc: string }> = [
+  { name: 'auth_login_succeeded / auth_register_succeeded', desc: '用户登录与注册转化' },
+  { name: 'radar_searched / radar_topic_adopted', desc: '选题雷达搜索与一键采纳建稿' },
+  { name: 'article_generate_started', desc: '发起生文（含 Agent/直接写作、视角、配图模式、素材字数分桶）' },
+  { name: 'article_generate_completed / article_generate_failed', desc: '生文完成耗时/质量分，或失败错误分类（含安全检查拦截）' },
+  { name: 'article_candidate_applied / article_saved', desc: '采纳候选稿与编辑器保存' },
+  { name: 'article_published', desc: '发布至微信草稿箱 / 今日头条 / 小红书（含成功与失败）' },
+  { name: 'client_error_captured', desc: '前端未捕获异常与 Promise 报错自动上报' },
+]
+
+function normalizePosthogEmbedUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:') return ''
+    if (!/(?:^|\.)posthog\.com$/i.test(parsed.hostname)) return ''
+    if (parsed.pathname.startsWith('/shared/')) {
+      parsed.pathname = parsed.pathname.replace(/^\/shared\//, '/embedded/')
+    }
+    if (!parsed.pathname.startsWith('/embedded/')) return ''
+    return parsed.href
+  } catch {
+    return ''
+  }
+}
 
 const LOG_LEVEL_FILTERS: ReadonlyArray<LogLevelFilter> = ['ALL', 'ERROR', 'WARN', 'INFO']
 
@@ -78,6 +111,41 @@ export default function MonitoringPage() {
   const [logFilter, setLogFilter] = useState<LogLevelFilter>('ALL')
   // 401 后停掉自动刷新，避免每 10s 一次的噪声请求
   const [authFailed, setAuthFailed] = useState(false)
+  const analyticsStatus = useMemo(() => getAnalyticsStatus(), [])
+  const [projectIdInput, setProjectIdInput] = useState(() => (
+    analyticsStatus.posthogProjectId || localStorage.getItem(PROJECT_ID_STORAGE_KEY) || ''
+  ))
+  const [embedUrlInput, setEmbedUrlInput] = useState(() => localStorage.getItem(EMBED_STORAGE_KEY) || '')
+  const [embedError, setEmbedError] = useState('')
+  const activeEmbedUrl = useMemo(() => normalizePosthogEmbedUrl(embedUrlInput), [embedUrlInput])
+  const effectiveProjectId = projectIdInput.trim() || analyticsStatus.posthogProjectId
+  const posthogProjectBase = effectiveProjectId
+    ? `${analyticsStatus.posthogAppOrigin}/project/${encodeURIComponent(effectiveProjectId)}`
+    : analyticsStatus.posthogAppOrigin
+
+  const saveEmbedUrl = () => {
+    const trimmed = embedUrlInput.trim()
+    if (!trimmed) {
+      localStorage.removeItem(EMBED_STORAGE_KEY)
+      setEmbedError('')
+      return
+    }
+    const normalized = normalizePosthogEmbedUrl(trimmed)
+    if (!normalized) {
+      setEmbedError('请输入 PostHog 的共享链接（以 https://us.posthog.com/shared/ 或 /embedded/ 开头）')
+      return
+    }
+    setEmbedError('')
+    setEmbedUrlInput(normalized)
+    localStorage.setItem(EMBED_STORAGE_KEY, normalized)
+  }
+
+  const handleProjectIdChange = (value: string) => {
+    const clean = value.replace(/[^\d]/g, '').slice(0, 12)
+    setProjectIdInput(clean)
+    if (clean) localStorage.setItem(PROJECT_ID_STORAGE_KEY, clean)
+    else localStorage.removeItem(PROJECT_ID_STORAGE_KEY)
+  }
 
   // 401 检测：未登录或 token 失效时不再继续轮询
   const handleError = useCallback((error: unknown, label: string) => {
@@ -395,6 +463,109 @@ export default function MonitoringPage() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* 会话回放与埋点标签页 */}
+          {activeTab === 'replay' && (
+            <div className="monitoring-section">
+              <div className="monitoring-card">
+                <div className="monitoring-replay-head">
+                  <div>
+                    <h2 className="monitoring-card-title">用户会话回放与行为埋点</h2>
+                    <p className="monitoring-replay-sub">
+                      已集成 PostHog（事件漏斗 + 遮罩会话回放）与 Microsoft Clarity（热力图 + 录像）。所有 API Key、Cookie 与密码输入框默认全局遮罩。
+                    </p>
+                  </div>
+                  <div className="monitoring-replay-badges">
+                    <span className={`monitoring-replay-badge ${analyticsStatus.posthogEnabled ? 'is-on' : ''}`}>
+                      PostHog：{analyticsStatus.posthogEnabled ? '已启用' : '待配置 VITE_POSTHOG_KEY'}
+                    </span>
+                    <span className={`monitoring-replay-badge ${analyticsStatus.clarityEnabled ? 'is-on' : ''}`}>
+                      Clarity：{analyticsStatus.clarityEnabled ? '运行中' : '已挂载'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="monitoring-replay-project-row">
+                  <label htmlFor="posthog-project-id">PostHog 项目 ID</label>
+                  <Input
+                    id="posthog-project-id"
+                    value={projectIdInput}
+                    onChange={e => handleProjectIdChange(e.target.value)}
+                    placeholder="例如 831565（用于一键直达项目回放页）"
+                  />
+                </div>
+
+                <div className="monitoring-replay-links">
+                  <a className="monitoring-replay-link" href={`${posthogProjectBase}/replay/home`} target="_blank" rel="noreferrer">
+                    <div>
+                      <strong>PostHog 会话回放</strong>
+                      <span>查看用户完整操作录像、控制台日志与报错现场</span>
+                    </div>
+                    <ExternalLink size={16} />
+                  </a>
+                  <a className="monitoring-replay-link" href={`${posthogProjectBase}/activity/explore`} target="_blank" rel="noreferrer">
+                    <div>
+                      <strong>PostHog 实时埋点活动</strong>
+                      <span>按事件与用户筛选生成、采纳、发布全链路</span>
+                    </div>
+                    <ExternalLink size={16} />
+                  </a>
+                  <a className="monitoring-replay-link" href={`${posthogProjectBase}/error_tracking`} target="_blank" rel="noreferrer">
+                    <div>
+                      <strong>PostHog 前端错误追踪</strong>
+                      <span>排查线上 JS 异常与接口报错</span>
+                    </div>
+                    <ExternalLink size={16} />
+                  </a>
+                  <a className="monitoring-replay-link" href={`https://clarity.microsoft.com/projects/view/${analyticsStatus.clarityProjectId}/impressions`} target="_blank" rel="noreferrer">
+                    <div>
+                      <strong>Microsoft Clarity 回放与热力图</strong>
+                      <span>免费点击热力图、滚动深度与国内直连回放</span>
+                    </div>
+                    <ExternalLink size={16} />
+                  </a>
+                </div>
+              </div>
+
+              <div className="monitoring-card">
+                <h2 className="monitoring-card-title">在 Dashy 内直接查看（PostHog 共享看板 / 单条回放嵌入）</h2>
+                <p className="monitoring-replay-sub">
+                  在 PostHog 的任意仪表盘或单条会话回放右上角点击 <b>Share → Enable public sharing</b>，把生成的 <code>https://us.posthog.com/shared/...</code> 链接粘贴到下方，即可直接在 Dashy 页面内实时查看：
+                </p>
+                <div className="monitoring-replay-embed-form">
+                  <Input
+                    value={embedUrlInput}
+                    onChange={e => setEmbedUrlInput(e.target.value)}
+                    placeholder="粘贴 https://us.posthog.com/shared/... 或 /embedded/... 链接"
+                  />
+                  <Button variant="primary" onClick={saveEmbedUrl}>保存并加载</Button>
+                </div>
+                {embedError && <p className="monitoring-replay-error">{embedError}</p>}
+                {activeEmbedUrl && (
+                  <div className="monitoring-replay-frame-wrap">
+                    <iframe
+                      title="PostHog 嵌入视图"
+                      src={activeEmbedUrl}
+                      className="monitoring-replay-frame"
+                      allowFullScreen
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="monitoring-card">
+                <h2 className="monitoring-card-title">已接入核心业务埋点事件</h2>
+                <div className="monitoring-replay-events">
+                  {FUNNEL_EVENTS.map(item => (
+                    <div key={item.name} className="monitoring-replay-event-row">
+                      <code>{item.name}</code>
+                      <span>{item.desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
