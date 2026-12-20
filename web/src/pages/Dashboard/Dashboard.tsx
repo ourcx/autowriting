@@ -5,6 +5,8 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  Clock,
+  Eye,
   FileText,
   HardDrive,
   Layers,
@@ -16,6 +18,7 @@ import {
   RefreshCw,
   Rows,
   Search,
+  Send,
   Server,
   Sparkles,
   Trash2,
@@ -438,6 +441,16 @@ export default function Dashboard({
             const canPublish = ["review", "ready", "wechat_draft", "generated", "published"].includes(article.status)
             const isWriting = ["brief", "materials", "drafting", "draft"].includes(article.status)
             const primaryActionLabel = isWriting ? "继续编辑" : (article.status === "review" ? "核对草稿" : "打开")
+            const rowCover = getArticleCoverPreview(article.id)
+            const RowIcon = article.status === "published" || article.status === "wechat_draft"
+              ? CheckCircle2
+              : article.status === "ready"
+                ? Send
+                : article.status === "review" || article.status === "generated"
+                  ? Eye
+                  : isWriting
+                    ? PenLine
+                    : FileText
 
             return (
               <li key={article.id} className="dash-article-item">
@@ -447,18 +460,34 @@ export default function Dashboard({
                   onClick={() => onEditArticle?.(article.id, article.title)}
                   aria-label={`继续编辑：${article.title || "未命名文章"}`}
                 >
-                  <span className="dash-article-title">{article.title || "未命名文章"}</span>
-                  <span className="dash-article-sub">
-                    {dateLabel ? <span>{dateLabel}</span> : null}
-                    {dateLabel ? <span aria-hidden="true">·</span> : null}
-                    {article._local ? (
-                      <span className="dash-local-tag">
-                        <HardDrive size={11} />
-                        仅存本地
-                      </span>
+                  <span className={`dash-article-thumb dash-article-thumb--${meta.tone}`} aria-hidden="true">
+                    {rowCover ? (
+                      <img
+                        src={rowCover}
+                        alt=""
+                        loading="lazy"
+                        onError={event => {
+                          event.currentTarget.style.display = "none"
+                        }}
+                      />
                     ) : (
-                      <span>工作区稿件</span>
+                      <RowIcon size={15} />
                     )}
+                  </span>
+                  <span className="dash-article-text">
+                    <span className="dash-article-title">{article.title || "未命名文章"}</span>
+                    <span className="dash-article-sub">
+                      {dateLabel ? <span className="dash-nowrap">{dateLabel}</span> : null}
+                      {dateLabel ? <span aria-hidden="true">·</span> : null}
+                      {article._local ? (
+                        <span className="dash-local-tag">
+                          <HardDrive size={11} />
+                          仅存本地
+                        </span>
+                      ) : (
+                        <span>工作区稿件</span>
+                      )}
+                    </span>
                   </span>
                 </Button>
 
@@ -823,8 +852,13 @@ export default function Dashboard({
                 </div>
                 <h2>{resumeArticle.title || "未命名文章"}</h2>
                 <p className="dash-resume-meta">
-                  {resumeMeta?.summary || "正文和封面已保存。"}
-                  {formatArticleDate(resumeArticle.date) ? ` · ${formatArticleDate(resumeArticle.date)}` : ""}
+                  <span>{resumeMeta?.summary || "正文和封面已保存。"}</span>
+                  {formatArticleDate(resumeArticle.date) ? (
+                    <span className="dash-resume-date">
+                      <Calendar size={12} aria-hidden="true" />
+                      {formatArticleDate(resumeArticle.date)}
+                    </span>
+                  ) : null}
                 </p>
                 <div className="dash-resume-actions">
                   <Button
@@ -860,7 +894,10 @@ export default function Dashboard({
 
             <aside className="dash-triage-card" aria-label="待处理事项">
               <div className="dash-triage-head">
-                <h3>待处理</h3>
+                <h3 className="dash-heading-with-icon">
+                  <Clock size={15} aria-hidden="true" />
+                  待处理
+                </h3>
                 <span className="dash-triage-count">{pendingItems.length} 项</span>
               </div>
 
@@ -908,9 +945,9 @@ export default function Dashboard({
 
               <div className="dash-triage-foot">
                 <div className="dash-triage-summary">
-                  <span>全部 <strong>{stats.total}</strong></span>
-                  <span>已成稿 <strong className="is-brand">{stats.generated}</strong></span>
-                  <span>写作中 <strong>{stats.draft}</strong></span>
+                  <span><Layers size={12} aria-hidden="true" />全部 <strong>{stats.total}</strong></span>
+                  <span><CheckCircle2 size={12} aria-hidden="true" />已成稿 <strong className="is-brand">{stats.generated}</strong></span>
+                  <span><PenLine size={12} aria-hidden="true" />写作中 <strong>{stats.draft}</strong></span>
                 </div>
                 <Collapse className="dash-metrics-collapse" label="创作耗时与返工统计">
                   <div className="dash-metrics-detail">
@@ -942,11 +979,23 @@ export default function Dashboard({
         {/* ── 主稿件列表卡片（统一 4 列表格） ── */}
         <section className="dash-list-card" aria-label="稿件列表">
           <div className="dash-list-head">
-            <h2>稿件</h2>
+            <h2 className="dash-heading-with-icon">
+              <FileText size={16} aria-hidden="true" />
+              稿件
+            </h2>
             {(viewMode === "list" || query) && (
               <div className="dash-filters" role="group" aria-label="文章进度筛选">
                 {ARTICLE_FILTERS.map(item => {
                   const count = allArticles.filter(article => matchesArticleFilter(article, item.id)).length
+                  const FilterIcon = item.id === "all"
+                    ? Layers
+                    : item.id === "writing"
+                      ? PenLine
+                      : item.id === "review"
+                        ? Eye
+                        : item.id === "ready"
+                          ? Send
+                          : CheckCircle2
                   return (
                     <Button
                       variant="plain"
@@ -954,6 +1003,7 @@ export default function Dashboard({
                       aria-pressed={filter === item.id}
                       onClick={() => setFilter(item.id)}
                     >
+                      <FilterIcon size={13} aria-hidden="true" />
                       {item.label}
                       <span>{count}</span>
                     </Button>

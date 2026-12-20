@@ -105,6 +105,30 @@ async function finalizeQrConnected(entry: PendingQrSession, page: Page, context:
       .then(text => text?.trim() || null)
       .catch(() => null)
 
+    let accountAvatar: string | null = null
+    try {
+      const avatarSrc = await page
+        .locator(".account_box-panel-head__avatar img, img.weui-desktop-account__thumb, .weui-desktop-account__img, .weui-desktop-account__info img")
+        .first()
+        .getAttribute("src", { timeout: 2000 })
+        .catch(() => null)
+      if (avatarSrc && /^https?:\/\//i.test(avatarSrc)) {
+        const imgResp = await context.request.get(avatarSrc, {
+          timeout: 5000,
+          headers: { Referer: "https://mp.weixin.qq.com/" },
+        })
+        if (imgResp.ok()) {
+          const contentType = (imgResp.headers()["content-type"] || "image/jpeg").split(";")[0].trim()
+          const bytes = await imgResp.body()
+          if (bytes.length > 0 && bytes.length <= 45_000 && /^image\/(?:png|jpeg|jpg|webp|gif)$/i.test(contentType)) {
+            accountAvatar = `data:${contentType};base64,${bytes.toString("base64")}`
+          }
+        }
+      }
+    } catch {
+      // 头像抓取失败不影响扫码绑定主流程
+    }
+
     const rawCookies = await context.cookies([
       "https://mp.weixin.qq.com",
       "https://weixin.qq.com",
@@ -118,6 +142,7 @@ async function finalizeQrConnected(entry: PendingQrSession, page: Page, context:
       cookies: filtered,
       source: "qr_scan",
       accountName,
+      accountAvatar,
     })
 
     entry.status = "connected"

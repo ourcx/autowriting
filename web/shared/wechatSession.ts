@@ -18,6 +18,7 @@ export interface WechatSessionPublicStatus {
   status: WechatSessionStatus
   source: WechatSessionSource | null
   accountName: string | null
+  accountAvatar?: string | null
   cookieCount: number
   keepAliveEnabled: boolean
   keepAliveIntervalHours: number
@@ -49,6 +50,7 @@ export const EMPTY_WECHAT_SESSION_STATUS: WechatSessionPublicStatus = {
   status: "none",
   source: null,
   accountName: null,
+  accountAvatar: null,
   cookieCount: 0,
   keepAliveEnabled: true,
   keepAliveIntervalHours: 5,

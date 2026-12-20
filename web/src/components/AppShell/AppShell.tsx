@@ -22,6 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import Button from "../Button/Button"
+import BrandMark from "../BrandMark/BrandMark"
 import "./AppShell.css"
 
 interface NavItem {
@@ -43,6 +44,8 @@ export interface AppShellProps {
   activePath: string
   breadcrumb: string
   username?: string
+  avatarUrl?: string | null
+  wechatAccountName?: string | null
   isAdmin?: boolean
   apiKeyReady?: boolean
   connectedPlatforms?: number
@@ -59,6 +62,8 @@ export default function AppShell({
   activePath,
   breadcrumb,
   username,
+  avatarUrl,
+  wechatAccountName,
   isAdmin = false,
   apiKeyReady = true,
   connectedPlatforms = 0,
@@ -71,6 +76,7 @@ export default function AppShell({
   children,
 }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [avatarBroken, setAvatarBroken] = useState(false)
 
   const sections: NavSection[] = [
     {
@@ -140,6 +146,11 @@ export default function AppShell({
 
   const displayName = (username || "创作者").trim()
   const initials = displayName.slice(0, 1).toUpperCase()
+  const showAvatarImg = !avatarBroken && Boolean(avatarUrl)
+  const resolvedAvatarUrl = showAvatarImg && avatarUrl ? avatarUrl : ""
+  const userTooltip = wechatAccountName
+    ? `${displayName} · 已绑定公众号「${wechatAccountName}」`
+    : `${displayName}的账号与写作资产`
 
   return (
     <div className={`ashell-root${fullBleed ? " ashell-root--bleed" : ""}`}>
@@ -163,7 +174,7 @@ export default function AppShell({
             onClick={() => go("/")}
             aria-label="返回文章工作台"
           >
-            <span className="ashell-brand-mark" aria-hidden="true">D</span>
+            <BrandMark size={28} className="ashell-brand-mark-svg" />
             <span className="ashell-brand-name">Dashy</span>
           </Button>
 
@@ -188,9 +199,18 @@ export default function AppShell({
             variant="plain"
             className="ashell-topbar-user"
             onClick={() => go("/account")}
-            title={`${displayName}的账号与写作资产`}
+            title={userTooltip}
           >
-            <span className="ashell-topbar-avatar" aria-hidden="true">{initials}</span>
+            {resolvedAvatarUrl ? (
+              <img
+                src={resolvedAvatarUrl}
+                alt={wechatAccountName || displayName}
+                className="ashell-topbar-avatar ashell-topbar-avatar--img"
+                onError={() => setAvatarBroken(true)}
+              />
+            ) : (
+              <span className="ashell-topbar-avatar" aria-hidden="true">{initials}</span>
+            )}
             <span className="ashell-topbar-username">{displayName}</span>
           </Button>
         </div>
@@ -210,7 +230,7 @@ export default function AppShell({
               onClick={() => go("/")}
               aria-label="返回文章工作台"
             >
-              <span className="ashell-brand-mark" aria-hidden="true">D</span>
+              <BrandMark size={28} className="ashell-brand-mark-svg" />
               <span className="ashell-brand-name">Dashy</span>
             </Button>
             <Button
@@ -265,10 +285,20 @@ export default function AppShell({
               variant="plain"
               className="ashell-user-card"
               onClick={() => go("/account")}
-              title={`${displayName}的账号与写作资产`}
+              title={userTooltip}
             >
+              {resolvedAvatarUrl ? (
+                <img
+                  src={resolvedAvatarUrl}
+                  alt={wechatAccountName || displayName}
+                  className="ashell-footer-avatar"
+                  onError={() => setAvatarBroken(true)}
+                />
+              ) : (
+                <span className="ashell-footer-avatar ashell-footer-avatar--fallback" aria-hidden="true">{initials}</span>
+              )}
               <span className="ashell-user-info">
-                <strong>{displayName}</strong>
+                <strong>{wechatAccountName || displayName}</strong>
                 <small>{quotaLabel || (connectedPlatforms > 0 ? `已连接 ${connectedPlatforms} 个平台` : "个人工作区")}</small>
               </span>
             </Button>

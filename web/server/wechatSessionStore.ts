@@ -28,6 +28,7 @@ interface StoredWechatBackendSession {
   status: WechatSessionStatus
   source: WechatSessionSource | null
   accountName: string | null
+  accountAvatar?: string | null
   cookieCount: number
   keepAliveEnabled: boolean
   keepAliveIntervalHours: number
@@ -58,6 +59,19 @@ function normalizeAccountName(name: unknown): string | null {
   return trimmed || null
 }
 
+function normalizeAccountAvatar(avatar: unknown): string | null {
+  if (typeof avatar !== "string") return null
+  const trimmed = avatar.trim()
+  if (!trimmed) return null
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed) && trimmed.length <= 65_536) {
+    return trimmed
+  }
+  if (/^https:\/\//i.test(trimmed) && trimmed.length <= 512) {
+    return trimmed
+  }
+  return null
+}
+
 function readStoredSession(userId: string): StoredWechatBackendSession | null {
   const raw = getSetting(sessionKey(userId))
   if (!raw || typeof raw !== "object") return null
@@ -72,6 +86,7 @@ function readStoredSession(userId: string): StoredWechatBackendSession | null {
     status,
     source,
     accountName: normalizeAccountName(record.accountName),
+    accountAvatar: normalizeAccountAvatar(record.accountAvatar),
     cookieCount: typeof record.cookieCount === "number" && record.cookieCount >= 0 ? record.cookieCount : 0,
     keepAliveEnabled: record.keepAliveEnabled !== false,
     keepAliveIntervalHours: normalizeKeepAliveHours(record.keepAliveIntervalHours),
@@ -95,6 +110,7 @@ function toPublicStatus(stored: StoredWechatBackendSession | null): WechatSessio
     status: stored.status,
     source: stored.source,
     accountName: stored.accountName,
+    accountAvatar: stored.accountAvatar ?? null,
     cookieCount: stored.cookieCount,
     keepAliveEnabled: stored.keepAliveEnabled,
     keepAliveIntervalHours: stored.keepAliveIntervalHours,
@@ -228,6 +244,7 @@ export function saveWechatSession(
     cookies: unknown
     source: WechatSessionSource
     accountName?: string | null
+    accountAvatar?: string | null
     keepAliveEnabled?: boolean
     keepAliveIntervalHours?: number
   },
@@ -247,6 +264,7 @@ export function saveWechatSession(
     status: "active",
     source: input.source,
     accountName: normalizeAccountName(input.accountName) ?? previous?.accountName ?? null,
+    accountAvatar: normalizeAccountAvatar(input.accountAvatar) ?? previous?.accountAvatar ?? null,
     cookieCount: validated.length,
     keepAliveEnabled: input.keepAliveEnabled ?? previous?.keepAliveEnabled ?? true,
     keepAliveIntervalHours: intervalHours,
@@ -266,6 +284,7 @@ export function mergeRefreshedWechatCookies(
   freshCookies: Cookie[],
   options: {
     accountName?: string | null
+    accountAvatar?: string | null
     touchKeepAlive?: boolean
     touchUsed?: boolean
   } = {},
@@ -285,6 +304,7 @@ export function mergeRefreshedWechatCookies(
     ...previous,
     status: "active",
     accountName: normalizeAccountName(options.accountName) ?? previous.accountName,
+    accountAvatar: normalizeAccountAvatar(options.accountAvatar) ?? previous.accountAvatar ?? null,
     cookieCount: merged.length,
     lastKeepAliveAt: options.touchKeepAlive ? now : previous.lastKeepAliveAt,
     nextKeepAliveAt: options.touchKeepAlive
