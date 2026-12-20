@@ -985,7 +985,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                 <div className="trp-empty-stage">
                   <p>
                     {sources.length > 0
-                      ? `会搜索「${sources.slice(0, 4).map(s => s.name).join("、")}」的近期报道，逐篇读原文，只把读得到正文、事实能对上的报道整理成选题。`
+                      ? `会搜索「${sources.slice(0, 4).map(s => s.name).join("、")}」的相关报道，逐篇读原文后整理成选题。`
                       : "先在上方添加 2–3 个关注词，再开始抓取。"}
                   </p>
                   <Button variant="brand" type="button" onClick={() => void handleScanPitches()}>
@@ -1001,8 +1001,8 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                       <span key={kw} className="trp-used-kw-chip">{kw}</span>
                     ))}
                     {funnel && (
-                      <span className="trp-funnel" title="搜到的线索 → 去掉聚合页、问答和旧闻 → 读到原文 → 能写的选题">
-                        搜到 {funnel.found} 条 · 剔除 {funnel.screenedOut + funnel.stale} 条 · 读到原文 {funnel.read} 篇 · {agentAnalyzed ? `可写 ${funnel.pitched} 个` : "未经 AI 提炼"}
+                      <span className="trp-funnel">
+                        共 {funnel.found} 条 · 读到原文 {funnel.read} 篇 · {agentAnalyzed ? `AI 提炼 ${funnel.pitched} 个` : "未经 AI 提炼"}
                       </span>
                     )}
                   </div>
@@ -1024,7 +1024,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                                 <span className="trp-pitch-index">{String(index + 1).padStart(2, "0")}</span>
                                 {isPitch
                                   ? <span className="trp-angle-badge">{pitch.angle}</span>
-                                  : <span className="trp-origin-tag">原文报道 · 未提炼</span>}
+                                  : <span className="trp-origin-tag">{pitch.bodyRead === false ? "搜索摘要 · 未提炼" : "原文报道 · 未提炼"}</span>}
                                 <span className="trp-source-caption">
                                   {pitch.sourceName}{publishedDay ? ` · ${publishedDay}` : " · 原文未标日期"}
                                 </span>

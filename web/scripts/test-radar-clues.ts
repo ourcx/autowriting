@@ -121,6 +121,32 @@ describe("radar pitch building", () => {
     assert.match(pitch.rawMaterials, /原文：第二次在秋季学期第2周进行/)
     assert.match(pitch.rawMaterials, /### 原文正文/)
     assert.ok(!pitch.rawMaterials.includes("编造的事实"))
+    assert.deepEqual([...result.byIndex.keys()], [0])
+  })
+
+  it("keeps summary-only clues and lets the model work from the snippet", () => {
+    const snippetClue = clue({ title: "广州大学新增两个本科专业", body: "广州大学今年新增人工智能和数据科学两个本科专业，各招60人。", bodyRead: false })
+    const raw = buildReadCluePitch(snippetClue, 0)
+    assert.equal(raw.bodyRead, false)
+    assert.match(raw.differentiation, /新增人工智能/)
+    assert.match(raw.rawMaterials, /搜索摘要（未读到原文/)
+    const prompt = buildRadarAgentPrompt({ clues: [snippetClue], keywords: [], existingTitles: [] })
+    assert.match(prompt, /没读到原文，下面只是搜索摘要/)
+    assert.doesNotMatch(prompt, /skip/)
+    const rawText = JSON.stringify([{ sourceIndex: 1, event: "广州大学新增两个本科专业", title: "广大新增两个专业各招60人", angle: "报考参考",
+      readerQuestion: "新专业值不值得报？", facts: [{ text: "各招60人", quote: "新增人工智能和数据科学两个本科专业，各招60人" }] }])
+    const result = parseRadarAgentReply({ rawText, clues: [snippetClue], existingTitles: new Set() })
+    assert.equal(result.pitches.length, 1)
+    assert.equal(result.pitches[0].bodyRead, false)
+    assert.deepEqual(result.pitches[0].keyFacts, ["各招60人"])
+  })
+
+  it("keeps a model pitch whose quotes all fail, just without facts", () => {
+    const rawText = JSON.stringify([{ sourceIndex: 1, event: "广州大学调整转专业安排", title: "广大转专业改了", angle: "学生视角",
+      readerQuestion: "怎么申请？", facts: [{ text: "编造", quote: "完全不存在于原文的句子内容" }] }])
+    const result = parseRadarAgentReply({ rawText, clues: [clue()], existingTitles: new Set() })
+    assert.equal(result.pitches.length, 1)
+    assert.deepEqual(result.pitches[0].keyFacts, [])
   })
 
   it("rejects already published titles and malformed replies", () => {

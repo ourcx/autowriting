@@ -126,9 +126,13 @@ export function bodyLooksLikeArticle(body: string, keyword?: string): boolean {
 // ── 已读原文的线索 → 选题卡 ─────────────────────────────────────────────
 
 export interface ReadRadarClue extends RadarFeedItem {
-  /** 原文正文（已截断）。 */
+  /** 原文正文（已截断）；没读到原文时是搜索摘要。 */
   body: string
+  /** 是否读到了原文正文。缺省视为已读到。 */
+  bodyRead?: boolean
 }
+
+const isBodyRead = (clue: ReadRadarClue) => clue.bodyRead !== false
 
 export const RADAR_BODY_CHARS_FOR_MODEL = 2500
 const RADAR_BODY_CHARS_FOR_MATERIALS = 6000
@@ -168,17 +172,19 @@ function sourceHeader(clue: ReadRadarClue): string[] {
 
 function bodySection(clue: ReadRadarClue): string[] {
   const body = clue.body.trim()
+  if (!isBodyRead(clue)) return ["", "### 搜索摘要（未读到原文，建稿时会再抓一次原文）", body || "无摘要，请打开原文链接查看。"]
   return ["", "### 原文正文（节选）", body.length > RADAR_BODY_CHARS_FOR_MATERIALS ? `${body.slice(0, RADAR_BODY_CHARS_FOR_MATERIALS)}…` : body]
 }
 
 /** 没有 AI 或 AI 失败时：直接把已读原文的报道作为线索卡，不包装成选题。 */
 export function buildReadCluePitch(clue: ReadRadarClue, index: number, now = new Date().toISOString()): RadarPitchCard {
-  const lead = leadParagraph(clue.body)
+  const read = isBodyRead(clue)
+  const lead = read ? leadParagraph(clue.body) : clue.body.replace(/\s+/g, " ").trim().slice(0, 140)
   return {
     id: `clue-${Date.now()}-${index + 1}`,
     title: clue.title,
     angle: originLabel(clue.origin),
-    differentiation: lead || "已读到原文，展开查看正文后再决定怎么写。",
+    differentiation: lead || "打开原文查看详情。",
     sourceName: clue.sourceName,
     sourceTitle: clue.title,
     sourceUrl: clue.link,
@@ -186,7 +192,7 @@ export function buildReadCluePitch(clue: ReadRadarClue, index: number, now = new
     suggestedTask: [
       `围绕这篇报道写一篇公众号文章：${clue.title}`,
       `- 事实来源：${clue.sourceName}${clue.link ? `（${clue.link}）` : ""}`,
-      "- 先读素材里的原文正文，找出读者最关心的一个问题，再动笔。所有事实以原文为准。",
+      "- 先读原文，找出读者最关心的一个问题，再动笔。所有事实以原文为准。",
     ].join("\n"),
     tags: [clue.matchedKeyword || clue.sourceName].filter(Boolean).slice(0, 2),
     origin: clue.origin,
@@ -194,7 +200,7 @@ export function buildReadCluePitch(clue: ReadRadarClue, index: number, now = new
     publishedAt: clue.publishedAt,
     generatedAt: now,
     agentAnalyzed: false,
-    bodyRead: true,
+    bodyRead: read,
     event: lead || undefined,
   }
 }
@@ -208,20 +214,17 @@ export function buildRadarAgentPrompt(input: {
   const digest = input.clues.map((clue, i) => [
     `【原文 ${i + 1}】${clue.title}`,
     `来源：${clue.sourceName}；发布日期：${formatDay(clue.publishedAt) || "未标注"}`,
-    "正文：",
+    isBodyRead(clue) ? "正文：" : "（没读到原文，下面只是搜索摘要）：",
     clue.body.slice(0, RADAR_BODY_CHARS_FOR_MODEL),
   ].join("\n")).join("\n\n")
   return [
-    "你是公众号主编。下面是刚抓到的几篇原文，已经读到了正文。逐篇判断它能不能写成一篇公众号文章，能写的给出选题。",
+    "你是公众号主编。下面是刚抓到的线索，大多读到了正文，少数只有搜索摘要。每一条都给出一个能写的公众号选题，不要跳过。",
+    input.audience ? `目标读者：${input.audience}` : null,
+    input.keywords.length ? `关注方向：${input.keywords.join("、")}` : null,
     "",
-    "判断标准：",
-    "- 必须是一件具体、近期发生的事：有主体、有动作、有时间。列表页、旧闻回顾、广告软文、招生宣传、问答帖、纯通知转载，一律 skip。",
-    input.audience ? `- 要和目标读者有关。目标读者：${input.audience}` : null,
-    input.keywords.length ? `- 要和关注方向有关：${input.keywords.join("、")}` : null,
-    "",
-    "每篇能写的原文给出：",
+    "每条线索给出：",
     "- event：一句话说清原文里发生了什么，只用原文信息，<=60 字。",
-    "- facts：2-4 条关键事实。每条带 quote，是从正文里逐字复制的原句片段（10-60 字），不能改写。",
+    "- facts：1-4 条关键事实。每条带 quote，是从正文或摘要里逐字复制的原句片段（10-60 字），不能改写。",
     "- title：<=26 字，讲清具体的事和你的观点。标题里的数字必须来自原文。不要套路标题，不要 emoji。",
     "- angle：<=8 字的切入角度。",
     "- readerQuestion：读者看到这件事最想弄明白的一个问题，文章就回答它，<=40 字。",
@@ -231,14 +234,15 @@ export function buildRadarAgentPrompt(input: {
     "",
     digest,
     "",
-    "只输出 JSON 数组，不要代码块。每篇原文一项，按原文序号：",
-    '[{"sourceIndex":1,"skip":false,"skipReason":"","event":"","facts":[{"text":"","quote":""}],"title":"","angle":"","readerQuestion":""}]',
-    "skip 为 true 时只需要填 skipReason。",
+    "只输出 JSON 数组，不要代码块。每条线索一项，按序号：",
+    '[{"sourceIndex":1,"event":"","facts":[{"text":"","quote":""}],"title":"","angle":"","readerQuestion":""}]',
   ].filter((line): line is string => line !== null).join("\n")
 }
 
 export interface RadarAgentParseResult {
   pitches: RadarPitchCard[]
+  /** 线索序号（0-based）→ AI 选题卡 */
+  byIndex: Map<number, RadarPitchCard>
   skipped: Array<{ title: string; reason: string }>
   rejected: number
 }
@@ -262,7 +266,7 @@ export function parseRadarAgentReply(input: {
   const now = input.now || new Date().toISOString()
   const limit = input.limit ?? 5
   const used = new Set<number>()
-  const result: RadarAgentParseResult = { pitches: [], skipped: [], rejected: 0 }
+  const result: RadarAgentParseResult = { pitches: [], byIndex: new Map(), skipped: [], rejected: 0 }
 
   for (const row of parsed) {
     if (!row || typeof row !== "object" || Array.isArray(row)) continue
@@ -271,6 +275,8 @@ export function parseRadarAgentReply(input: {
     if (idx < 0 || idx >= input.clues.length || used.has(idx)) continue
     used.add(idx)
     const clue = input.clues[idx]
+    // 摘要线索把标题也算作可引用的原文。
+    const source = isBodyRead(clue) ? clue.body : `${clue.title}\n${clue.body}`
     if (item.skip === true) {
       result.skipped.push({ title: clue.title, reason: str(item.skipReason, 60) || "不是具体事件" })
       continue
@@ -287,22 +293,23 @@ export function parseRadarAgentReply(input: {
         const record = fact as Record<string, unknown>
         const text = str(record.text, 120)
         const quote = str(record.quote, 120)
-        return text && quote && quoteAppearsInBody(quote, clue.body) && numbersGroundedInBody(text, clue.body)
+        return text && quote && quoteAppearsInBody(quote, source) && numbersGroundedInBody(text, source)
           ? [{ text, quote }]
           : []
       }).slice(0, 4)
       : []
 
-    const grounded = title && angle && event && readerQuestion && facts.length > 0
-      && numbersGroundedInBody(title, clue.body) && numbersGroundedInBody(event, clue.body)
+    // 引用对不上的事实只去掉那一条；标题或事件里有原文没有的数字才整条退回原始线索。
+    const grounded = title && angle && event && readerQuestion
+      && numbersGroundedInBody(title, source) && numbersGroundedInBody(event, source)
       && !input.existingTitles.has(title)
     if (!grounded) {
       result.rejected += 1
       continue
     }
 
-    result.pitches.push({
-      id: `pitch-${Date.now()}-${result.pitches.length + 1}`,
+    const card: RadarPitchCard = {
+      id: `pitch-${Date.now()}-${idx + 1}`,
       title,
       angle,
       differentiation: readerQuestion,
@@ -316,7 +323,7 @@ export function parseRadarAgentReply(input: {
         event,
         "",
         "### 关键事实（附原文出处）",
-        ...facts.map(fact => `- ${fact.text}\n  > 原文：${fact.quote}`),
+        ...(facts.length ? facts.map(fact => `- ${fact.text}\n  > 原文：${fact.quote}`) : ["- 暂无能在原文中核对的事实，建稿前先打开原文确认。"]),
         ...bodySection(clue),
       ].join("\n"),
       suggestedTask: [
@@ -335,11 +342,13 @@ export function parseRadarAgentReply(input: {
       publishedAt: clue.publishedAt,
       generatedAt: now,
       agentAnalyzed: true,
-      bodyRead: true,
+      bodyRead: isBodyRead(clue),
       event,
       keyFacts: facts.map(fact => fact.text),
       readerQuestion,
-    })
+    }
+    result.pitches.push(card)
+    result.byIndex.set(idx, card)
   }
   return result
 }

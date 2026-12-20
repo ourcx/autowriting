@@ -75,7 +75,7 @@ try {
     assert.match(cardText, /文章回答[\s\S]*第一轮没抢到课/)
     assert.match(cardText, /原文事实[\s\S]*开学第一周/)
     assert.doesNotMatch(cardText, /关联关注词/)
-    assert.match(await page.locator(".trp-funnel").innerText(), /搜到 9 条 · 剔除 4 条 · 读到原文 3 篇 · 可写 1 个/)
+    assert.match(await page.locator(".trp-funnel").innerText(), /共 9 条 · 读到原文 3 篇 · AI 提炼 1 个/)
     assert.equal(await page.getByText(unrelated.title, { exact: true }).count(), 0)
     assert.doesNotMatch(await page.locator(".trp-root").innerText(), /RAG|知识库联动/)
     await page.getByRole("button", { name: "联网抓真料", exact: true }).click()
