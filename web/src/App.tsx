@@ -12,10 +12,17 @@ import { autoSyncLegacyBrowserAiConfigForAdmin, resetLegacyBrowserAutoSyncGuard 
 import { initAuth, useAuth } from './store/useAuth'
 import { fetchServerStatus } from './store/useConfigStore'
 import { identifyAnalyticsUser, resetAnalyticsUser, trackPageView } from './utils/analytics'
+import { useIsMobile } from './utils/viewport'
 import { articleWorkspacePath, type ArticleWorkspace } from '../shared/articleUrl'
 
 // Keep the landing workspace light; editors and administrative tools load on entry.
 const ArticleEditor = lazy(() => import('./pages/ArticleEditor/ArticleEditor'))
+const MobileDashboardPage = lazy(() => import('./pages/mobile/MobileDashboardPage'))
+const MobileEditorPage = lazy(() => import('./pages/mobile/MobileEditorPage'))
+const MobileGeneratePage = lazy(() => import('./pages/mobile/MobileGeneratePage'))
+const MobilePublishPage = lazy(() => import('./pages/mobile/MobilePublishPage'))
+const MobileAccountPage = lazy(() => import('./pages/mobile/MobileAccountPage'))
+const MobileLoginPage = lazy(() => import('./pages/mobile/MobileLoginPage'))
 const WeChatPreview = lazy(() => import('./pages/WeChatPreview/WeChatPreview'))
 const WeChatDrafts = lazy(() => import('./pages/WeChatDrafts/WeChatDrafts'))
 const WeChatMaterials = lazy(() => import('./pages/WeChatMaterials/WeChatMaterials'))
@@ -36,10 +43,11 @@ function SettingsRedirect() {
   return <Navigate to={isAdmin ? '/admin?tab=ai' : '/'} replace />
 }
 
-function HomeRoute() {
+function HomeRoute({ isMobile }: { isMobile: boolean }) {
   const { initialized, isLoggedIn } = useAuth()
   if (!initialized) return <div className="route-loading" role="status">正在打开工作区...</div>
-  return isLoggedIn ? <DashboardPage /> : <PublicHomePage />
+  if (!isLoggedIn) return <PublicHomePage />
+  return isMobile ? <MobileDashboardPage /> : <DashboardPage />
 }
 
 function LegacyArticleRoute({ workspace }: { workspace: ArticleWorkspace }) {
@@ -58,6 +66,7 @@ function AnalyticsRouteTracker() {
 
 export default function App() {
   const { initialized, isLoggedIn, isAdmin, user } = useAuth()
+  const isMobile = useIsMobile()
 
   useEffect(() => {
     if (!initialized) return
@@ -98,14 +107,16 @@ export default function App() {
       <Suspense fallback={<div className="route-loading" role="status">正在打开工作区...</div>}>
       <Routes>
         {/* 公开路由 */}
-        <Route path="/login" element={<LoginPage />} />
+        <Route path="/login" element={isMobile ? <MobileLoginPage /> : <LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
 
-        {/* 登录保护路由 */}
-        <Route path="/" element={<HomeRoute />} />
+        {/* 登录保护路由（移动端自动路由至专用移动端页面，不依赖 CSS 媒体查询覆盖） */}
+        <Route path="/" element={<HomeRoute isMobile={isMobile} />} />
         <Route path="/setup" element={<Navigate to="/" replace />} />
-        <Route path="/articles/:articleId/:articleSlug" element={<PrivateRoute><ArticleEditor /></PrivateRoute>} />
-        <Route path="/previews/:articleId/:articleSlug" element={<PrivateRoute><WeChatPreview /></PrivateRoute>} />
+        <Route path="/articles/:articleId/:articleSlug" element={<PrivateRoute>{isMobile ? <MobileEditorPage /> : <ArticleEditor />}</PrivateRoute>} />
+        <Route path="/m/articles/:articleId/generate" element={<PrivateRoute><MobileGeneratePage /></PrivateRoute>} />
+        <Route path="/m/articles/:articleId/publish" element={<PrivateRoute><MobilePublishPage /></PrivateRoute>} />
+        <Route path="/previews/:articleId/:articleSlug" element={<PrivateRoute>{isMobile ? <MobilePublishPage /> : <WeChatPreview />}</PrivateRoute>} />
         <Route path="/articles/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="editor" /></PrivateRoute>} />
         <Route path="/previews/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="preview" /></PrivateRoute>} />
         <Route path="/editor/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="editor" /></PrivateRoute>} />
@@ -122,7 +133,7 @@ export default function App() {
         <Route path="/scores" element={<Navigate to="/insights" replace />} />
         <Route path="/insights" element={<PrivateRoute><TopicInsights /></PrivateRoute>} />
         <Route path="/calendar" element={<PrivateRoute><EditorialCalendar /></PrivateRoute>} />
-        <Route path="/account" element={<PrivateRoute><AccountPage /></PrivateRoute>} />
+        <Route path="/account" element={<PrivateRoute>{isMobile ? <MobileAccountPage /> : <AccountPage />}</PrivateRoute>} />
         <Route path="/canvas" element={<Navigate to="/" replace />} />
 
         {/* 管理员路由 */}

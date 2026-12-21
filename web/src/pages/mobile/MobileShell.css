@@ -1,0 +1,214 @@
+/* =========================================================================
+ * MobileShell — 纯移动端原生 App 壳层（Warm-Stone + Editorial Emerald）
+ * ========================================================================= */
+
+.ms-root {
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  display: flex;
+  flex-direction: column;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── 顶部导航栏（54px sticky 毛玻璃） ── */
+.ms-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 54px;
+  padding: 0 12px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ms-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-brand {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ms-back-btn {
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  border: none;
+  border-radius: var(--rounded-full);
+  background: transparent;
+  color: var(--color-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms var(--ease-out), transform 120ms ease;
+}
+
+.ms-back-btn:active {
+  background: var(--neutral-100);
+  transform: scale(0.94);
+}
+
+.ms-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.ms-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ms-header-slot {
+  display: flex;
+  align-items: center;
+}
+
+.ms-avatar-btn {
+  width: 44px;
+  height: 44px;
+  margin-right: -6px;
+  border: none;
+  border-radius: var(--rounded-full);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 120ms ease;
+}
+
+.ms-avatar-btn:active {
+  transform: scale(0.92);
+}
+
+.ms-avatar-img {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--rounded-full);
+  object-fit: cover;
+  display: block;
+  border: 1px solid var(--border-subtle);
+  background: var(--neutral-100);
+}
+
+.ms-avatar-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--rounded-full);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  border: 1px solid rgba(6, 95, 70, 0.16);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* ── 主内容区 ── */
+.ms-main {
+  flex: 1;
+  width: 100%;
+  padding-bottom: calc(58px + env(safe-area-inset-bottom) + 16px);
+}
+
+.ms-main--no-tabbar {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+/* ── 底部导航栏（58px + 安全区留白） ── */
+.ms-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  min-height: calc(58px + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid var(--border-subtle);
+  box-shadow: 0 -2px 12px rgba(22, 22, 20, 0.04);
+}
+
+.ms-tab {
+  min-height: 46px;
+  border: none;
+  background: transparent;
+  color: var(--color-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  padding: 2px 4px;
+  transition: color 160ms var(--ease-out), transform 120ms ease;
+}
+
+.ms-tab:active {
+  transform: scale(0.95);
+}
+
+.ms-tab-pill {
+  width: 48px;
+  height: 28px;
+  border-radius: var(--rounded-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+}
+
+.ms-tab-label {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+
+.ms-tab--active {
+  color: var(--brand-800);
+}
+
+.ms-tab--active .ms-tab-pill {
+  background: var(--brand-50);
+  color: var(--brand-800);
+  box-shadow: inset 0 0 0 1px rgba(6, 95, 70, 0.12);
+}
+
+.ms-tab--active .ms-tab-label {
+  font-weight: 600;
+}

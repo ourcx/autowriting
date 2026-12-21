@@ -4,7 +4,6 @@ import axios from 'axios'
 import App from './App'
 import { initAnalytics } from './utils/analytics'
 import './index.css'
-import './styles/mobile.css'
 
 initAnalytics()
 

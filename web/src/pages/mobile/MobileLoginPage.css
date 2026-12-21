@@ -1,0 +1,208 @@
+/* ============================================================
+ * MobileLoginPage.css — 移动端专属纯净登录页
+ * 纯手机竖屏专属样式（无响应式媒体查询）
+ * 输入框字号 >= 16px，触控按钮高度 >= 44px
+ * ============================================================ */
+
+.m-login-page {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  padding: max(32px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
+}
+
+.m-login-main {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ── 顶部品牌区 ── */
+.m-login-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.m-login-brand-wrap {
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 4px;
+}
+
+.m-login-brand-mark {
+  display: block;
+}
+
+.m-login-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+
+.m-login-subtitle {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+/* ── 登录表单卡片 ── */
+.m-login-card {
+  padding: 22px 18px 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.m-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.m-login-error {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--rose-50);
+  border: 1px solid var(--rose-200);
+  color: var(--rose-700);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.m-login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.m-login-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-body-strong);
+}
+
+.ui-field.m-login-input {
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.4;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-field.m-login-input::placeholder {
+  color: var(--color-muted-soft);
+}
+
+.ui-field.m-login-input:focus {
+  outline: none;
+  background: var(--color-surface);
+  border-color: var(--brand-800);
+  box-shadow: var(--shadow-focus-ring);
+}
+
+.m-login-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ui-field.m-login-input-password {
+  padding-right: 48px;
+}
+
+.m-login-eye-btn {
+  position: absolute;
+  right: 2px;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-login-eye-btn:active {
+  background: var(--color-surface-soft);
+}
+
+.ui-button.m-login-submit {
+  margin-top: 4px;
+  width: 100%;
+  min-height: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 12px;
+  background: var(--brand-800);
+  color: var(--color-on-primary);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-btn-brand);
+  touch-action: manipulation;
+  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+
+.ui-button.m-login-submit:active:not(:disabled) {
+  background: var(--brand-900);
+  transform: scale(0.99);
+}
+
+.ui-button.m-login-submit:disabled {
+  background: var(--color-primary-disabled);
+  color: var(--color-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* ── 底部注册链接 ── */
+.m-login-footer {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.m-login-register-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  color: var(--brand-800);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.m-login-register-link:active {
+  color: var(--brand-900);
+}

@@ -17,6 +17,8 @@ interface SeoMetadataProps {
 
 const PRIVATE_ROUTE_TITLES: Array<[RegExp, string]> = [
   [/^\/setup\/?$/, '初始化设置'],
+  [/^\/m\/articles\/[^/]+\/generate\/?$/, 'AI 生成'],
+  [/^\/m\/articles\/[^/]+\/publish\/?$/, '排版与发布'],
   [/^\/articles\/[^/]+\/[^/]+\/?$/, '文章编辑'],
   [/^\/previews\/[^/]+\/[^/]+\/?$/, '文章预览'],
   [/^\/articles\/[^/]+\/?$/, '文章编辑'],
