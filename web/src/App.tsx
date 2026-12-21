@@ -21,6 +21,8 @@ const MobileDashboardPage = lazy(() => import('./pages/mobile/MobileDashboardPag
 const MobileEditorPage = lazy(() => import('./pages/mobile/MobileEditorPage'))
 const MobileGeneratePage = lazy(() => import('./pages/mobile/MobileGeneratePage'))
 const MobilePublishPage = lazy(() => import('./pages/mobile/MobilePublishPage'))
+const MobileDraftsPage = lazy(() => import('./pages/mobile/MobileDraftsPage'))
+const MobileInsightsPage = lazy(() => import('./pages/mobile/MobileInsightsPage'))
 const MobileAccountPage = lazy(() => import('./pages/mobile/MobileAccountPage'))
 const MobileLoginPage = lazy(() => import('./pages/mobile/MobileLoginPage'))
 const WeChatPreview = lazy(() => import('./pages/WeChatPreview/WeChatPreview'))
@@ -121,7 +123,7 @@ export default function App() {
         <Route path="/previews/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="preview" /></PrivateRoute>} />
         <Route path="/editor/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="editor" /></PrivateRoute>} />
         <Route path="/preview/:articleId" element={<PrivateRoute><LegacyArticleRoute workspace="preview" /></PrivateRoute>} />
-        <Route path="/drafts" element={<PrivateRoute><WeChatDrafts /></PrivateRoute>} />
+        <Route path="/drafts" element={<PrivateRoute>{isMobile ? <MobileDraftsPage /> : <WeChatDrafts />}</PrivateRoute>} />
         <Route path="/wechat/materials" element={<PrivateRoute><WeChatMaterials /></PrivateRoute>} />
         <Route path="/styles" element={<PrivateRoute><StyleEditor /></PrivateRoute>} />
         <Route path="/deepseek" element={<Navigate to="/admin?tab=ai" replace />} />
@@ -131,7 +133,7 @@ export default function App() {
         <Route path="/prompts" element={<PrivateRoute><PromptsPage /></PrivateRoute>} />
         <Route path="/cron" element={<Navigate to="/" replace />} />
         <Route path="/scores" element={<Navigate to="/insights" replace />} />
-        <Route path="/insights" element={<PrivateRoute><TopicInsights /></PrivateRoute>} />
+        <Route path="/insights" element={<PrivateRoute>{isMobile ? <MobileInsightsPage /> : <TopicInsights />}</PrivateRoute>} />
         <Route path="/calendar" element={<PrivateRoute><EditorialCalendar /></PrivateRoute>} />
         <Route path="/account" element={<PrivateRoute>{isMobile ? <MobileAccountPage /> : <AccountPage />}</PrivateRoute>} />
         <Route path="/canvas" element={<Navigate to="/" replace />} />
