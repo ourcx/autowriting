@@ -7,9 +7,9 @@
 .m-acc-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 12px 16px 28px;
-  background: var(--color-canvas);
+  gap: var(--ui-section-gap);
+  padding: var(--ui-card-inset) var(--ui-page-inset) var(--ui-section-gap);
+  background: var(--ui-canvas);
   color: var(--color-ink);
 }
 

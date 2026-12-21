@@ -1,0 +1,62 @@
+/* 只在产品界面启用；公开首页、文章模板不需要跟随工作台的配色和字号。 */
+[data-ui-profile] {
+  --ui-page-inset: var(--spacing-xl);
+  --ui-section-gap: var(--spacing-xl);
+  --ui-card-inset: var(--spacing-lg);
+  --ui-group-gap: var(--spacing-md);
+  --ui-related-gap: var(--spacing-xs);
+  --ui-control-height: 38px;
+
+  --ui-title-size: 1.75rem;
+  --ui-heading-size: 1.125rem;
+  --ui-body-size: 0.9375rem;
+  --ui-label-size: 0.875rem;
+  --ui-caption-size: 0.8125rem;
+  --ui-title-leading: 1.25;
+  --ui-body-leading: 1.6;
+  --ui-reading-width: 38em;
+
+  --ui-canvas: var(--neutral-50);
+  --ui-surface: var(--neutral-0);
+  --ui-ink: var(--neutral-900);
+  --ui-secondary: var(--neutral-500);
+  --ui-divider: var(--neutral-200);
+  --ui-action: var(--brand-800);
+  --ui-action-pressed: var(--brand-900);
+  --ui-on-action: var(--neutral-0);
+  --ui-selected-bg: var(--brand-50);
+  --ui-selected-ink: var(--brand-800);
+  --ui-success-bg: var(--brand-50);
+  --ui-success-ink: var(--brand-800);
+  --ui-warning-bg: var(--amber-50);
+  --ui-warning-ink: var(--amber-800);
+  --ui-info-bg: var(--indigo-50);
+  --ui-info-ink: var(--indigo-800);
+  --ui-error-bg: var(--rose-50);
+  --ui-error-ink: var(--rose-800);
+}
+
+[data-ui-profile="mobile"] {
+  --ui-page-inset: var(--spacing-md);
+  --ui-section-gap: var(--spacing-lg);
+  --ui-card-inset: var(--spacing-md);
+  --ui-group-gap: var(--spacing-sm);
+  --ui-control-height: 44px;
+
+  --ui-title-size: 1.375rem;
+  --ui-heading-size: 1.0625rem;
+  --ui-body-size: 1rem;
+  --ui-label-size: 0.9375rem;
+  --ui-body-leading: 1.65;
+  --ui-reading-width: 26em;
+
+  --ui-canvas: var(--neutral-100);
+  --ui-secondary: var(--neutral-600);
+  --ui-action: var(--brand-700);
+  --ui-action-pressed: var(--brand-800);
+  --ui-selected-bg: var(--brand-100);
+  --ui-success-bg: var(--brand-100);
+  --ui-warning-bg: var(--amber-100);
+  --ui-info-bg: var(--indigo-100);
+  --ui-error-bg: var(--rose-100);
+}

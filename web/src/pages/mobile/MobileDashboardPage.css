@@ -3,21 +3,21 @@
  * ========================================================================= */
 
 .md-page {
-  padding: 14px 16px 8px;
+  padding: var(--ui-card-inset) var(--ui-page-inset) var(--ui-related-gap);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--ui-section-gap);
 }
 
 /* ── 顶栏「+ 新建」按钮 ── */
 .md-new-btn {
-  min-height: 34px;
+  min-height: var(--ui-control-height);
   padding: 0 12px;
   border-radius: var(--rounded-pill);
   border: 1px solid rgba(6, 95, 70, 0.16);
-  background: var(--brand-800);
-  color: var(--color-on-primary);
-  font-size: 13px;
+  background: var(--ui-action);
+  color: var(--ui-on-action);
+  font-size: var(--ui-label-size);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -42,14 +42,14 @@
 
 /* ── 可展开「新建文章」卡片 ── */
 .md-create-card {
-  background: var(--color-surface);
+  background: var(--ui-surface);
   border-radius: var(--rounded-lg);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-sm);
-  padding: 16px;
+  padding: var(--ui-card-inset);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--ui-group-gap);
   animation: ui-fade-up 180ms var(--ease-out);
 }
 
@@ -60,15 +60,15 @@
 }
 
 .md-section-title {
-  font-size: 16px;
+  font-size: var(--ui-heading-size);
   font-weight: 600;
   color: var(--color-ink);
   letter-spacing: -0.01em;
 }
 
 .md-icon-close {
-  width: 36px;
-  height: 36px;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
   margin-right: -8px;
   border: none;
   border-radius: var(--rounded-full);
@@ -93,24 +93,24 @@
 .md-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ui-related-gap);
 }
 
 .md-field-label {
-  font-size: 12px;
+  font-size: var(--ui-caption-size);
   font-weight: 600;
-  color: var(--color-muted);
+  color: var(--ui-secondary);
 }
 
 .md-input {
   width: 100%;
-  height: 44px;
+  height: var(--ui-control-height);
   padding: 0 12px;
   border-radius: var(--rounded-md);
   border: 1px solid var(--color-hairline);
   background: var(--color-canvas);
   color: var(--color-ink);
-  font-size: 15px;
+  font-size: var(--ui-body-size);
   font-family: inherit;
   outline: none;
   transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
@@ -147,10 +147,10 @@
 
 /* ── 通用移动端大按钮（44px+ 触控热区） ── */
 .md-btn {
-  min-height: 44px;
+  min-height: var(--ui-control-height);
   padding: 0 14px;
   border-radius: var(--rounded-md);
-  font-size: 14px;
+  font-size: var(--ui-label-size);
   font-weight: 600;
   font-family: inherit;
   display: inline-flex;
@@ -173,8 +173,8 @@
 }
 
 .md-btn--primary {
-  background: var(--brand-800);
-  color: var(--color-on-primary);
+  background: var(--ui-action);
+  color: var(--ui-on-action);
   box-shadow: var(--shadow-btn-primary);
 }
 
@@ -231,7 +231,7 @@
 }
 
 .md-hero-body {
-  padding: 14px 16px 16px;
+  padding: var(--ui-card-inset);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -257,9 +257,9 @@
 }
 
 .md-hero-title {
-  font-size: 17px;
+  font-size: var(--ui-title-size);
   font-weight: 700;
-  line-height: 1.4;
+  line-height: var(--ui-title-leading);
   letter-spacing: -0.015em;
   color: var(--color-ink);
   display: -webkit-box;
@@ -452,13 +452,13 @@
 
 .md-search-input {
   width: 100%;
-  height: 44px;
+  height: var(--ui-control-height);
   padding: 0 38px 0 38px;
   border-radius: var(--rounded-pill);
   border: 1px solid var(--border-subtle);
   background: var(--color-surface);
   color: var(--color-ink);
-  font-size: 15px;
+  font-size: var(--ui-body-size);
   font-family: inherit;
   box-shadow: var(--shadow-xs);
   outline: none;
@@ -506,7 +506,7 @@
 
 .md-chip {
   flex-shrink: 0;
-  min-height: 36px;
+  min-height: var(--ui-control-height);
   padding: 0 13px;
   border-radius: var(--rounded-pill);
   border: 1px solid var(--border-subtle);
@@ -546,25 +546,25 @@
   align-items: center;
   padding: 3px 8px;
   border-radius: var(--rounded-pill);
-  font-size: 11px;
+  font-size: var(--ui-caption-size);
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
 }
 
 .md-pill--brand {
-  background: var(--brand-50);
-  color: var(--brand-800);
+  background: var(--ui-success-bg);
+  color: var(--ui-success-ink);
 }
 
 .md-pill--amber {
-  background: var(--amber-50);
-  color: var(--amber-800);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-ink);
 }
 
 .md-pill--indigo {
-  background: var(--indigo-50);
-  color: var(--indigo-800);
+  background: var(--ui-info-bg);
+  color: var(--ui-info-ink);
 }
 
 .md-pill--neutral {
@@ -661,7 +661,7 @@
 }
 
 .md-article-title {
-  font-size: 15px;
+  font-size: var(--ui-body-size);
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-ink);
@@ -798,10 +798,10 @@
 }
 
 .md-empty-desc {
-  font-size: 13px;
-  color: var(--color-muted);
-  line-height: 1.5;
-  max-width: 260px;
+  font-size: var(--ui-body-size);
+  color: var(--ui-secondary);
+  line-height: var(--ui-body-leading);
+  max-inline-size: var(--ui-reading-width);
 }
 
 .md-empty-cta {

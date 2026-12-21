@@ -1,13 +1,13 @@
 .dash-root {
   min-height: 100%;
-  background: var(--color-canvas);
+  background: var(--ui-canvas);
 }
 
 .dash-container {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--ui-section-gap);
 }
 
 /* ── 顶部标题栏 ── */
@@ -24,23 +24,25 @@
 }
 
 .dash-header-copy h1 {
-  font-size: 26px;
+  font-size: var(--ui-title-size);
   font-weight: 700;
-  line-height: 1.24;
+  line-height: var(--ui-title-leading);
   letter-spacing: -0.03em;
   color: var(--color-ink);
 }
 
 .dash-header-copy p {
-  margin-top: 6px;
-  font-size: 13.5px;
-  color: var(--color-muted);
+  margin-top: var(--ui-related-gap);
+  max-inline-size: var(--ui-reading-width);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-leading);
+  color: var(--ui-secondary);
 }
 
 .dash-new-trigger {
-  min-height: 38px;
+  min-height: var(--ui-control-height);
   padding-inline: 16px;
-  font-size: 13.5px;
+  font-size: var(--ui-label-size);
   border-radius: var(--rounded-sm);
 }
 
@@ -48,14 +50,14 @@
 .dash-create-card {
   position: relative;
   overflow: hidden;
-  padding: 20px 24px;
+  padding: var(--ui-card-inset);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
-  background: var(--color-surface);
+  background: var(--ui-surface);
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--ui-group-gap);
   animation: ui-fade-up 220ms var(--ease-out) both;
 }
 
@@ -78,7 +80,7 @@
 }
 
 .dash-create-top h2 {
-  font-size: 16px;
+  font-size: var(--ui-heading-size);
   font-weight: 650;
   color: var(--color-ink);
 }
@@ -130,7 +132,7 @@
 .dash-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ui-related-gap);
   min-width: 0;
 }
 
@@ -155,27 +157,27 @@
 .dash-input {
   width: 100%;
   min-width: 0;
-  height: 38px;
+  height: var(--ui-control-height);
   padding: 0 12px;
   border: 1px solid var(--color-hairline);
   border-radius: var(--rounded-sm);
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--ui-body-size);
 }
 
 .dash-create-btn {
-  height: 38px;
+  height: var(--ui-control-height);
   padding-inline: 18px;
 }
 
 .dash-create-hint {
-  font-size: 12.5px;
-  color: var(--amber-800);
+  font-size: var(--ui-caption-size);
+  color: var(--ui-warning-ink);
   padding: 8px 12px;
   border-radius: var(--rounded-sm);
-  background: var(--amber-50);
+  background: var(--ui-warning-bg);
   border: 1px solid var(--amber-200);
 }
 
@@ -213,7 +215,7 @@
 .dash-hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
-  gap: 20px;
+  gap: var(--ui-group-gap);
   align-items: stretch;
   min-width: 0;
 }
@@ -332,7 +334,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 20px 24px 16px;
+  padding: var(--ui-card-inset);
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   background: var(--color-surface);
@@ -350,7 +352,7 @@
 }
 
 .dash-triage-head h3 {
-  font-size: 15px;
+  font-size: var(--ui-heading-size);
   font-weight: 650;
   color: var(--color-ink);
 }
@@ -539,12 +541,12 @@
 }
 
 .dash-list-head {
-  padding: 20px 24px 0;
+  padding: var(--ui-card-inset) var(--ui-card-inset) 0;
   border-bottom: 1px solid var(--neutral-150);
 }
 
 .dash-list-head h2 {
-  font-size: 16px;
+  font-size: var(--ui-heading-size);
   font-weight: 650;
   color: var(--color-ink);
   margin-bottom: 10px;
@@ -861,18 +863,18 @@
 }
 
 .dash-pill--amber {
-  background: var(--amber-100);
-  color: var(--amber-800);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-ink);
 }
 
 .dash-pill--indigo {
-  background: var(--indigo-50);
-  color: var(--indigo-800);
+  background: var(--ui-info-bg);
+  color: var(--ui-info-ink);
 }
 
 .dash-pill--brand {
-  background: var(--brand-50);
-  color: var(--brand-800);
+  background: var(--ui-success-bg);
+  color: var(--ui-success-ink);
 }
 
 .dash-article-time {
@@ -1250,14 +1252,6 @@
     align-items: flex-start;
     flex-wrap: wrap;
     gap: 12px;
-  }
-
-  .dash-header-copy h1 {
-    font-size: 22px;
-  }
-
-  .dash-create-card {
-    padding: 16px;
   }
 
   .dash-create-row {

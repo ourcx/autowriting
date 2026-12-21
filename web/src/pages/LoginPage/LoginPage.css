@@ -145,18 +145,18 @@
 }
 
 .auth-card-head h1 {
-  font-size: 26px;
+  font-size: var(--ui-title-size);
   font-weight: 700;
-  line-height: 1.25;
+  line-height: var(--ui-title-leading);
   letter-spacing: -0.025em;
   color: var(--color-ink);
 }
 
 .auth-intro {
-  margin-top: 8px;
-  color: var(--color-muted);
-  font-size: 14px;
-  line-height: 1.55;
+  margin-top: var(--ui-related-gap);
+  color: var(--ui-secondary);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-leading);
 }
 
 .auth-form {
@@ -167,7 +167,7 @@
 
 .auth-field {
   display: grid;
-  gap: 6px;
+  gap: var(--ui-related-gap);
 }
 
 .auth-field label {
@@ -191,7 +191,7 @@
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--ui-body-size);
 }
 
 .auth-root .auth-field input:focus {
@@ -212,8 +212,8 @@
   padding: 10px 14px;
   border-left: 3px solid var(--rose-600);
   border-radius: 0 8px 8px 0;
-  background: var(--rose-50);
-  color: var(--rose-800);
+  background: var(--ui-error-bg);
+  color: var(--ui-error-ink);
   font-size: 13.5px;
   line-height: 1.5;
 }

@@ -4,7 +4,7 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--color-canvas);
+  background: var(--ui-canvas);
   color: var(--color-ink);
   font-family: var(--font-ui);
 }
@@ -25,9 +25,8 @@
 }
 
 .me-icon-btn {
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -52,7 +51,7 @@
 
 .me-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--ui-heading-size);
   font-weight: 600;
   color: var(--color-ink);
   white-space: nowrap;

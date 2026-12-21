@@ -5,7 +5,7 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--color-canvas);
+  background: var(--ui-canvas);
   color: var(--color-ink);
   font-family: var(--font-ui);
   -webkit-tap-highlight-color: transparent;
@@ -30,7 +30,7 @@
 
 .mp-back-btn {
   justify-self: start;
-  min-height: 44px;
+  min-height: var(--ui-control-height);
   padding: 0 8px 0 4px;
   border: 0;
   border-radius: var(--rounded-md);
@@ -50,7 +50,7 @@
 
 .mp-header-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--ui-heading-size);
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--color-ink);

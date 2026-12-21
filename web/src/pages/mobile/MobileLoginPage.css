@@ -10,9 +10,9 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background: var(--color-canvas);
+  background: var(--ui-canvas);
   color: var(--color-ink);
-  padding: max(32px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
+  padding: max(32px, env(safe-area-inset-top)) var(--ui-page-inset) max(28px, env(safe-area-inset-bottom));
 }
 
 .m-login-main {
@@ -21,7 +21,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--ui-section-gap);
 }
 
 /* ── 顶部品牌区 ── */
@@ -48,23 +48,23 @@
 
 .m-login-title {
   margin: 0;
-  font-size: 26px;
+  font-size: var(--ui-title-size);
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.2;
+  line-height: var(--ui-title-leading);
   color: var(--color-ink);
 }
 
 .m-login-subtitle {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--color-muted);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-leading);
+  color: var(--ui-secondary);
 }
 
 /* ── 登录表单卡片 ── */
 .m-login-card {
-  padding: 22px 18px 20px;
+  padding: var(--ui-section-gap) var(--ui-card-inset);
   background: var(--color-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 20px;
@@ -80,9 +80,9 @@
 .m-login-error {
   padding: 11px 13px;
   border-radius: 12px;
-  background: var(--rose-50);
+  background: var(--ui-error-bg);
   border: 1px solid var(--rose-200);
-  color: var(--rose-700);
+  color: var(--ui-error-ink);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -109,7 +109,7 @@
   background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-ui);
-  font-size: 16px;
+  font-size: var(--ui-body-size);
   line-height: 1.4;
   transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
@@ -162,7 +162,7 @@
   height: 48px;
   border: none;
   border-radius: 12px;
-  background: var(--brand-800);
+  background: var(--ui-action);
   color: var(--color-on-primary);
   font-family: var(--font-ui);
   font-size: 16px;
@@ -174,7 +174,7 @@
 }
 
 .ui-button.m-login-submit:active:not(:disabled) {
-  background: var(--brand-900);
+  background: var(--ui-action-pressed);
   transform: scale(0.99);
 }
 

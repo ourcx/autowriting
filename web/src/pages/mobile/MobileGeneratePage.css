@@ -1,12 +1,12 @@
 /* MobileGeneratePage.css — Fullscreen Mobile AI Generation Workbench (Warm-Stone + Editorial Emerald) */
 
 .mg-page {
-  --gc-accent: var(--brand-800);
-  --gc-tint: var(--brand-50);
+  --gc-accent: var(--ui-action);
+  --gc-tint: var(--ui-selected-bg);
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--color-canvas);
+  background: var(--ui-canvas);
   color: var(--color-ink);
   font-family: var(--font-ui);
 }
@@ -27,7 +27,7 @@
 }
 
 .mg-back-btn {
-  min-height: 44px;
+  min-height: var(--ui-control-height);
   padding: 0 8px;
   display: inline-flex;
   align-items: center;
@@ -51,7 +51,7 @@
 
 .mg-header-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--ui-heading-size);
   font-weight: 700;
   color: var(--color-ink);
 }
@@ -74,8 +74,8 @@
   gap: 5px;
   border-radius: var(--rounded-md);
   border: 1px solid var(--rose-200);
-  background: var(--rose-50);
-  color: var(--rose-700);
+  background: var(--ui-error-bg);
+  color: var(--ui-error-ink);
   font-size: 14px;
   font-weight: 650;
   cursor: pointer;

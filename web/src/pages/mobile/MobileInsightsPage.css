@@ -4,16 +4,16 @@
  * ========================================================================= */
 
 .mi-page {
-  padding: 12px 14px 20px;
+  padding: var(--ui-card-inset) var(--ui-page-inset) var(--ui-section-gap);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--ui-section-gap);
 }
 
 /* ── 顶部刷新按钮 ── */
 .mi-header-refresh {
-  width: 40px;
-  height: 40px;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
   border-radius: var(--rounded-full);
   color: var(--color-body-strong);
   display: inline-flex;

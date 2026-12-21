@@ -12,6 +12,7 @@
 
 ## 前端
 
+- 产品界面的留白、配色、文字按[桌面与手机设计规范](../../web/docs/workspace-design.md)取语义变量；公开首页与文章渲染模板不跟随工作台样式。
 - React 18 + TypeScript strict；组件 props 必须定义 `XxxProps` interface
 - **不在 components 内引 Zustand**：UI 组件保持纯展示，状态由父级 page 传入
 - **不裸 fetch**：必须走 [`apiHelpers`](web/src/utils/apiHelpers.ts) 包装

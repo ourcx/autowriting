@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashy · 双端设计样板</title>
+<link rel="stylesheet" href="../src/index.css">
+<style>
+  body { background: var(--neutral-0); color: var(--neutral-900); }
+  main { max-width: 1280px; margin: auto; padding: 40px clamp(16px,4vw,64px) 64px; }
+  header { border-bottom: 1px solid var(--neutral-200); padding-bottom: 24px; }
+  .eyebrow, .plate { font: 600 13px/1.5 var(--font-mono); color: var(--brand-800); }
+  h1 { font-size: clamp(32px,4.5vw,60px); letter-spacing: -.045em; line-height: 1.2; margin: 16px 0; }
+  header p { color: var(--neutral-600); }
+  .sheets { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(300px,1fr); gap: 24px; margin-top: 32px; align-items: start; }
+  .plate { margin-bottom: 12px; }
+  .sample { border: 1px solid var(--ui-divider); border-radius: var(--rounded-lg); padding: var(--ui-page-inset); background: var(--ui-canvas); color: var(--ui-ink); display: grid; gap: var(--ui-section-gap); font-size: var(--ui-body-size); line-height: var(--ui-body-leading); }
+  .sample h2 { font-size: var(--ui-title-size); line-height: var(--ui-title-leading); }
+  .sample h3 { font-size: var(--ui-heading-size); }
+  .card { padding: var(--ui-card-inset); border-radius: var(--rounded-md); border: 1px solid var(--ui-divider); background: var(--ui-surface); display: grid; gap: var(--ui-group-gap); }
+  .story { display: grid; gap: var(--ui-related-gap); }
+  .lead { color: var(--ui-secondary); max-width: var(--ui-reading-width); }
+  .caption { color: var(--ui-secondary); font-size: var(--ui-caption-size); font-variant-numeric: tabular-nums; }
+  .action { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ui-control-height); border-radius: var(--rounded-sm); padding-inline: var(--spacing-md); background: var(--ui-action); color: var(--ui-on-action); font-size: var(--ui-label-size); font-weight: 600; justify-self: start; }
+  [data-ui-profile="desktop"] .card { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+  [data-ui-profile="mobile"] .action { justify-self: stretch; }
+  .strip { display: flex; flex-wrap: wrap; gap: var(--ui-related-gap); }
+  .pill { border-radius: var(--rounded-pill); padding: 3px 10px; font-size: var(--ui-caption-size); font-weight: 600; }
+  .info { background: var(--ui-info-bg); color: var(--ui-info-ink); }
+  .warn { background: var(--ui-warning-bg); color: var(--ui-warning-ink); }
+  .ok { background: var(--ui-success-bg); color: var(--ui-success-ink); }
+  .error { background: var(--ui-error-bg); color: var(--ui-error-ink); }
+  dl { border-top: 1px solid var(--ui-divider); padding-top: var(--ui-group-gap); display: grid; gap: var(--ui-related-gap); }
+  dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  dt { font-size: var(--ui-caption-size); color: var(--ui-secondary); }
+  dd { font: 500 13px/1.5 var(--font-mono); }
+  @media (max-width: 850px) { .sheets { grid-template-columns: 1fr; } }
+  @media (max-width: 480px) { [data-ui-profile="desktop"] .card { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <header>
+    <div class="eyebrow">Dashy / PRODUCT DESIGN &nbsp; 01</div>
+    <h1>写作台，两种尺度</h1>
+    <p>同一篇稿件，桌面把信息并排放，手机让阅读和操作各占一行。</p>
+  </header>
+  <div class="sheets"></div>
+</main>
+<template id="specimen">
+  <section>
+    <p class="plate"></p>
+    <div class="sample">
+      <h2>文章工作台</h2>
+      <article class="card">
+        <div class="story">
+          <span class="caption">创作手记 · 第 07 期</span>
+          <h3>把采访笔记写成一篇人物稿</h3>
+          <p class="lead">先标出受访者最想说的那句话，再决定故事从哪里开始。</p>
+        </div>
+        <span class="action">继续编辑</span>
+      </article>
+      <div class="story">
+        <h3>稿件状态</h3>
+        <div class="strip">
+          <span class="pill info">编辑中</span><span class="pill warn">待审核</span>
+          <span class="pill ok">已发布</span><span class="pill error">同步失败</span>
+        </div>
+      </div>
+      <dl>
+        <div><dt>页面留白 / 卡片内边距</dt><dd data-read="page-inset,card-inset"></dd></div>
+        <div><dt>区块 / 组内 / 标签间距</dt><dd data-read="section-gap,group-gap,related-gap"></dd></div>
+        <div><dt>主标题 / 正文</dt><dd data-read="title-size,body-size"></dd></div>
+        <div><dt>标准按钮高度</dt><dd data-read="control-height"></dd></div>
+      </dl>
+    </div>
+  </section>
+</template>
+<script>
+  for (const [profile, title] of [['desktop', '01 / DESKTOP · 桌面'], ['mobile', '02 / MOBILE · 手机']]) {
+    const sample = document.querySelector('#specimen').content.cloneNode(true);
+    const panel = sample.querySelector('.sample');
+    panel.dataset.uiProfile = profile;
+    sample.querySelector('.plate').textContent = title;
+    document.querySelector('.sheets').append(sample);
+    const style = getComputedStyle(panel);
+    for (const cell of panel.querySelectorAll('[data-read]')) {
+      cell.textContent = cell.dataset.read.split(',').map(name => style.getPropertyValue('--ui-' + name).trim()).join(' / ');
+    }
+  }
+</script>
+</html>

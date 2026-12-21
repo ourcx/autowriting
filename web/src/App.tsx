@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
 import DashboardPage from './pages/DashboardPage/DashboardPage'
 import LoginPage from './pages/LoginPage/LoginPage'
@@ -66,6 +66,20 @@ function AnalyticsRouteTracker() {
   return null
 }
 
+function ProductDesignProfile({ isMobile, isLoggedIn }: { isMobile: boolean; isLoggedIn: boolean }) {
+  const { pathname } = useLocation()
+  const profile = pathname === '/' && !isLoggedIn ? undefined
+    : isMobile || pathname.startsWith('/m/') ? 'mobile' : 'desktop'
+
+  useLayoutEffect(() => {
+    // 弹层可能挂在 body 上；跟随实际路由的端型，而不是再用屏宽推断一次。
+    const root = document.documentElement
+    if (profile) root.dataset.uiProfile = profile
+    return () => { delete root.dataset.uiProfile }
+  }, [profile])
+  return null
+}
+
 export default function App() {
   const { initialized, isLoggedIn, isAdmin, user } = useAuth()
   const isMobile = useIsMobile()
@@ -102,6 +116,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ProductDesignProfile isMobile={isMobile} isLoggedIn={isLoggedIn} />
       <AnalyticsRouteTracker />
       <SeoMetadata rootIsPrivate={initialized && isLoggedIn} />
       <ToastProvider />

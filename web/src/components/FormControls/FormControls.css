@@ -23,8 +23,8 @@
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: var(--ui-body-size, 13px);
+  line-height: var(--ui-body-leading, 1.65);
   box-shadow: inset 0 1px 2px rgba(22, 22, 20, 0.03);
   transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
 }
@@ -83,14 +83,14 @@
 .ui-select-default {
   box-sizing: border-box;
   min-width: 0;
-  min-height: 38px;
+  min-height: var(--ui-control-height, 38px);
   padding: 0 12px;
   border: 1px solid var(--color-hairline);
   border-radius: var(--rounded-sm);
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-body-size, 13px);
   box-shadow: inset 0 1px 2px rgba(22, 22, 20, 0.03);
   transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }

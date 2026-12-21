@@ -2,8 +2,10 @@
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  background: var(--color-canvas);
-  color: var(--color-ink);
+  background: var(--ui-canvas);
+  color: var(--ui-ink);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-leading);
   overflow: hidden;
 }
 
@@ -210,9 +212,9 @@
 
 .ashell-section-title {
   padding: 0 10px 4px;
-  font-size: 11px;
+  font-size: var(--ui-caption-size);
   font-weight: 600;
-  color: var(--color-muted-soft);
+  color: var(--ui-secondary);
   letter-spacing: 0.04em;
 }
 
@@ -258,8 +260,8 @@
 }
 
 .ashell-nav-item.is-active {
-  background: var(--color-surface);
-  color: var(--color-ink);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
   font-weight: 600;
   box-shadow: var(--shadow-xs);
 }
@@ -391,7 +393,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
-  background: var(--color-canvas);
+  background: var(--ui-canvas);
 }
 
 .ashell-body--bleed {
@@ -401,12 +403,12 @@
   scrollbar-gutter: auto;
 }
 
-/* ── 统一工作区页面抬头与容器（全站 13 个导航页唯一宽度基准：1180px 内宽 + 36px 两侧内边距） ── */
+/* 内容内宽保持 1180px；两侧留白随端型变化。 */
 .ws-page {
   width: 100%;
-  max-width: 1252px;
+  max-width: calc(1180px + 2 * var(--ui-page-inset));
   margin: 0 auto;
-  padding: 28px 36px 56px;
+  padding: var(--ui-section-gap) var(--ui-page-inset) 56px;
 }
 
 .ws-page-head {
@@ -415,7 +417,7 @@
   justify-content: space-between;
   gap: 20px;
   min-height: 40px;
-  margin-bottom: 20px;
+  margin-bottom: var(--ui-section-gap);
   flex-wrap: wrap;
 }
 
@@ -425,18 +427,19 @@
 
 .ws-page-title {
   margin: 0;
-  font-size: 26px;
+  font-size: var(--ui-title-size);
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.25;
+  line-height: var(--ui-title-leading);
   color: var(--color-ink);
 }
 
 .ws-page-sub {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--color-muted);
+  margin: var(--ui-related-gap) 0 0;
+  max-inline-size: var(--ui-reading-width);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-leading);
+  color: var(--ui-secondary);
 }
 
 .ws-page-actions {
@@ -566,11 +569,7 @@
   }
 
   .ws-page {
-    padding: 18px 16px 40px;
-  }
-
-  .ws-page-title {
-    font-size: 22px;
+    padding-bottom: 40px;
   }
 }
 
