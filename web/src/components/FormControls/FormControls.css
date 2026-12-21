@@ -25,7 +25,7 @@
   font: inherit;
   font-size: var(--ui-body-size, 13px);
   line-height: var(--ui-body-leading, 1.65);
-  box-shadow: inset 0 1px 2px rgba(22, 22, 20, 0.03);
+  box-shadow: var(--ui-shadow-inset, inset 0 1px 2px rgba(22, 22, 20, 0.03));
   transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
 }
 
@@ -37,7 +37,7 @@
 .ui-textarea:focus-visible {
   outline: none;
   border-color: var(--brand-600);
-  box-shadow: var(--shadow-focus-ring);
+  box-shadow: var(--ui-shadow-field-focus, var(--shadow-focus-ring));
 }
 
 .ui-textarea:disabled {
@@ -91,7 +91,7 @@
   color: var(--color-ink);
   font: inherit;
   font-size: var(--ui-body-size, 13px);
-  box-shadow: inset 0 1px 2px rgba(22, 22, 20, 0.03);
+  box-shadow: var(--ui-shadow-inset, inset 0 1px 2px rgba(22, 22, 20, 0.03));
   transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
 
@@ -111,7 +111,7 @@
 .ui-select-default:focus {
   outline: none;
   border-color: var(--brand-600);
-  box-shadow: var(--shadow-focus-ring);
+  box-shadow: var(--ui-shadow-field-focus, var(--shadow-focus-ring));
 }
 
 .ui-field:is([type="checkbox"], [type="radio"]) {

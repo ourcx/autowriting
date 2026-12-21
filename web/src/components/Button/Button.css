@@ -16,7 +16,7 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: var(--shadow-btn-secondary);
+  box-shadow: var(--ui-shadow-raised, var(--shadow-btn-secondary));
   transition:
     background-color 150ms var(--ease-out),
     border-color 150ms var(--ease-out),
@@ -41,7 +41,7 @@
   color: var(--ui-on-action, var(--color-on-primary));
   border-color: var(--ui-action, var(--color-primary));
   font-weight: 600;
-  box-shadow: var(--shadow-btn-primary);
+  box-shadow: var(--ui-shadow-action, var(--shadow-btn-primary));
 }
 
 .ui-button--primary:hover:not(:disabled) {
@@ -51,7 +51,7 @@
 }
 
 .ui-button--primary:active:not(:disabled) {
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--ui-shadow-inset, inset 0 1px 2px rgba(0, 0, 0, 0.25));
 }
 
 .ui-button--brand {
@@ -59,7 +59,7 @@
   color: var(--color-on-primary);
   border-color: var(--ui-action, var(--brand-800));
   font-weight: 600;
-  box-shadow: var(--shadow-btn-brand);
+  box-shadow: var(--ui-shadow-action, var(--shadow-btn-brand));
 }
 
 .ui-button--brand:hover:not(:disabled) {
@@ -70,7 +70,11 @@
 
 .ui-button--brand:active:not(:disabled) {
   background: var(--ui-action-pressed, var(--brand-900));
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--ui-shadow-inset, inset 0 1px 2px rgba(0, 0, 0, 0.25));
+}
+
+.ui-button--secondary:active:not(:disabled) {
+  box-shadow: var(--ui-shadow-inset, none);
 }
 
 .ui-button--ghost {

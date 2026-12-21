@@ -3,9 +3,7 @@ import { useNavigate } from "react-router-dom"
 import {
   Bell,
   Calendar,
-  CheckCircle2,
   ChevronRight,
-  Eye,
   FileText,
   PenLine,
   Plus,
@@ -28,18 +26,9 @@ import {
 } from "../../utils/apiHelpers"
 import { articleEditorUrl } from "../../utils/articleNavigation"
 import MobileShell from "./MobileShell"
+import ResumeCover from "../Dashboard/ResumeCover"
+import ArticleStatusIcon, { type DashboardArticleStatus as ArticleStatus } from "../Dashboard/ArticleStatusIcon"
 import "./MobileDashboardPage.css"
-
-type ArticleStatus =
-  | "brief"
-  | "materials"
-  | "drafting"
-  | "review"
-  | "ready"
-  | "wechat_draft"
-  | "draft"
-  | "generated"
-  | "published"
 
 interface Article {
   id: string
@@ -79,7 +68,6 @@ const FILTER_OPTIONS: readonly FilterOption[] = [
   { id: "published", label: "已发布", statuses: ["wechat_draft", "published"] },
 ]
 
-const DEFAULT_HERO_COVER = "/assets/ui/article-cover-default.webp"
 const PENDING_STATUSES: readonly ArticleStatus[] = ["review", "ready", "generated"]
 const PUBLISHABLE_STATUSES: readonly ArticleStatus[] = [
   "review",
@@ -146,14 +134,6 @@ function matchesFilter(article: Article, filterId: FilterId): boolean {
   return option.statuses.includes(article.status)
 }
 
-function getStatusIcon(status: ArticleStatus) {
-  if (status === "published" || status === "wechat_draft") return CheckCircle2
-  if (status === "ready") return Send
-  if (status === "review" || status === "generated") return Eye
-  if (status === "drafting" || status === "draft") return PenLine
-  return FileText
-}
-
 export default function MobileDashboardPage() {
   const navigate = useNavigate()
   const [articles, setArticles] = useState<Article[]>([])
@@ -165,7 +145,6 @@ export default function MobileDashboardPage() {
   const [creating, setCreating] = useState(false)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<FilterId>("all")
-  const [heroCoverBroken, setHeroCoverBroken] = useState(false)
   const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({})
   const titleInputRef = useRef<HTMLInputElement>(null)
 
@@ -220,10 +199,6 @@ export default function MobileDashboardPage() {
   const canPublishResume = Boolean(
     resumeArticle && PUBLISHABLE_STATUSES.includes(resumeArticle.status),
   )
-
-  useEffect(() => {
-    setHeroCoverBroken(false)
-  }, [resumeArticle?.id, resumeCover])
 
   const stats = useMemo(() => {
     const generated = articles.filter(a =>
@@ -346,7 +321,6 @@ export default function MobileDashboardPage() {
   }
 
   const resumeMeta = resumeArticle ? (STATUS_META[resumeArticle.status] || STATUS_META.draft) : null
-  const heroImageSrc = !heroCoverBroken && resumeCover ? resumeCover : DEFAULT_HERO_COVER
 
   return (
     <MobileShell
@@ -433,20 +407,14 @@ export default function MobileDashboardPage() {
         {resumeArticle && resumeMeta && (
           <section className="md-hero-card" aria-label="继续编辑">
             <div className="md-hero-cover-wrap">
-              <img
-                src={heroImageSrc}
-                alt={resumeArticle.title || "文章封面"}
-                className="md-hero-cover"
-                onError={() => {
-                  if (!heroCoverBroken) setHeroCoverBroken(true)
-                }}
-              />
+              <ResumeCover key={resumeArticle.id} cover={resumeCover} title={resumeArticle.title} className="md-hero-cover" />
               <span className="md-hero-eyebrow">继续编辑</span>
             </div>
 
             <div className="md-hero-body">
               <div className="md-hero-meta">
                 <span className={`md-pill md-pill--${resumeMeta.tone}`}>
+                  <ArticleStatusIcon status={resumeArticle.status} />
                   {resumeMeta.label}
                 </span>
                 <span className="md-date-pill">
@@ -470,7 +438,7 @@ export default function MobileDashboardPage() {
                 </Button>
                 <Button
                   variant="plain"
-                  className="md-btn md-btn--emerald-soft"
+                  className="md-btn md-btn--ai"
                   onClick={() => openAiGenerate(resumeArticle)}
                 >
                   <Sparkles size={15} />
@@ -522,7 +490,9 @@ export default function MobileDashboardPage() {
                       className="md-pending-row"
                       onClick={() => (isReady ? openPublish(article) : openEditor(article))}
                     >
-                      <span className={`md-pill md-pill--${meta.tone}`}>{meta.label}</span>
+                      <span className={`md-pill md-pill--${meta.tone}`}>
+                        <ArticleStatusIcon status={article.status} />{meta.label}
+                      </span>
                       <span className="md-pending-row-title">
                         {article.title || "未命名文章"}
                       </span>
@@ -568,6 +538,26 @@ export default function MobileDashboardPage() {
 
         {/* ── 搜索框 + 横向状态筛选胶囊 ── */}
         <section className="md-filter-section" aria-label="筛选稿件">
+          <h2 className="md-section-title">稿件</h2>
+          <div className="md-chips" role="tablist" aria-label="文章状态筛选">
+            {FILTER_OPTIONS.map(option => {
+              const isActive = option.id === filter
+              const count = filterCounts[option.id]
+              return (
+                <Button
+                  key={option.id}
+                  variant="plain"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={isActive ? "md-chip md-chip--active" : "md-chip"}
+                  onClick={() => setFilter(option.id)}
+                >
+                  <span>{option.label}</span>
+                  <span className="md-chip-count">{count}</span>
+                </Button>
+              )
+            })}
+          </div>
           <div className="md-search-box">
             <Search size={17} className="md-search-icon" />
             <Input
@@ -588,26 +578,6 @@ export default function MobileDashboardPage() {
                 <X size={15} />
               </Button>
             )}
-          </div>
-
-          <div className="md-chips" role="tablist" aria-label="文章状态筛选">
-            {FILTER_OPTIONS.map(option => {
-              const isActive = option.id === filter
-              const count = filterCounts[option.id]
-              return (
-                <Button
-                  key={option.id}
-                  variant="plain"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={isActive ? "md-chip md-chip--active" : "md-chip"}
-                  onClick={() => setFilter(option.id)}
-                >
-                  <span>{option.label}</span>
-                  <span className="md-chip-count">{count}</span>
-                </Button>
-              )
-            })}
           </div>
         </section>
 
@@ -676,7 +646,6 @@ export default function MobileDashboardPage() {
                 const meta = STATUS_META[article.status] || STATUS_META.draft
                 const cover = getArticleCoverPreview(article.id)
                 const showCover = Boolean(cover && !brokenCovers[article.id])
-                const StatusIcon = getStatusIcon(article.status)
                 const timeLabel = formatEditedTime(article.createdAt, article.date)
 
                 return (
@@ -697,7 +666,7 @@ export default function MobileDashboardPage() {
                             }}
                           />
                         ) : (
-                          <StatusIcon size={18} />
+                          <FileText size={18} aria-hidden="true" />
                         )}
                       </div>
 
@@ -707,6 +676,7 @@ export default function MobileDashboardPage() {
                         </h3>
                         <div className="md-article-meta">
                           <span className={`md-pill md-pill--${meta.tone}`}>
+                            <ArticleStatusIcon status={article.status} />
                             {meta.label}
                           </span>
                           <span className="md-article-date">{timeLabel}</span>

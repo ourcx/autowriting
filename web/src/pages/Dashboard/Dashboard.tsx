@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Eye,
+  FolderOpen,
   FileText,
   HardDrive,
   Layers,
@@ -39,6 +40,8 @@ import { showConfirm, toast } from "../../components/Toast/Toast"
 import type { PublishPlatform } from "../../utils/articleNavigation"
 import { slugifyArticleTitle } from "../../../shared/articleUrl"
 import "./Dashboard.css"
+import ArticleStatusIcon, { type DashboardArticleStatus } from "./ArticleStatusIcon"
+import ResumeCover from "./ResumeCover"
 
 const LOCAL_ARTICLES_KEY = "local_articles"
 
@@ -114,7 +117,7 @@ interface Article {
   id: string
   date: string
   title: string
-  status: "brief" | "materials" | "drafting" | "review" | "ready" | "wechat_draft" | "draft" | "generated" | "published"
+  status: DashboardArticleStatus
   createdAt: string
 }
 
@@ -238,7 +241,6 @@ export default function Dashboard({
   const [sortBy, setSortBy] = useState<SortMode>("recent")
   const [page, setPage] = useState(1)
   const [loadError, setLoadError] = useState(false)
-  const [heroCoverBroken, setHeroCoverBroken] = useState(false)
   const [workflowMetrics, setWorkflowMetrics] = useState<WorkflowMetrics>({
     sampleSize: 0,
     medianMinutes: null,
@@ -396,10 +398,6 @@ export default function Dashboard({
     resumeArticle && ["review", "ready", "wechat_draft", "generated", "published"].includes(resumeArticle.status),
   )
 
-  useEffect(() => {
-    setHeroCoverBroken(false)
-  }, [resumeArticle?.id, resumeCover])
-
   function renderArticleTable(list: ArticleWithSource[], emptyText: string, compact = false) {
     if (list.length === 0) {
       return (
@@ -441,16 +439,8 @@ export default function Dashboard({
             const canPublish = ["review", "ready", "wechat_draft", "generated", "published"].includes(article.status)
             const isWriting = ["brief", "materials", "drafting", "draft"].includes(article.status)
             const primaryActionLabel = isWriting ? "继续编辑" : (article.status === "review" ? "核对草稿" : "打开")
+            const ActionIcon = isWriting ? PenLine : article.status === "review" ? Eye : FolderOpen
             const rowCover = getArticleCoverPreview(article.id)
-            const RowIcon = article.status === "published" || article.status === "wechat_draft"
-              ? CheckCircle2
-              : article.status === "ready"
-                ? Send
-                : article.status === "review" || article.status === "generated"
-                  ? Eye
-                  : isWriting
-                    ? PenLine
-                    : FileText
 
             return (
               <li key={article.id} className="dash-article-item">
@@ -471,7 +461,7 @@ export default function Dashboard({
                         }}
                       />
                     ) : (
-                      <RowIcon size={15} />
+                      compact ? <ArticleStatusIcon status={article.status} size={15} /> : <FileText size={15} />
                     )}
                   </span>
                   <span className="dash-article-text">
@@ -494,7 +484,7 @@ export default function Dashboard({
                 {!compact && (
                   <div className="dash-article-status">
                     <span className={`dash-pill dash-pill--${meta.tone}`}>
-                      <span className="dash-pill-dot" aria-hidden="true" />
+                      <ArticleStatusIcon status={article.status} />
                       {meta.label}
                     </span>
                   </div>
@@ -539,9 +529,11 @@ export default function Dashboard({
                   <Button
                     variant="plain"
                     className="dash-open-link"
+                    title={primaryActionLabel}
+                    aria-label={`${primaryActionLabel}：${article.title || "未命名文章"}`}
                     onClick={() => onEditArticle?.(article.id, article.title)}
                   >
-                    {primaryActionLabel}
+                    <ActionIcon size={17} aria-hidden="true" />
                   </Button>
                   <Button
                     variant="plain"
@@ -624,10 +616,6 @@ export default function Dashboard({
 
   const showQuickStartCard = !loading && !loadError && !quickDismissed
     && (allArticles.length === 0 || window.location.search.includes("welcome=1"))
-
-  const heroImageSrc = !heroCoverBroken
-    ? (resumeCover || "/assets/ui/article-cover-default.webp")
-    : "/assets/ui/article-cover-default.webp"
 
   return (
     <main className="dash-root">
@@ -882,13 +870,7 @@ export default function Dashboard({
               </div>
 
               <div className="dash-resume-media">
-                <img
-                  src={heroImageSrc}
-                  alt={`${resumeArticle.title || "文章"}封面预览`}
-                  onError={() => {
-                    if (resumeCover && !heroCoverBroken) setHeroCoverBroken(true)
-                  }}
-                />
+                <ResumeCover key={resumeArticle.id} cover={resumeCover} title={resumeArticle.title} />
               </div>
             </article>
 
@@ -907,7 +889,7 @@ export default function Dashboard({
                     const isReview = item.status === "review" || item.status === "generated"
                     return (
                       <li key={item.id} className="dash-triage-item">
-                        <span className={`dash-triage-icon ${isReview ? "is-warn" : "is-brand"}`} aria-hidden="true">
+                        <span className={`dash-triage-icon ${isReview ? "is-warn" : "is-info"}`} aria-hidden="true">
                           {isReview ? <AlertTriangle size={15} /> : <Layers size={15} />}
                         </span>
                         <div className="dash-triage-item-body">
@@ -927,6 +909,7 @@ export default function Dashboard({
                             )}
                           >
                             {isReview ? "打开编辑器" : "查看回执"}
+                            <ArrowRight size={13} aria-hidden="true" />
                           </Button>
                         </div>
                       </li>
@@ -978,7 +961,7 @@ export default function Dashboard({
 
         {/* ── 主稿件列表卡片（统一 4 列表格） ── */}
         <section className="dash-list-card" aria-label="稿件列表">
-          <div className="dash-list-head">
+          <header className="dash-list-head">
             <h2 className="dash-heading-with-icon">
               <FileText size={16} aria-hidden="true" />
               稿件
@@ -1011,9 +994,6 @@ export default function Dashboard({
                 })}
               </div>
             )}
-          </div>
-
-          <div className="dash-toolbar">
             <label className="dash-search">
               <Search size={14} />
               <Input
@@ -1042,18 +1022,20 @@ export default function Dashboard({
                   aria-pressed={viewMode === "list"}
                   onClick={() => setViewMode("list")}
                   title="全部文章列表"
+                  aria-label="列表"
                 >
                   <LayoutList size={14} />
-                  列表
+                  <span>列表</span>
                 </Button>
                 <Button
                   variant="plain"
                   aria-pressed={viewMode === "status"}
                   onClick={() => setViewMode("status")}
                   title="按状态分类"
+                  aria-label="按状态"
                 >
                   <Rows size={14} />
-                  按状态
+                  <span>按状态</span>
                 </Button>
               </div>
 
@@ -1081,7 +1063,7 @@ export default function Dashboard({
                 <RefreshCw size={14} className={loading ? "dash-spin" : ""} />
               </Button>
             </div>
-          </div>
+          </header>
 
           {loadError ? (
             <div className="dash-empty" role="alert">

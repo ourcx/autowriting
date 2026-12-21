@@ -34,6 +34,18 @@
   --ui-info-ink: var(--indigo-800);
   --ui-error-bg: var(--rose-50);
   --ui-error-ink: var(--rose-800);
+
+  --ui-feature-bg: #faf4e9;
+  --ui-feature-ink: #483728;
+  --ui-feature-secondary: #685748;
+
+  /* 光从上方来：接触影贴边，远投影向下散开；凹面则把暗边移到内部上沿。 */
+  --ui-shadow-contact: 0 1px 2px rgb(23 46 35 / 10%);
+  --ui-shadow-cast: 0 6px 14px -6px rgb(23 46 35 / 15%);
+  --ui-shadow-raised: inset 0 1px 0 rgb(255 255 255 / 55%), var(--ui-shadow-contact), var(--ui-shadow-cast);
+  --ui-shadow-action: inset 0 1px 0 rgb(255 255 255 / 22%), var(--ui-shadow-contact), var(--ui-shadow-cast);
+  --ui-shadow-inset: inset 0 1px 3px rgb(23 46 35 / 15%), inset 0 -1px 0 rgb(255 255 255 / 55%);
+  --ui-shadow-field-focus: var(--ui-shadow-inset), var(--shadow-focus-ring);
 }
 
 [data-ui-profile="mobile"] {
@@ -59,4 +71,5 @@
   --ui-warning-bg: var(--amber-100);
   --ui-info-bg: var(--indigo-100);
   --ui-error-bg: var(--rose-100);
+  --ui-shadow-cast: 0 3px 8px -4px rgb(23 46 35 / 14%);
 }

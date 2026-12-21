@@ -1836,8 +1836,9 @@
   padding: 14px 16px;
   border-radius: var(--rounded-md);
   border: 1px solid var(--border-subtle);
-  background: var(--neutral-900);
-  color: var(--neutral-100);
+  background: var(--ui-info-bg);
+  color: var(--ui-info-ink);
+  box-shadow: var(--ui-shadow-inset);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.6;

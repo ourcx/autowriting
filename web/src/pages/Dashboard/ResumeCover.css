@@ -1,0 +1,15 @@
+.resume-cover-credit {
+  position: absolute;
+  inset: auto 8px 8px auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--neutral-0);
+  color: var(--neutral-700);
+  font: 500 11px/1.5 var(--font-ui);
+  text-decoration: none;
+}
+
+.resume-cover-credit:hover,
+.resume-cover-credit:focus-visible {
+  text-decoration: underline;
+}

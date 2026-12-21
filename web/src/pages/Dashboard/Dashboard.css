@@ -54,7 +54,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   background: var(--ui-surface);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--ui-shadow-raised);
   display: flex;
   flex-direction: column;
   gap: var(--ui-group-gap);
@@ -165,6 +165,12 @@
   color: var(--color-ink);
   font: inherit;
   font-size: var(--ui-body-size);
+  box-shadow: var(--ui-shadow-inset);
+}
+
+.dash-input:focus {
+  border-color: var(--brand-600);
+  box-shadow: var(--ui-shadow-field-focus);
 }
 
 .dash-create-btn {
@@ -232,15 +238,10 @@
   padding: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
+  background: var(--ui-feature-bg);
+  box-shadow: var(--ui-shadow-raised);
   overflow: hidden;
   min-height: 224px;
-  transition: box-shadow 180ms var(--ease-out);
-}
-
-.dash-resume-card:hover {
-  box-shadow: var(--shadow-md);
 }
 
 .dash-resume-copy {
@@ -257,11 +258,11 @@
   gap: 6px;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--color-muted);
+  color: var(--ui-feature-secondary);
 }
 
 .dash-resume-kicker svg {
-  color: var(--color-muted);
+  color: inherit;
   flex-shrink: 0;
 }
 
@@ -271,7 +272,7 @@
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.025em;
-  color: var(--color-ink);
+  color: var(--ui-feature-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -282,7 +283,7 @@
   margin-top: 8px;
   font-size: 13px;
   line-height: 1.55;
-  color: var(--color-muted);
+  color: var(--ui-feature-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -386,18 +387,21 @@
 .dash-triage-icon {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--rounded-sm);
   margin-top: 1px;
   flex-shrink: 0;
 }
 
 .dash-triage-icon.is-warn {
-  color: var(--amber-600);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-ink);
 }
 
-.dash-triage-icon.is-brand {
-  color: var(--brand-700);
+.dash-triage-icon.is-info {
+  background: var(--ui-info-bg);
+  color: var(--ui-info-ink);
 }
 
 .dash-triage-item-body {
@@ -428,12 +432,15 @@
 }
 
 .dash-triage-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   align-self: flex-start;
   margin-top: 2px;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--brand-800);
+  color: var(--color-body-strong);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -441,7 +448,7 @@
 }
 
 .dash-triage-link:hover {
-  color: var(--brand-700);
+  color: var(--color-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -533,6 +540,7 @@
 
 /* ── 主稿件列表容器卡片 ── */
 .dash-list-card {
+  container-type: inline-size;
   border: 1px solid var(--border-subtle);
   border-radius: var(--rounded-lg);
   background: var(--color-surface);
@@ -541,7 +549,11 @@
 }
 
 .dash-list-head {
-  padding: var(--ui-card-inset) var(--ui-card-inset) 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-group-gap);
+  padding: 12px var(--ui-card-inset);
+  background: var(--ui-surface);
   border-bottom: 1px solid var(--neutral-150);
 }
 
@@ -549,7 +561,8 @@
   font-size: var(--ui-heading-size);
   font-weight: 650;
   color: var(--color-ink);
-  margin-bottom: 10px;
+  flex: none;
+  white-space: nowrap;
 }
 
 /* ── 状态筛选下划线 Tab ── */
@@ -557,8 +570,8 @@
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
-  gap: 22px;
-  margin-bottom: -1px;
+  min-width: 0;
+  gap: 12px;
   scrollbar-width: none;
 }
 
@@ -571,7 +584,8 @@
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  padding: 2px 2px 10px;
+  padding: 2px;
+  flex: none;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -588,8 +602,8 @@
 }
 
 .dash-filters button[aria-pressed="true"] {
-  border-bottom-color: var(--brand-800);
-  color: var(--brand-800);
+  border-bottom-color: var(--neutral-700);
+  color: var(--neutral-900);
   font-weight: 600;
 }
 
@@ -601,38 +615,31 @@
 }
 
 .dash-filters button[aria-pressed="true"] span {
-  color: var(--brand-700);
+  color: var(--neutral-700);
   font-weight: 600;
 }
 
 /* ── 筛选工具栏（左搜索 + 右视图切换/排序/刷新） ── */
-.dash-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 14px 24px;
-}
-
 .dash-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  max-width: 280px;
+  margin-left: auto;
+  width: clamp(130px, 13vw, 204px);
+  flex: 0 0 auto;
   height: 36px;
   padding: 0 11px;
   border: 1px solid var(--color-hairline);
   border-radius: var(--rounded-sm);
   background: var(--color-surface);
   color: var(--color-muted);
+  box-shadow: var(--ui-shadow-inset);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .dash-search:focus-within {
   border-color: var(--brand-600);
-  box-shadow: var(--shadow-focus-ring);
+  box-shadow: var(--ui-shadow-field-focus);
 }
 
 .dash-search input,
@@ -668,7 +675,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex: none;
 }
 
 .dash-view-switch {
@@ -757,6 +764,27 @@
 
 .dash-col-actions {
   text-align: right;
+}
+
+/* 侧栏占宽后先收起重复的视图文字，给稿件筛选留出一整行。 */
+@container (max-width: 1060px) {
+  .dash-list-head { gap: 10px; padding-inline: 14px; }
+  .dash-filters { gap: 8px; }
+  .dash-view-switch button { width: 30px; padding: 0; justify-content: center; }
+  .dash-view-switch button span { display: none; }
+  .dash-search { width: clamp(112px, 15cqw, 160px); }
+}
+
+@container (max-width: 825px) {
+  .dash-list-card .dash-list-head { gap: 6px; padding-inline: 8px; }
+  .dash-list-head h2 svg { display: none; }
+  .dash-filters { gap: 5px; }
+  .dash-filters button svg { display: none; }
+  .dash-filters button { gap: 2px; padding-inline: 0; font-size: 13px; }
+  .dash-search { width: 106px; padding-inline: 6px; gap: 4px; }
+  .dash-toolbar-right { gap: 3px; }
+  .dash-view-switch button { width: 26px; }
+  .dash-sort-select { width: 90px; min-width: 0; }
 }
 
 .dash-article-list {
@@ -849,11 +877,7 @@
   white-space: nowrap;
 }
 
-.dash-pill-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
+.dash-pill svg {
   flex-shrink: 0;
 }
 
@@ -919,11 +943,15 @@
 }
 
 .dash-open-link {
-  padding: 4px 6px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
   border-radius: var(--rounded-xs);
-  background: transparent;
-  color: var(--brand-800);
+  background: var(--neutral-100);
+  color: var(--neutral-700);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -933,8 +961,8 @@
 }
 
 .dash-open-link:hover {
-  background: var(--brand-50);
-  color: var(--brand-900);
+  background: var(--neutral-200);
+  color: var(--neutral-900);
 }
 
 .dash-delete-btn {
@@ -1212,9 +1240,10 @@
 }
 
 .dash-preset-chip.is-active {
-  background: var(--brand-800);
-  color: var(--color-on-primary);
-  border-color: var(--brand-800);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
+  border-color: var(--brand-200);
+  font-weight: 600;
 }
 
 .dash-example-list {
@@ -1239,10 +1268,6 @@
   }
 
   .dash-list-head {
-    padding: 18px 18px 0;
-  }
-
-  .dash-toolbar {
     padding: 12px 18px;
   }
 }
@@ -1282,20 +1307,21 @@
   }
 
   .dash-list-head {
-    padding: 16px 16px 0;
+    padding: 12px 16px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
-  .dash-toolbar {
-    padding: 12px 16px;
-  }
+  .dash-filters { flex: 1 1 calc(100% - 90px); }
 
   .dash-search {
-    max-width: none;
+    flex: 1 1 120px;
+    min-width: 0;
   }
 
   .dash-toolbar-right {
-    width: 100%;
-    justify-content: space-between;
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 
   .dash-table-head {
@@ -1437,13 +1463,6 @@
   background: #eff6ff;
   border-color: #bfdbfe;
   color: #1d4ed8;
-}
-
-.dash-filters button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
 }
 
 @media (max-width: 720px) {

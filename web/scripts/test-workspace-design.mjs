@@ -54,10 +54,22 @@ try {
   assert.equal(await css(".dash-container", "paddingLeft"), "32px")
   assert.equal(await css(".dash-container", "rowGap"), "32px")
   assert.equal(await css(".dash-header-copy h1", "fontSize"), "28px")
+  const draftTools = [".dash-list-head h2", ".dash-filters", ".dash-search", ".dash-sort-select"]
+  const centers = await Promise.all(draftTools.map(selector => page.locator(selector).evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    return rect.top + rect.height / 2
+  })))
+  assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, "桌面稿件标题、筛选、搜索和排序保持同排")
+  assert.equal(await page.locator(".dash-filters").evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
   assert.equal(await css(".dash-new-trigger", "backgroundColor"), "rgb(6, 95, 70)")
   await page.locator(".dash-new-trigger").click()
   assert.equal(await css(".dash-create-card", "paddingLeft"), "24px")
+  const desktopShadow = await css(".dash-create-card", "boxShadow")
+  assert.match(desktopShadow, /0px 1px 2px/)
+  assert.match(desktopShadow, /0px 6px 14px/)
+  assert.match(await css(".dash-input", "boxShadow"), /inset/)
   await page.locator(".dash-input").first().fill("把采访笔记写成一篇人物稿")
+  assert.match(await css(".dash-input", "boxShadow"), /0px 0px 0px 3px/)
   await checkWidth()
   await capture("desktop-workspace")
 
@@ -70,6 +82,9 @@ try {
   assert.equal(await css(".md-new-btn", "backgroundColor"), "rgb(4, 120, 87)")
   await page.locator(".md-new-btn").click()
   assert.equal(await css(".md-create-card", "paddingLeft"), "16px")
+  assert.match(await css(".md-create-card", "boxShadow"), /0px 3px 8px/)
+  assert.equal(await css(".md-chip--active", "backgroundColor"), "rgb(242, 242, 239)")
+  assert.equal(await css(".md-chip--active", "color"), "rgb(22, 22, 20)")
   assert.equal(await css(".md-input", "fontSize"), "16px")
   await page.locator(".md-input").first().fill("把采访笔记写成一篇人物稿")
   await checkWidth()

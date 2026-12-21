@@ -16,19 +16,25 @@
   .sample { border: 1px solid var(--ui-divider); border-radius: var(--rounded-lg); padding: var(--ui-page-inset); background: var(--ui-canvas); color: var(--ui-ink); display: grid; gap: var(--ui-section-gap); font-size: var(--ui-body-size); line-height: var(--ui-body-leading); }
   .sample h2 { font-size: var(--ui-title-size); line-height: var(--ui-title-leading); }
   .sample h3 { font-size: var(--ui-heading-size); }
-  .card { padding: var(--ui-card-inset); border-radius: var(--rounded-md); border: 1px solid var(--ui-divider); background: var(--ui-surface); display: grid; gap: var(--ui-group-gap); }
+  .card { padding: var(--ui-card-inset); border-radius: var(--rounded-md); border: 1px solid var(--ui-divider); background: var(--ui-feature-bg); color: var(--ui-feature-ink); box-shadow: var(--ui-shadow-raised); display: grid; gap: var(--ui-group-gap); }
   .story { display: grid; gap: var(--ui-related-gap); }
-  .lead { color: var(--ui-secondary); max-width: var(--ui-reading-width); }
-  .caption { color: var(--ui-secondary); font-size: var(--ui-caption-size); font-variant-numeric: tabular-nums; }
+  .lead { color: var(--ui-feature-secondary); max-width: var(--ui-reading-width); }
+  .caption { color: var(--ui-feature-secondary); font-size: var(--ui-caption-size); font-variant-numeric: tabular-nums; }
   .action { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ui-control-height); border-radius: var(--rounded-sm); padding-inline: var(--spacing-md); background: var(--ui-action); color: var(--ui-on-action); font-size: var(--ui-label-size); font-weight: 600; justify-self: start; }
   [data-ui-profile="desktop"] .card { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
   [data-ui-profile="mobile"] .action { justify-self: stretch; }
+  .action { box-shadow: var(--ui-shadow-action); }
+  .field { width: 100%; min-height: var(--ui-control-height); border: 1px solid var(--ui-divider); border-radius: var(--rounded-sm); padding-inline: var(--ui-group-gap); font: inherit; color: var(--ui-ink); background: var(--ui-surface); box-shadow: var(--ui-shadow-inset); }
+  .field:focus-visible { outline: 2px solid var(--ui-action); outline-offset: 1px; box-shadow: var(--ui-shadow-field-focus); }
   .strip { display: flex; flex-wrap: wrap; gap: var(--ui-related-gap); }
   .pill { border-radius: var(--rounded-pill); padding: 3px 10px; font-size: var(--ui-caption-size); font-weight: 600; }
   .info { background: var(--ui-info-bg); color: var(--ui-info-ink); }
   .warn { background: var(--ui-warning-bg); color: var(--ui-warning-ink); }
   .ok { background: var(--ui-success-bg); color: var(--ui-success-ink); }
   .error { background: var(--ui-error-bg); color: var(--ui-error-ink); }
+  .excerpt { padding-inline-start: 1.8em; position: relative; color: var(--ui-ink); }
+  .excerpt-mark { position: absolute; inset: -.14em auto auto 0; font: 700 3em/1 Georgia, serif; color: var(--brand-700); opacity: .5; }
+  .excerpt figcaption { margin-top: var(--ui-related-gap); font-size: var(--ui-caption-size); color: var(--ui-secondary); }
   dl { border-top: 1px solid var(--ui-divider); padding-top: var(--ui-group-gap); display: grid; gap: var(--ui-related-gap); }
   dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   dt { font-size: var(--ui-caption-size); color: var(--ui-secondary); }
@@ -57,6 +63,7 @@
         </div>
         <span class="action">继续编辑</span>
       </article>
+      <label class="story"><strong>搜索稿件</strong><input class="field" type="search" placeholder="输入标题关键词"></label>
       <div class="story">
         <h3>稿件状态</h3>
         <div class="strip">
@@ -64,6 +71,11 @@
           <span class="pill ok">已发布</span><span class="pill error">同步失败</span>
         </div>
       </div>
+      <figure class="excerpt">
+        <span class="excerpt-mark" aria-hidden="true">“</span>
+        <blockquote>先标出受访者最想说的那句话，再决定故事从哪里开始。</blockquote>
+        <figcaption>本文样例摘句 · 创作手记</figcaption>
+      </figure>
       <dl>
         <div><dt>页面留白 / 卡片内边距</dt><dd data-read="page-inset,card-inset"></dd></div>
         <div><dt>区块 / 组内 / 标签间距</dt><dd data-read="section-gap,group-gap,related-gap"></dd></div>
