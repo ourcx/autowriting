@@ -280,6 +280,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
         color: 'auto',
         provider,
         customPrompt: customPrompt.trim(),
+        articleId,
         aiConfig: {
           siliconflowApiKey: aiConfig.siliconflowApiKey,
           siliconflowModel: aiConfig.siliconflowModel,

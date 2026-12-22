@@ -641,6 +641,39 @@ async function getDefaultThumbMediaId(appId, token) {
   return mediaId
 }
 
+async function prepareWechatCoverImage(buf, contentType = 'image/jpeg') {
+  try {
+    let width = 1440
+    let quality = 86
+    for (let i = 0; i < 4; i++) {
+      const outBuf = await sharp(buf, { animated: false, limitInputPixels: 40_000_000 })
+        .rotate()
+        .resize({ width, withoutEnlargement: true })
+        .jpeg({ quality, mozjpeg: true })
+        .toBuffer()
+      if (outBuf.length <= 1024 * 1024) {
+        return { buffer: outBuf, contentType: 'image/jpeg', filename: 'thumb.jpg' }
+      }
+      width = Math.max(900, width - 180)
+      quality = Math.max(56, quality - 10)
+    }
+    const fallbackBuf = await sharp(buf, { animated: false, limitInputPixels: 40_000_000 })
+      .rotate()
+      .resize({ width: 900, withoutEnlargement: true })
+      .jpeg({ quality: 52, mozjpeg: true })
+      .toBuffer()
+    return { buffer: fallbackBuf, contentType: 'image/jpeg', filename: 'thumb.jpg' }
+  } catch (err) {
+    const ext = contentType.includes('png') ? 'png'
+      : contentType.includes('gif') ? 'gif'
+        : 'jpg'
+    if (buf.length <= 2 * 1024 * 1024 && /image\/(png|jpe?g|gif)/i.test(contentType)) {
+      return { buffer: buf, contentType, filename: `thumb.${ext}` }
+    }
+    throw new Error(`封面图片处理失败: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 // ── POST /api/wechat/upload-thumb ───────────────────────────────────────────
 router.post('/upload-thumb', async (req, res) => {
   const creds = getCredentials(req)
@@ -653,21 +686,17 @@ router.post('/upload-thumb', async (req, res) => {
     logger.info(WECHAT, '上传封面图', { appId: creds.appId, url: url.slice(0, 80) })
     const token = await getAccessToken(creds.appId, creds.appSecret)
 
-    const imgResp = await resolveImageSource(req, url, { maxBytes: 2 * 1024 * 1024 })
-    const contentType = imgResp.contentType || 'image/jpeg'
-    const ext = contentType.includes('png') ? 'png'
-      : contentType.includes('gif') ? 'gif'
-        : contentType.includes('webp') ? 'webp'
-          : 'jpg'
+    const imgResp = await resolveImageSource(req, url, { maxBytes: 15 * 1024 * 1024 })
+    const prepared = await prepareWechatCoverImage(imgResp.buffer, imgResp.contentType || 'image/jpeg')
 
     const mediaId = await uploadBufferToWechat(
       token,
-      imgResp.buffer,
-      `thumb.${ext}`,
-      contentType,
+      prepared.buffer,
+      prepared.filename,
+      prepared.contentType,
     )
 
-    logger.info(WECHAT, '封面图上传成功', { mediaId, contentType })
+    logger.info(WECHAT, '封面图上传成功', { mediaId, contentType: prepared.contentType, bytes: prepared.buffer.length })
     res.json({ media_id: mediaId })
   } catch (err) {
     logger.error(WECHAT, '封面图上传失败', { error: err.message })

@@ -42,6 +42,7 @@ import {
   appendArticleMaterials,
   fetchArticle,
   fetchCreatorWritingProfile,
+  fetchUploadedArticleImages,
   generateArticleOutline,
   recordArticleWorkflowEvent,
   refineArticleMaterials,
@@ -291,12 +292,30 @@ export default function ArticleEditor() {
     return () => document.removeEventListener('mousedown', handlePointerDown)
   }, [showPlatformMenu])
 
-  // Check cover state on articleId change
+  // Check cover state on articleId change (localStorage first, fallback to server uploaded cover)
   useEffect(() => {
     if (!articleId) return
     const savedCover = localStorage.getItem(`cover_image_${articleId}`)
-    setCoverImageUrl(savedCover)
-    setHasCover(Boolean(savedCover))
+    if (savedCover) {
+      setCoverImageUrl(savedCover)
+      setHasCover(true)
+      return
+    }
+    setCoverImageUrl(null)
+    setHasCover(false)
+    if (articleId.startsWith('local:')) return
+    let active = true
+    fetchUploadedArticleImages(articleId)
+      .then(rows => {
+        if (!active) return
+        const latestCover = rows.find(row => /^cover-/i.test(row.alt))
+        if (!latestCover) return
+        setCoverImageUrl(latestCover.src)
+        setHasCover(true)
+        try { localStorage.setItem(`cover_image_${articleId}`, latestCover.src) } catch { /* ignore */ }
+      })
+      .catch(() => { /* ignore */ })
+    return () => { active = false }
   }, [articleId])
 
   // 写作任务模板
@@ -1916,6 +1935,11 @@ export default function ArticleEditor() {
                       title={publishTitle}
                       articleId={articleId}
                       platformMode={publishPlatform}
+                      coverImageUrl={coverImageUrl}
+                      onCoverChange={(nextUrl) => {
+                        setCoverImageUrl(nextUrl)
+                        setHasCover(Boolean(nextUrl))
+                      }}
                       onDraftPushed={() => navigate('/drafts')}
                       onTitleChange={nextTitle => {
                         if (publishPlatform === 'xiaohongshu') {

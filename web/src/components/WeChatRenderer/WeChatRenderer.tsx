@@ -49,6 +49,7 @@ import {
   uploadBase64Image,
   uploadWechatThumb,
   fetchArticle,
+  fetchUploadedArticleImages,
   confirmWechatDraft,
   type EnhanceWechatLayoutMode,
   type MultimodalVisualQAResult,
@@ -68,6 +69,8 @@ interface WeChatRendererProps {
   title?: string
   articleId?: string
   platformMode?: PlatformMode
+  coverImageUrl?: string | null
+  onCoverChange?: (nextUrl: string | null) => void
   onDraftPushed?: (context: { templateId: string }) => void
   onContentChange?: (nextContent: string) => void
   onTitleChange?: (nextTitle: string) => void
@@ -118,7 +121,7 @@ function hasWxCreds(): boolean {
   } catch { return false }
 }
 
-export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, articleId, platformMode = 'wechat', onDraftPushed, onContentChange, onTitleChange }) => {
+export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, articleId, platformMode = 'wechat', coverImageUrl: externalCoverUrl, onCoverChange, onDraftPushed, onContentChange, onTitleChange }) => {
   const navigate = useNavigate()
 
   // 从服务端加载模板，初始用内置副本保证无白屏
@@ -200,8 +203,9 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
 
   // 图片库选择器状态
   const [showImageLibrary, setShowImageLibrary] = useState(false)
-  // 初始化时从 localStorage 读取封面（CoverGenerator 粘贴/生成后会写入）
+  // 初始化时优先使用父组件传入的封面，其次从 localStorage 读取（CoverGenerator 粘贴/生成后会写入）
   const [selectedCoverImage, setSelectedCoverImage] = useState<{ id: string; imageUrl: string } | null>(() => {
+    if (externalCoverUrl?.trim()) return { id: 'prop', imageUrl: externalCoverUrl.trim() }
     if (!articleId) return null
     try {
       const saved = localStorage.getItem(`cover_image_${articleId}`)
@@ -210,17 +214,37 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
     return null
   })
   useEffect(() => {
+    const trimmed = externalCoverUrl?.trim()
+    if (trimmed) {
+      setSelectedCoverImage(prev => (prev?.imageUrl === trimmed ? prev : { id: 'prop', imageUrl: trimmed }))
+      return
+    }
     if (!articleId) {
       setSelectedCoverImage(null)
       return
     }
     try {
       const saved = localStorage.getItem(`cover_image_${articleId}`)
-      setSelectedCoverImage(saved ? { id: 'saved', imageUrl: saved } : null)
-    } catch {
-      setSelectedCoverImage(null)
-    }
-  }, [articleId])
+      if (saved) {
+        setSelectedCoverImage({ id: 'saved', imageUrl: saved })
+        return
+      }
+    } catch { /* ignore */ }
+    setSelectedCoverImage(null)
+    if (articleId.startsWith('local:')) return
+    let active = true
+    fetchUploadedArticleImages(articleId)
+      .then(rows => {
+        if (!active) return
+        const latestCover = rows.find(row => /^cover-/i.test(row.alt))
+        if (!latestCover) return
+        setSelectedCoverImage({ id: 'uploaded', imageUrl: latestCover.src })
+        onCoverChange?.(latestCover.src)
+        try { localStorage.setItem(`cover_image_${articleId}`, latestCover.src) } catch { /* ignore */ }
+      })
+      .catch(() => { /* ignore */ })
+    return () => { active = false }
+  }, [articleId, externalCoverUrl, onCoverChange])
   // 正文变更时若用户未点应用，保留当前 AI 预览；文章切换时重置 AI 预览
   useEffect(() => {
     setEnhancedDraft(null)
@@ -1250,6 +1274,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                     selectedImageUrl={selectedCoverImage?.imageUrl}
                     onImageSelect={(image) => {
                       setSelectedCoverImage({ id: image.id, imageUrl: image.imageUrl })
+                      onCoverChange?.(image.imageUrl)
                       if (articleId) {
                         try { localStorage.setItem(`cover_image_${articleId}`, image.imageUrl) } catch { /* quota exceeded */ }
                       }

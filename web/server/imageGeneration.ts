@@ -17,8 +17,13 @@
  * - local       : 免费本地 SVG 占位图
  */
 
+import fs from "node:fs/promises"
+import path from "node:path"
+import { randomUUID } from "node:crypto"
 import axios from "axios"
 import sharp from "sharp"
+import { UPLOAD_DIR } from "./config.ts"
+import { addUploadedImage } from "./db.ts"
 import { browserModelJson, inBrowserModelSession } from "./browserModel.ts"
 import { isStabilityCoverEndpoint } from "../shared/browserModel.ts"
 import { IMAGE_PROVIDER_CATALOG, type PlatformImageProvider } from "../shared/platformAiConfig.ts"
@@ -479,4 +484,79 @@ export async function imageResultToBuffer(result: UnifiedImageResult, signal?: A
   })
   const arrayBuf = await response.arrayBuffer()
   return Buffer.from(arrayBuf)
+}
+
+/**
+ * 将生成的封面图落盘到 UPLOAD_DIR 并登记到 uploaded_images（可选绑定 articleId），
+ * 返回短且永久有效的站内路径 `/api/images/uploads/<filename>`，避免：
+ * 1) 几 MB 的 base64 data URL 撑爆前端 localStorage 导致发布页丢失封面；
+ * 2) 第三方云厂商临时签名链接过期后无法上传到微信。
+ */
+export async function persistGeneratedCoverFile(
+  result: UnifiedImageResult,
+  options: { title: string; articleId?: string },
+  signal?: AbortSignal,
+): Promise<string> {
+  if (result.provider === "local" || result.imageUrl.startsWith("data:image/svg")) {
+    return result.imageUrl
+  }
+  if (result.imageUrl.startsWith("/api/images/uploads/")) {
+    return result.imageUrl
+  }
+  try {
+    const rawBuffer = await imageResultToBuffer(result, signal)
+    let outputBuffer = rawBuffer
+    let ext = "jpg"
+    let mimeType = "image/jpeg"
+    try {
+      outputBuffer = await sharp(rawBuffer, { limitInputPixels: 40_000_000 })
+        .rotate()
+        .resize({ width: 1600, withoutEnlargement: true })
+        .jpeg({ quality: 90, mozjpeg: true })
+        .toBuffer()
+    } catch {
+      if (result.mimeType.includes("png")) {
+        ext = "png"
+        mimeType = "image/png"
+      } else if (result.mimeType.includes("webp")) {
+        ext = "webp"
+        mimeType = "image/webp"
+      }
+    }
+
+    const id = randomUUID()
+    const filename = `${Date.now()}-${id.slice(0, 8)}.${ext}`
+    await fs.mkdir(UPLOAD_DIR, { recursive: true })
+    const targetPath = path.join(UPLOAD_DIR, filename)
+    await fs.writeFile(targetPath, outputBuffer, { flag: "wx" })
+
+    const safeTitle = String(options.title || "cover")
+      .replace(/[^\w\u4e00-\u9fa5-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "cover"
+    const normalizedArticleId = typeof options.articleId === "string" && options.articleId.trim() && !options.articleId.startsWith("local:")
+      ? options.articleId.trim()
+      : null
+
+    try {
+      addUploadedImage({
+        id,
+        filename,
+        originalName: `cover-${safeTitle}.${ext}`,
+        mimeType,
+        size: outputBuffer.length,
+        articleId: normalizedArticleId,
+      })
+    } catch (dbErr) {
+      await fs.unlink(targetPath).catch(() => {})
+      throw dbErr
+    }
+    return `/api/images/uploads/${filename}`
+  } catch (err) {
+    logger.warn("COVERS", "封面落盘到本地图片目录失败，回退使用原始地址", {
+      provider: result.provider,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return result.imageUrl
+  }
 }

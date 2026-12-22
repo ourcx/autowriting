@@ -15,7 +15,7 @@ import { mapWithConcurrency } from "../utils/concurrency.ts"
 import { authMiddleware } from "../authMiddleware.ts"
 import { logger } from "../logger.ts"
 import { resolveEffectiveAIConfig } from "../aiPlatformConfig.ts"
-import { generateUnifiedImage, ImageGenerationError } from "../imageGeneration.ts"
+import { generateUnifiedImage, ImageGenerationError, persistGeneratedCoverFile } from "../imageGeneration.ts"
 import type { PlatformImageProvider } from "../../shared/platformAiConfig.ts"
 import type { AuthedRequest } from "../types.ts"
 
@@ -57,7 +57,7 @@ async function resolveBaseImage(baseImageUrl?: string): Promise<{ buffer: Buffer
 
 router.post("/generate-cover", async (req, res) => {
   try {
-    const { title, content, style, color, provider: reqProvider, model: reqModel, aiConfig, customPrompt, baseImageUrl } = req.body
+    const { title, content, style, color, provider: reqProvider, model: reqModel, aiConfig, customPrompt, baseImageUrl, articleId } = req.body
     if (!title) return res.status(400).json({ error: "标题不能为空" })
 
     const authed = req as AuthedRequest
@@ -109,12 +109,17 @@ router.post("/generate-cover", async (req, res) => {
       baseImageType: baseImage?.mimeType,
     })
 
+    const persistedImageUrl = await persistGeneratedCoverFile(result, {
+      title: String(title),
+      articleId: typeof articleId === "string" ? articleId : undefined,
+    })
+
     if (provider !== "qwen-edit") {
-      cacheImage(cacheKey, result.imageUrl, { title, style, color, provider: result.provider, model: result.model })
+      cacheImage(cacheKey, persistedImageUrl, { title, style, color, provider: result.provider, model: result.model })
     }
-    const historyItem = addToHistory(title, style, color, result.provider, result.imageUrl, cacheKey)
-    addImageToLibrary(result.imageUrl, title, "cover", [style, color].filter(Boolean), result.provider)
-    return res.json({ imageUrl: result.imageUrl, historyId: historyItem.id, provider: result.provider, model: result.model })
+    const historyItem = addToHistory(title, style, color, result.provider, persistedImageUrl, cacheKey)
+    addImageToLibrary(persistedImageUrl, title, "cover", [style, color].filter(Boolean), result.provider)
+    return res.json({ imageUrl: persistedImageUrl, historyId: historyItem.id, provider: result.provider, model: result.model })
   } catch (error: unknown) {
     if (error instanceof ImageGenerationError) {
       logger.warn("COVERS", "封面生成被拒或配置缺失", { status: error.status, error: error.message })
@@ -162,10 +167,11 @@ router.post("/generate-covers-batch", async (req, res) => {
             style,
             color,
           })
-          cacheImage(cacheKey, generated.imageUrl, { title, style, color, provider: generated.provider, model: generated.model })
-          const h = addToHistory(title, style, color, generated.provider, generated.imageUrl, cacheKey)
-          addImageToLibrary(generated.imageUrl, title, "cover", [style, color].filter(Boolean), generated.provider)
-          return { result: { index: i, title, imageUrl: generated.imageUrl, cached: false, historyId: h.id } }
+          const persistedImageUrl = await persistGeneratedCoverFile(generated, { title: String(title) })
+          cacheImage(cacheKey, persistedImageUrl, { title, style, color, provider: generated.provider, model: generated.model })
+          const h = addToHistory(title, style, color, generated.provider, persistedImageUrl, cacheKey)
+          addImageToLibrary(persistedImageUrl, title, "cover", [style, color].filter(Boolean), generated.provider)
+          return { result: { index: i, title, imageUrl: persistedImageUrl, cached: false, historyId: h.id } }
         } catch (error: unknown) {
           if (provider === "local") throw error
           logger.warn("COVERS", "批量生成封面失败，回退到本地 SVG 占位", { provider, title, error: errorMessage(error) })
