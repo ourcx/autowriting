@@ -12,6 +12,7 @@ import {
   budgetSourceText,
   compactTextWindow,
   condenseStyleExamples,
+  distillWebSupplementsForTarget,
   type WritingContextBudget,
 } from "./writing/contextBudget.ts"
 import {
@@ -241,6 +242,7 @@ export async function prepareArticleWriting(options: WritingAgentOptions) {
   const materialSections = options.materialSections || []
   const materials = options.materials
   const originalMaterialsLength = options.materialsOriginalLength || options.materials.length
+  const hasRichUserMaterials = originalMaterialsLength >= 600
   contextStep({ output: materialSections.length
     ? `原素材 ${originalMaterialsLength} 字，已分成 ${materialSections.length} 类；先读取目录，再按任务选取分类。${sourceArticle ? "同时核对公众号母稿。" : ""}`
     : `带入 ${materials.length} 字素材${sourceArticle ? "和公众号母稿" : ""}。同时应用作者已确认的表达和写作约定。` })
@@ -522,6 +524,7 @@ ${tools?.terminalEnabled ? `{"action":"terminal_exec","command":"python3 -c '...
 {"action":"finish","plan":{"angle":"文章回答的具体问题","outline":["每段要讲什么"],"cautions":["待核对的事实或写作边界"]},"followup_query":"日期不明或说法冲突时填写一个针对疑点的补搜词，可省略"}
 ${materialSections.length ? "有素材目录时，结束调研前至少读取一个与任务相关的素材分类。" : ""} 搜索可用时，第一步必须先搜一次。检索词仅可含公开实体与主题，严禁复制完整任务、内部背景、作者身份和凭据。有网页结果就至少尝试打开一个原始来源。读取来源只能用列表中的 ID。页内查找与来源对照只能用已成功读取的网页，找到的片段不等于自动验证了说法。
 涉及当前版本、报价、政策、生效日期或进展时，以今天为时间基准。优先搜官方公告、发布日志、文档、论文等一手来源，读到页面后核对发布日期和适用范围。只读到旧资料、来源日期不明或相互冲突时，再按具体疑点补搜一次。旧文只用于观察写法。头条有母稿时，网页和素材只用于核对母稿事实。
+${hasRichUserMaterials ? "【重要】用户已提供较完整的本篇手工素材：调研时必须严格锚定用户素材中的核心主体、地域与话题范围，只核实素材里的具体缺口，严禁抓取外地无关案例或泛泛而谈的长文替代用户素材主线。" : ""}
 ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张真实图片。调研时寻找与正文相符的原始照片、官方产品图、界面截图、原始图表，优先读取图片的发布页面。图片不够可用剩余搜索和浏览器查找；不要把网页装饰图、Logo、广告或来源不明的合成图当作正文配图，不得生成图片。` : ""}`
   const initialContext = [
     `今天：${nowDay()}\n平台：${platform === "wechat" ? "公众号" : "今日头条"}${timeSensitive ? "\n当前选题涉及时效事实，核对原始页面日期。" : ""}`,
@@ -1457,41 +1460,122 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     readMaterialSection(fallback, materialStep)
   }
   await recoverMissingSearch()
-  // 模型用完决策轮次时仍要尽量打开原始页面，避免把搜索摘要交给成稿模型当作证据。
-  for (let next = unreadSource(); next; next = unreadSource()) {
-    startTurn({ action: "read_source", id: next.id })
-    await read(next)
+  // 仅在缺少手工素材时，才兜底打开剩余未读搜索结果；素材充足时绝不把无关网页强行抓进来。
+  if (!hasRichUserMaterials || !contextBudget) {
+    for (let next = unreadSource(); next; next = unreadSource()) {
+      startTurn({ action: "read_source", id: next.id })
+      await read(next)
+    }
   }
   const verified = evidence.filter(item => item.read)
   if (!materials.trim() && !sourceArticle.trim() && verified.length === 0) {
     throw new Error("没有可用素材，网页也未读到可引用的内容。可补充素材或检查搜索服务后重试。")
   }
-  const primarySources = verified.filter(source => source.scope !== "background")
-  const backgroundSources = verified.filter(source => source.scope === "background")
+  const finalMaterials = materialSections.length ? selectedMaterialText() : materials
+  const useSupplementMode = Boolean(contextBudget && finalMaterials.trim().length >= 500)
+
+  // 当用户已有手工素材时，联网搜索结果只能按目标筛选并提炼为短补充要点，绝不把整篇网文喂给提纲和成稿 AI。
+  let finalVerified: Evidence[]
+  let supplementSection = ""
+  if (useSupplementMode && verified.length > 0) {
+    const distilled = distillWebSupplementsForTarget(verified, task, finalMaterials, {
+      maxPerSourceChars: 750,
+      maxTotalChars: 2000,
+      maxSnippetsPerSource: 3,
+    })
+    const filterStep = trace("context", "按写作目标筛选联网补充")
+    filterStep({
+      output: distilled.kept.length
+        ? `保留 ${distilled.kept.length} 条与目标直接相关的补充要点，过滤 ${distilled.dropped.length} 篇无关或跑偏网页。`
+        : `已过滤全部 ${distilled.dropped.length} 篇与目标无关的网页，本篇完全围绕任务和用户素材写作。`,
+      sources: distilled.kept.map(item => ({ title: item.title, url: item.url })),
+    })
+    finalVerified = distilled.kept.map(item => ({
+      id: item.id,
+      title: item.title,
+      url: item.url,
+      publishedAt: item.publishedAt,
+      read: true,
+      scope: item.scope,
+      text: item.excerpt,
+    }))
+    if (finalVerified.length > 0) {
+      supplementSection = finalVerified
+        .map(source => `${source.id} · ${source.title}（${source.publishedAt || "日期未知"}，仅作局部补充）\n${source.text}`)
+        .join("\n\n")
+    }
+  } else {
+    let remainingWebChars = contextBudget ? contextBudget.maxFinalEvidenceTotal : Number.POSITIVE_INFINITY
+    const orderedVerified = [...verified].sort((left, right) => Number(left.scope === "background") - Number(right.scope === "background"))
+    finalVerified = contextBudget
+      ? orderedVerified.map(source => {
+        const perSourceLimit = source.scope === "background"
+          ? Math.min(contextBudget.maxFinalEvidencePerSource, 1800)
+          : contextBudget.maxFinalEvidencePerSource
+        const cap = Math.max(0, Math.min(perSourceLimit, remainingWebChars))
+        const text = cap > 0 ? budgetSourceText(source.text, cap, task) : ""
+        remainingWebChars = Math.max(0, remainingWebChars - text.length)
+        return { ...source, text }
+      }).filter(source => source.text.length > 0)
+      : orderedVerified
+  }
+
+  const primarySources = finalVerified.filter(source => source.scope !== "background")
+  const backgroundSources = finalVerified.filter(source => source.scope === "background")
   const researchBoundary = [
-    !searchSucceeded && "本次没有成功完成联网搜索。",
-    verified.length
-      ? "时效信息以读到的原文日期和范围为准。"
-      : "未读到外部网页，基于现有素材写作。",
+    !searchSucceeded && !useSupplementMode && "本次没有成功完成联网搜索。",
+    useSupplementMode
+      ? (finalVerified.length
+        ? "本篇以用户手工素材为主干；精选的联网补充要点仅用于局部核实或补齐细节，不得改变文章主线。"
+        : "本篇完全围绕任务目标与用户手工素材展开。")
+      : (finalVerified.length
+        ? "时效信息以读到的原文日期和范围为准。"
+        : "未读到外部网页，基于现有素材写作。"),
     backgroundSources.length && `另有 ${backgroundSources.length} 篇背景资料，不能用来证明任务主体的具体事实。`,
-    verified.length && !primarySources.length && "未读到任务主体的直接来源，背景资料仅作通用参考。",
+    !useSupplementMode && finalVerified.length && !primarySources.length && "未读到任务主体的直接来源，背景资料仅作通用参考。",
   ].filter(Boolean).join(" ")
   progress("正在整理可引用证据和写作提纲")
   const outline = trace("outline", "整理提纲和待核对项")
   let prepared = ""
   let outlineFailure = "模型未返回提纲。"
-  try {
-    prepared = (await complete(conversation(
+  const outlineMessages: WritingAgentMessage[] = useSupplementMode
+    ? [
+      {
+        role: "system",
+        content: `你是资深公众号主编，负责拟定写作提纲。
+【核心原则】
+1. 文章主线、开篇切入点、核心案例与地域/主体视角必须 100% 围绕「本篇任务」和「用户手工素材」展开；
+2. 严禁把联网补充要点当成文章主线或开篇框架；联网补充只能挂在对应小节下核实个别日期、数字或细节；
+3. 拟一份 3–4 节的清爽提纲，每一节推进一个独立的新维度，绝不说轱辘话；只输出提纲，不生成正文。
+${presetPrompt ? `${presetPrompt}\n` : ""}${researchBoundary}`,
+      },
+      {
+        role: "user",
+        content: [
+          `## 本篇任务\n${task}`,
+          `## 用户手工素材（绝对主干）\n${finalMaterials}`,
+          sourceArticle && `## 供改写的公众号母稿\n${sourceArticle}`,
+          supplementSection
+            ? `## 精选联网补充要点（仅作局部核实，不得喧宾夺主）\n${supplementSection}`
+            : "## 精选联网补充要点\n无额外补充，完全基于任务和用户素材拟定提纲。",
+          directive?.angle ? `## 调研阶段记录的方向参考\n${directive.angle}` : "",
+          "现在请围绕本篇任务和用户手工素材整理提纲。",
+        ].filter(Boolean).join("\n\n"),
+      },
+    ]
+    : conversation(
       `你是资深公众号主编，负责写作准备。拟一份 3–4 节的清爽提纲：开篇直接切入真实场景或反直觉问题；每一节必须推进一个独立的新维度（例如：一线事实 → 分工/成因 → 市场印证 → 清晰方向或判断），严禁不同小节换着说法重复同一个结论（绝不说轱辘话）。每节精选 2–3 个最有说服力的事实、数字或原话并标出素材或网页 W 编号即可，不要刻意制造夸张情绪。只输出提纲，不生成正文。\n${presetPrompt ? `${presetPrompt}\n` : ""}${researchBoundary}`,
       `调研阶段的写作方向（如有）：\n${directive ? JSON.stringify(directive) : "无"}\n现在整理提纲。`, false,
-    ), "outline", signal)).trim()
+    )
+  try {
+    prepared = (await complete(outlineMessages, "outline", signal)).trim()
   } catch (error) {
     signal.throwIfAborted()
     outlineFailure = describeWritingModelFailure(error)
   }
   signal.throwIfAborted()
   if (prepared) {
-    outline({ output: prepared, sources: verified.map(sourceInfo) })
+    outline({ output: prepared, sources: finalVerified.map(sourceInfo) })
   } else {
     const retainedPlan = [directive?.angle, ...(directive?.outline || []), ...(directive?.cautions || [])].filter(Boolean)
     prepared = retainedPlan.length ? retainedPlan.map(item => `- ${item}`).join("\n")
@@ -1499,29 +1583,17 @@ ${!restricted && options.imageCount ? `本篇希望配 ${options.imageCount} 张
     outline({
       status: "failed",
       output: `${outlineFailure} ${retainedPlan.length ? "已沿用调研阶段确认的写作方向。" : "已使用基于素材和已读来源的备用提纲。"}`,
-      sources: verified.map(sourceInfo),
+      sources: finalVerified.map(sourceInfo),
     })
   }
-  const finalMaterials = materialSections.length ? selectedMaterialText() : materials
-  let remainingWebChars = contextBudget ? contextBudget.maxFinalEvidenceTotal : Number.POSITIVE_INFINITY
-  const orderedVerified = [...verified].sort((left, right) => Number(left.scope === "background") - Number(right.scope === "background"))
-  const finalVerified: Evidence[] = contextBudget
-    ? orderedVerified.map(source => {
-      const perSourceLimit = source.scope === "background"
-        ? Math.min(contextBudget.maxFinalEvidencePerSource, 1800)
-        : contextBudget.maxFinalEvidencePerSource
-      const cap = Math.max(0, Math.min(perSourceLimit, remainingWebChars))
-      const text = cap > 0 ? budgetSourceText(source.text, cap, task) : ""
-      remainingWebChars = Math.max(0, remainingWebChars - text.length)
-      return { ...source, text }
-    }).filter(source => source.text.length > 0)
-    : orderedVerified
   const finalPrompt = [
       `# 本次提示词\n${WRITING_AGENT_STYLE}${presetPrompt ? `\n\n${presetPrompt}` : ""}\n\n## 本篇任务\n${task}`,
       `# 汇总层\n## 来源说明\n${researchBoundary}\n\n## 写作提纲\n${prepared}`,
       `# 素材分类层：本次按需读取的文件\n${finalMaterials || "暂无手工素材，基于已读公开资料写作。"}`,
       sourceArticle && `# 供改写的公众号母稿\n${sourceArticle}`,
-      finalVerified.length && `# 网页搜索层：实际读到的公开网页\n${renderEvidence(finalVerified)}`,
+      useSupplementMode
+        ? (supplementSection && `# 联网补充参考（仅用于核实局部细节，禁止改变任务目标与素材主线）\n${supplementSection}`)
+        : (finalVerified.length && `# 网页搜索层：实际读到的公开网页\n${renderEvidence(finalVerified)}`),
       terminalNotes.length && `# 终端整理结果\n${terminalNotes.join("\n\n")}`,
       exampleContext && `# 作者历史文章（仅参考表达）\n${exampleContext}`,
       `# 底层长期记忆\n${options.writingContext}`,

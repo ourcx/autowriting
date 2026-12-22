@@ -18,6 +18,7 @@ const {
   buildFactCheckContext,
   compactTextWindow,
   condenseStyleExamples,
+  distillWebSupplementsForTarget,
   estimateTokens,
 } = await import("../server/writing/contextBudget.ts")
 const {
@@ -275,6 +276,39 @@ try {
   assert.equal(lastModelSent, "deepseek-reasoner")
   await dsModelCheck.complete({ messages: [{ role: "user", content: "hi" }], model: "invalid-model" })
   assert.equal(lastModelSent, "deepseek-flash")
+
+  // 12. 联网搜索结果只能按写作目标提炼为短补充，外地/跑偏长文直接过滤，绝不整页喂给 AI
+  const gzhuTask = "# 写作任务要求\n- **文章主题**：寒假怎么找实习\n- **发布平台**：微信公众号"
+  const gzhuMaterials = "# 广州大学寒假实习指南｜找岗位、签协议、认学分\n适用对象为广州大学普通本科生。学院分散实习需要提前提交接收函和审批表，区分专业实习、返家乡社会实践与个人日常实习三套材料。"
+  const supplementResult = distillWebSupplementsForTarget(
+    [
+      {
+        id: "W1",
+        title: "上海学生寒假只有三四周，雅思托福封闭营到底值不值？",
+        url: "https://example.com/shanghai-ielts",
+        text: "2027年春节在2月6日，上海高校寒假只有三四周，参加雅思托福封闭营需要三个月才能提分。" + "\n\n上海封闭营课程表介绍。".repeat(30),
+      },
+      {
+        id: "W2",
+        title: "2027 广东高校寒假返家乡实习与社会实践报名汇总",
+        url: "https://example.com/gd-intern",
+        text: [
+          "这里是无关的网站导航和广告推广文案，与大学生实习毫无关系。",
+          "2027 年广东共青团返家乡寒假实习岗位已在广州、佛山等地集中开放，面向广州大学等省内高校本科生提供政务与企业短期实习。",
+          "广告位招租，点击关注公众号获取更多商业资讯。",
+          "广州人社部门提醒：在校生参加寒假实习应签订书面实习协议而非毕业生三方就业协议，明确实习期限、保险与证明盖章。",
+        ].join("\n\n"),
+      },
+    ],
+    gzhuTask,
+    gzhuMaterials,
+  )
+  assert.equal(supplementResult.kept.length, 1, "外地无关长文必须被过滤")
+  assert.equal(supplementResult.kept[0].id, "W2")
+  assert.equal(supplementResult.dropped.length, 1)
+  assert.equal(supplementResult.dropped[0].id, "W1")
+  assert.ok(supplementResult.kept[0].excerpt.includes("广州大学"))
+  assert.ok(!supplementResult.kept[0].excerpt.includes("广告位招租"), "仅保留命中目标的补充片段，不整页转储")
 
   console.log("test-writing-pipeline: all assertions passed")
 } finally {
