@@ -4,6 +4,7 @@ import { chromium, type Browser, type Page } from "playwright"
 import {
   configureWechatEditor,
   enableWechatAllAds,
+  findDraftCardFromTitle,
   openWechatPublishDialog,
   setWechatLabeledSwitch,
   submitWechatPublishOnce,
@@ -82,6 +83,7 @@ test("原创、留言范围和全部广告会在进入发表前完成", async ()
       declareOriginal: true,
       commentMode: "fans",
       enableAllAds: true,
+      notifyFans: false,
     })
     assert.equal(await page.locator("#original").isChecked(), true)
     assert.equal(await page.locator("#comment").isChecked(), true)
@@ -90,7 +92,7 @@ test("原创、留言范围和全部广告会在进入发表前完成", async ()
   })
 })
 
-test("发表设置强制关闭群发通知，最终按钮只点击一次", async () => {
+test("发表设置默认关闭群发通知，最终按钮只点击一次", async () => {
   await withPage(`
     <div id="js_send"><button>发表</button></div>
     <div role="dialog" id="publish-dialog" hidden>
@@ -106,10 +108,64 @@ test("发表设置强制关闭群发通知，最终按钮只点击一次", async
       };
     </script>
   `, async (page) => {
-    const dialog = await openWechatPublishDialog(page)
+    const dialog = await openWechatPublishDialog(page, false)
     assert.equal(await page.locator("#notify").isChecked(), false)
     assert.equal(await submitWechatPublishOnce(page, dialog, 1000), "published")
     assert.equal(await page.locator("body").getAttribute("data-clicks"), "1")
+  })
+})
+
+test("发表设置支持开启群发通知（通知全部粉丝）并处理普通二次确认", async () => {
+  await withPage(`
+    <div id="js_send"><button>发表</button></div>
+    <div role="dialog" id="publish-dialog" hidden>
+      <h2>发表设置</h2>
+      <div class="setting-row"><span>群发通知</span><input id="notify" type="checkbox"></div>
+      <button id="publish">群发</button>
+    </div>
+    <div role="dialog" id="confirm-dialog" hidden>
+      <p>确认向全部粉丝群发该内容？</p>
+      <button id="continue-publish">继续群发</button>
+    </div>
+    <script>
+      document.querySelector("#js_send button").onclick=()=>document.querySelector("#publish-dialog").hidden=false;
+      document.querySelector("#publish").onclick=()=>{
+        document.querySelector("#publish-dialog").hidden=true;
+        document.querySelector("#confirm-dialog").hidden=false;
+      };
+      document.querySelector("#continue-publish").onclick=()=>{
+        document.querySelector("#confirm-dialog").hidden=true;
+        const success=document.createElement("p");success.textContent="群发成功";document.body.append(success);
+      };
+    </script>
+  `, async (page) => {
+    const dialog = await openWechatPublishDialog(page, true)
+    assert.equal(await page.locator("#notify").isChecked(), true)
+    assert.equal(await submitWechatPublishOnce(page, dialog, 1000), "published")
+  })
+})
+
+test("新版微信草稿箱卡片无旧类名和编辑链接时仍能定位到单张卡片", async () => {
+  await withPage(`
+    <div class="draft-grid">
+      <div class="grid-item">
+        <div class="cover"></div>
+        <div class="item-title">广工和广大的分歧，不在谁更好，而在你走哪条路</div>
+        <div class="item-time">更新于 16:11</div>
+      </div>
+      <div class="grid-item">
+        <div class="cover"></div>
+        <div class="item-title">明天考试去文新楼，记得穿暖一点</div>
+        <div class="item-time">更新于 星期五 23:41</div>
+      </div>
+    </div>
+  `, async (page) => {
+    const title = page.getByText("广工和广大的分歧，不在谁更好，而在你走哪条路", { exact: true })
+    const card = await findDraftCardFromTitle(title)
+    assert.ok(card)
+    const text = await card.innerText()
+    assert.match(text, /更新于 16:11/)
+    assert.doesNotMatch(text, /文新楼/)
   })
 })
 

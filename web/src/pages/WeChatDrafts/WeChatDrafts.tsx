@@ -772,6 +772,7 @@ export default function WeChatDrafts() {
                     <div className="wd-list">
                       {visibleDrafts.map((item, index) => {
                         const thumbSrc = wxImg(item.thumb_url)
+                        const apiIndex = drafts.findIndex(d => d.media_id === item.media_id)
                         return (
                         <div key={item.media_id} className="wd-row">
                           <div className="wd-row-article">
@@ -813,7 +814,7 @@ export default function WeChatDrafts() {
                               variant="plain"
                               className="wd-action-btn wd-action-btn--publish"
                               disabled={!!importing || !!deleting || !!publishing}
-                              onClick={() => openPublishDialog(item, index)}
+                              onClick={() => openPublishDialog(item, apiIndex >= 0 ? apiIndex : index)}
                               title="配置并发布到公众号"
                             >
                               {publishing === item.media_id ? (
@@ -1455,13 +1456,21 @@ export default function WeChatDrafts() {
                   />
                 </label>
 
-                <div className="wd-publish-setting wd-publish-setting--locked">
+                <label className="wd-publish-setting">
                   <span>
-                    <strong>群发通知</strong>
-                    <small>固定关闭，只发表到公众号主页，不占用群发次数</small>
+                    <strong>群发通知（通知全部粉丝）</strong>
+                    <small>
+                      {publishOptions.notifyFans
+                        ? '已开启：将向全部粉丝推送消息，并消耗 1 次群发额度'
+                        : '未开启：仅发表到公众号主页，不向粉丝推送通知，不占用群发次数'}
+                    </small>
                   </span>
-                  <span>关闭</span>
-                </div>
+                  <Input
+                    type="checkbox"
+                    checked={publishOptions.notifyFans}
+                    onChange={event => updatePublishOption('notifyFans', event.target.checked)}
+                  />
+                </label>
               </div>
 
               <footer className="wd-publish-actions">

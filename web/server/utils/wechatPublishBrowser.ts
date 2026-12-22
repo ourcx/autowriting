@@ -16,6 +16,9 @@ const WECHAT_DRAFT_CARD_SELECTORS = [
   ".appmsg_card",
   ".media_appmsg_item",
   ".card_appmsg_item",
+  ".weui-desktop-card",
+  ".publish_card_container",
+  ".weui-desktop-img-picker__item",
 ]
 const WECHAT_EDITOR_TITLE_SELECTORS = ["#title", 'input[name="title"]', 'textarea[name="title"]']
 const WECHAT_HEADLESS = process.env.WECHAT_PUBLISH_HEADLESS !== "false"
@@ -227,6 +230,27 @@ async function resolveWechatToken(page: Page): Promise<string> {
   return token
 }
 
+export async function findDraftCardFromTitle(title: Locator): Promise<Locator | null> {
+  let card = title.locator(
+    `xpath=ancestor::*[${WECHAT_DRAFT_CARD_SELECTORS
+      .map((selector) => `contains(concat(" ", normalize-space(@class), " "), " ${selector.slice(1)} ")`)
+      .join(" or ")}][1]`,
+  )
+  if (await card.count()) return card.first()
+
+  // 优先匹配仅包含单条“更新于”时间戳的最近卡片容器（精准避开外层列表/网格容器）
+  card = title.locator('xpath=ancestor::*[count(.//*[contains(normalize-space(text()),"更新于")])=1][1]')
+  if (await card.count()) return card.first()
+
+  card = title.locator('xpath=ancestor::*[.//a[contains(@href,"appmsg_edit") or contains(@href,"action=edit")]][1]')
+  if (await card.count()) return card.first()
+
+  card = title.locator('xpath=ancestor::*[(contains(@class,"card") or contains(@class,"item")) and not(contains(@class,"list")) and not(contains(@class,"grid"))][1]')
+  if (await card.count()) return card.first()
+
+  return null
+}
+
 async function openTargetDraft(page: Page, token: string, target: WechatPublishTarget): Promise<Page> {
   const listUrl = new URL("https://mp.weixin.qq.com/cgi-bin/appmsg")
   listUrl.searchParams.set("begin", String(target.index))
@@ -236,36 +260,51 @@ async function openTargetDraft(page: Page, token: string, target: WechatPublishT
   listUrl.searchParams.set("token", token)
   listUrl.searchParams.set("lang", "zh_CN")
   await page.goto(listUrl.toString(), { waitUntil: "domcontentloaded", timeout: 30000 })
-  const title = page.getByText(target.title, { exact: true }).filter({ visible: true }).first()
-  await title.waitFor({ state: "visible", timeout: 15000 }).catch(() => {
-    throw new Error(`微信草稿箱未找到“${target.title}”，请刷新草稿列表后重试`)
-  })
-  let card = title.locator(
-    `xpath=ancestor::*[${WECHAT_DRAFT_CARD_SELECTORS
-      .map((selector) => `contains(concat(" ", normalize-space(@class), " "), " ${selector.slice(1)} ")`)
-      .join(" or ")}][1]`,
-  )
-  if (!await card.count()) {
-    card = title.locator('xpath=ancestor::*[.//a[contains(@href,"appmsg_edit") or contains(@href,"action=edit")]][1]')
-  }
-  if (!await card.count()) throw new Error("无法定位微信草稿卡片，页面结构可能已更新")
+  await page.waitForLoadState("networkidle", { timeout: 6000 }).catch(() => {})
 
-  await card.hover()
-  const editLink = card.locator('a[href*="appmsg_edit"], a[href*="action=edit"]').filter({ visible: true }).first()
-  if (await editLink.count()) {
-    const href = await editLink.getAttribute("href")
-    if (href) {
-      await page.goto(new URL(href, WECHAT_HOME).toString(), { waitUntil: "domcontentloaded", timeout: 30000 })
-      return page
+  let title = page.getByText(target.title, { exact: true }).filter({ visible: true }).first()
+  const exactVisible = await title.waitFor({ state: "visible", timeout: 8000 }).then(() => true).catch(() => false)
+  if (!exactVisible) {
+    const prefix = target.title.slice(0, Math.min(target.title.length, 16)).trim()
+    title = page.getByText(prefix, { exact: false }).filter({ visible: true }).first()
+    await title.waitFor({ state: "visible", timeout: 8000 }).catch(() => {
+      throw new Error(`微信草稿箱未找到“${target.title}”，请刷新草稿列表后重试`)
+    })
+  }
+
+  const card = await findDraftCardFromTitle(title)
+  if (card) {
+    await card.hover().catch(() => {})
+    await page.waitForTimeout(300)
+    const editLink = card.locator('a[href*="appmsg_edit"], a[href*="action=edit"]').filter({ visible: true }).first()
+    if (await editLink.count()) {
+      const href = await editLink.getAttribute("href")
+      if (href) {
+        await page.goto(new URL(href, WECHAT_HOME).toString(), { waitUntil: "domcontentloaded", timeout: 30000 })
+        return page
+      }
+    }
+
+    const editTrigger = card.locator([
+      'button:has-text("编辑")',
+      'a:has-text("编辑")',
+      '[title*="编辑"]',
+      '[aria-label*="编辑"]',
+      '.weui-desktop-icon-btn',
+    ].join(", ")).filter({ visible: true }).first()
+    if (await editTrigger.count()) {
+      const opened = page.context().waitForEvent("page", { timeout: 5000 }).catch(() => null)
+      await editTrigger.click()
+      const nextPage = await opened || page
+      await nextPage.waitForLoadState("domcontentloaded")
+      return nextPage
     }
   }
 
-  const editButton = card.getByRole("button", { name: /编辑/ }).filter({ visible: true }).first()
-  const editAnchor = card.getByRole("link", { name: /编辑/ }).filter({ visible: true }).first()
-  const trigger = await editButton.count() ? editButton : editAnchor
-  if (!await trigger.count()) throw new Error("微信草稿卡片没有可用的编辑入口，页面结构可能已更新")
-  const opened = page.context().waitForEvent("page", { timeout: 5000 }).catch(() => null)
-  await trigger.click()
+  // 新版微信草稿箱卡片无独立编辑链接时，直接点击草稿标题/卡片进入编辑页
+  await title.hover().catch(() => {})
+  const opened = page.context().waitForEvent("page", { timeout: 6000 }).catch(() => null)
+  await title.click()
   const nextPage = await opened || page
   await nextPage.waitForLoadState("domcontentloaded")
   return nextPage
@@ -280,23 +319,33 @@ async function verifyEditorTitle(page: Page, expectedTitle: string): Promise<voi
   }
 }
 
-export async function openWechatPublishDialog(page: Page): Promise<Locator> {
+const NOTIFY_FANS_LABELS = ["群发通知", "通知全部粉丝", "通知粉丝"]
+
+export async function openWechatPublishDialog(page: Page, notifyFans = false): Promise<Locator> {
   const button = await findFirstVisible(page, [
     '#js_send button:enabled',
     '#js_send:enabled',
     'button:has-text("发表"):enabled',
+    'button:has-text("群发"):enabled',
   ], 10000)
   if (!button) throw new Error("未找到微信“发表”按钮，已停止发布")
   await button.scrollIntoViewIfNeeded()
   await button.click()
-  const dialog = await visibleWechatDialog(page, /群发通知|定时发表|发表/)
+  const dialog = await visibleWechatDialog(page, /群发通知|通知全部粉丝|定时发表|发表|群发/)
   if (!dialog) throw new Error("微信发表设置没有打开，已停止发布")
-  const notifyOption = await optionControl(dialog, ["群发通知"])
+  const notifyOption = await optionControl(dialog, NOTIFY_FANS_LABELS)
   if (notifyOption) {
-    await setWechatLabeledSwitch(dialog, ["群发通知"], false)
+    await setWechatLabeledSwitch(dialog, NOTIFY_FANS_LABELS, notifyFans)
   } else {
     const text = (await dialog.innerText()).replace(/\s+/g, "")
-    if (!text.includes("未开启群发通知")) {
+    if (notifyFans) {
+      const alreadyEnabled = (text.includes("已开启群发通知") || text.includes("通知全部粉丝"))
+        && !text.includes("未开启群发通知")
+        && !text.includes("不通知")
+      if (!alreadyEnabled) {
+        throw new Error("未找到微信后台“群发通知”开关，无法确认开启通知全部粉丝，已停止发布")
+      }
+    } else if (!text.includes("未开启群发通知") && !text.includes("不通知粉丝")) {
       throw new Error("无法确认群发通知已关闭，已停止发布")
     }
   }
@@ -308,7 +357,7 @@ export async function submitWechatPublishOnce(
   dialog: Locator,
   timeout = 12000,
 ): Promise<"published" | "reviewing"> {
-  const finalButton = dialog.getByRole("button", { name: /^(发表|发布)$/ })
+  const finalButton = dialog.getByRole("button", { name: /^(发表|发布|群发|群发并发表|发表并群发)$/ })
     .filter({ visible: true })
     .last()
   if (!await finalButton.count() || !await finalButton.isEnabled()) {
@@ -320,17 +369,49 @@ export async function submitWechatPublishOnce(
     throw new WechatPublishOutcomeUnknownError("微信发表点击未能确认，请先到公众号后台核对，勿重复发布")
   }
 
-  const immediateSuccess = page.getByText(/^(发表成功|发布成功|已提交审核)$/)
-    .filter({ visible: true })
-    .first()
-  const successVisible = await immediateSuccess.waitFor({ state: "visible", timeout })
-    .then(() => true)
-    .catch(() => false)
-  if (successVisible) return /审核/.test(await immediateSuccess.innerText()) ? "reviewing" : "published"
+  const checkSuccess = async (waitMs: number): Promise<"published" | "reviewing" | null> => {
+    const immediateSuccess = page.getByText(/^(发表成功|发布成功|群发成功|已提交审核|已群发)$/)
+      .filter({ visible: true })
+      .first()
+    const visible = await immediateSuccess.waitFor({ state: "visible", timeout: waitMs })
+      .then(() => true)
+      .catch(() => false)
+    if (!visible) return null
+    return /审核/.test(await immediateSuccess.innerText()) ? "reviewing" : "published"
+  }
 
-  const verification = await visibleWechatDialog(page, /微信验证|管理员验证|扫码|继续发表|继续群发/, 1000)
+  const firstCheck = await checkSuccess(Math.min(timeout, 2500))
+  if (firstCheck) return firstCheck
+
+  // 区分需要人工扫码/管理员验证的弹窗与普通二次确认弹窗（如“继续发表”/“继续群发”）
+  const verification = await visibleWechatDialog(page, /微信验证|管理员验证|扫码|二维码|手机微信/, 1000)
   if (verification) {
     const text = (await verification.innerText()).replace(/\s+/g, " ").trim().slice(0, 160)
+    throw new WechatPublishOutcomeUnknownError(`微信要求人工确认：${text}。请到公众号后台处理，勿重复发布`)
+  }
+
+  const secondConfirmDialog = await visibleWechatDialog(page, /继续发表|继续群发|确认发表|确认群发/, 1200)
+  if (secondConfirmDialog) {
+    const secondText = (await secondConfirmDialog.innerText()).replace(/\s+/g, " ").trim()
+    if (/微信验证|管理员验证|扫码|二维码/.test(secondText)) {
+      throw new WechatPublishOutcomeUnknownError(`微信要求人工确认：${secondText.slice(0, 160)}。请到公众号后台处理，勿重复发布`)
+    }
+    const continueBtn = secondConfirmDialog.getByRole("button", { name: /^(继续发表|继续群发|确认发表|确认群发|确定)$/ })
+      .filter({ visible: true })
+      .last()
+    if (await continueBtn.count() && await continueBtn.isEnabled()) {
+      await continueBtn.click({ timeout: 5000 }).catch(() => {
+        throw new WechatPublishOutcomeUnknownError("微信二次确认点击未能确认，请先到公众号后台核对，勿重复发布")
+      })
+    }
+  }
+
+  const finalCheck = await checkSuccess(timeout)
+  if (finalCheck) return finalCheck
+
+  const postVerification = await visibleWechatDialog(page, /微信验证|管理员验证|扫码|二维码|手机微信/, 1000)
+  if (postVerification) {
+    const text = (await postVerification.innerText()).replace(/\s+/g, " ").trim().slice(0, 160)
     throw new WechatPublishOutcomeUnknownError(`微信要求人工确认：${text}。请到公众号后台处理，勿重复发布`)
   }
 
@@ -371,7 +452,7 @@ export async function publishWechatDraftInBrowser(input: {
       evidence.push(await captureEvidence(page, "draft-before-settings"))
       await configureWechatEditor(page, parsedOptions.data)
       evidence.push(await captureEvidence(page, "draft-after-settings"))
-      const dialog = await openWechatPublishDialog(page)
+      const dialog = await openWechatPublishDialog(page, parsedOptions.data.notifyFans)
       evidence.push(await captureEvidence(page, "publish-confirmation"))
       const status = await submitWechatPublishOnce(page, dialog)
       evidence.push(await captureEvidence(page, `publish-${status}`))
