@@ -346,7 +346,7 @@ export async function runRadarScanForUser(params: {
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 8_500)
         try {
-          const rows = await searchFn(`${keyword} 新闻`, controller.signal)
+          const rows = await searchFn(keyword, controller.signal)
           return rows.flatMap<RadarFeedItem>(row => {
             const safeUrl = publicSourceUrl(row.url)
             const title = (row.title || "").replace(/\s+/g, " ").trim()
