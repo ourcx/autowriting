@@ -2,7 +2,7 @@ import { Input } from "../FormControls/FormControls"
 import Button from "../Button/Button"
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { toast } from '../Toast/Toast'
-import { Copy, Download, Sparkles, Check, X, RotateCcw, ImagePlus, Loader2, Zap, FileText, Code2, Link } from 'lucide-react'
+import { Copy, Download, Sparkles, Check, X, RotateCcw, ImagePlus, Loader2, Zap, FileText, Code2, Link, LayoutGrid } from 'lucide-react'
 import { aiRequestConfig, deepSeekKeyHeaders, loadAIConfig } from '../../utils/aiConfig'
 import PromptSelector from '../PromptSelector/PromptSelector'
 import InlineMarkdownInput, { type InlineMarkdownInputHandle } from "./InlineMarkdownInput"
@@ -33,6 +33,51 @@ interface FloatMenu {
   selectedText: string
 }
 
+const CARD_SNIPPETS: Array<{ id: string; label: string; desc: string; snippet: string }> = [
+  {
+    id: 'compare',
+    label: '双栏对比卡',
+    desc: 'A vs B 左右对照',
+    snippet: '> [!COMPARE]\n> 左栏标题 | 右栏标题\n> 左栏要点一 | 右栏要点一\n> 左栏要点二 | 右栏要点二',
+  },
+  {
+    id: 'timeline',
+    label: '时间轴 / 步骤卡',
+    desc: '按时间或步骤展开',
+    snippet: '> [!TIMELINE]\n> 01 | 第一步标题 | 简明说明\n> 02 | 第二步标题 | 简明说明\n> 03 | 第三步标题 | 简明说明',
+  },
+  {
+    id: 'metrics',
+    label: '数据指标条',
+    desc: '2–3 列大字号核心数字',
+    snippet: '> [!METRICS]\n> 49 天 | 指标名一 | 可选简注\n> 3 周 | 指标名二 | 可选简注',
+  },
+  {
+    id: 'fold',
+    label: '折叠延伸卡',
+    desc: '点击展开参考或答案',
+    snippet: '> [!FOLD] 点击展开：补充说明\n> 这里填写默认折叠的延伸内容。',
+  },
+  {
+    id: 'summary',
+    label: '导读摘要卡',
+    desc: '开头核心结论卡',
+    snippet: '> [!SUMMARY]\n> 这里用两三句话概括全文核心结论。',
+  },
+  {
+    id: 'follow',
+    label: '文末互动卡',
+    desc: '点赞 / 转发 / 关注引导',
+    snippet: '> [!FOLLOW] 觉得这篇有用，欢迎转发给身边的朋友\n> 关注公众号，持续获取实用分享。',
+  },
+  {
+    id: 'miniprogram',
+    label: '小程序卡片',
+    desc: '微信原生小程序卡片',
+    snippet: '> [!MINIPROGRAM]\n> appid: wx1234567890abcdef\n> path: pages/index/index\n> name: 小程序名称\n> title: 点击打开小程序\n> type: card',
+  },
+]
+
 export default function MarkdownEditor({
   value,
   onChange,
@@ -51,8 +96,9 @@ export default function MarkdownEditor({
   const [aiAction, setAiAction] = useState<AIAction | null>(null)
   const floatRef = useRef<HTMLDivElement>(null)
 
-  // ── 图片上传状态 ──
+  // ── 图片上传与卡片菜单状态 ──
   const [uploading, setUploading] = useState(false)
+  const [showCardMenu, setShowCardMenu] = useState(false)
 
   // ── 提示词选择器状态 ──
   const [showPromptSelector, setShowPromptSelector] = useState(false)
@@ -195,6 +241,16 @@ export default function MarkdownEditor({
     if (saved) toast.success(`已插入 ${saved} 张图片`)
   }, [uploading, uploadImageFile, insertImageMarkdown])
 
+  // 在光标处插入微信排版卡片语法
+  const insertCardSnippet = useCallback((snippet: string, label: string) => {
+    const editor = editorRef.current
+    if (!editor) return
+    const { start, end } = editor.getSelection()
+    editor.replace(start, end, `\n\n${snippet}\n\n`)
+    setShowCardMenu(false)
+    toast.success(`已在光标处插入「${label}」`)
+  }, [])
+
   // 点击工具栏图片按钮
   const handleImageButtonClick = () => {
     fileInputRef.current?.click()
@@ -335,6 +391,33 @@ export default function MarkdownEditor({
               : <ImagePlus size={16} />}
             图片
           </Button>
+          <div className="toolbar-card-menu-anchor">
+            <Button
+              variant="plain"
+              className={`toolbar-btn${showCardMenu ? ' active' : ''}`}
+              onClick={() => setShowCardMenu(prev => !prev)}
+              aria-expanded={showCardMenu}
+              title="在当前光标位置插入微信排版卡片"
+            >
+              <LayoutGrid size={15} />
+              卡片
+            </Button>
+            {showCardMenu && (
+              <div className="toolbar-card-menu" role="menu" aria-label="插入微信排版卡片">
+                {CARD_SNIPPETS.map(item => (
+                  <Button
+                    key={item.id}
+                    variant="plain"
+                    className="toolbar-card-menu-item"
+                    onClick={() => insertCardSnippet(item.snippet, item.label)}
+                  >
+                    <strong>{item.label}</strong>
+                    <span>{item.desc}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="toolbar-divider" />
           <Button variant="plain"
             className="toolbar-btn"

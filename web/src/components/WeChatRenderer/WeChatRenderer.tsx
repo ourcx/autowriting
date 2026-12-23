@@ -114,45 +114,6 @@ function saveMiniProgramPreset(preset: SavedMiniProgramPreset): SavedMiniProgram
   return next
 }
 
-const RICH_WECHAT_BLOCKS: Array<{ id: string; label: string; desc: string; snippet: string }> = [
-  {
-    id: 'compare',
-    label: '双栏对比卡',
-    desc: '左右并排对照（如 A vs B、误区 vs 现实）',
-    snippet: '> [!COMPARE]\n> 方案 A | 方案 B\n> 优势与核心特点一 | 优势与核心特点一\n> 适用人群与边界 | 适用人群与边界',
-  },
-  {
-    id: 'timeline',
-    label: '时间轴 / 流程卡',
-    desc: '按时间节点或步骤清晰展开',
-    snippet: '> [!TIMELINE]\n> 01 | 确认时间窗口 | 先核对截止日期与必要材料\n> 02 | 提交审批与申请 | 按对应归口提交并留存回执\n> 03 | 核验最终凭证 | 结束前一周确认盖章或证明',
-  },
-  {
-    id: 'metrics',
-    label: '关键数据指标条',
-    desc: '2–3 列大字号核心数字卡',
-    snippet: '> [!METRICS]\n> 49 天 | 寒假总时长 | 整整 7 周\n> 3 周 | 节前黄金期 | 最适合集中推进\n> 100% | 微信兼容 | 纯内联表格渲染',
-  },
-  {
-    id: 'fold',
-    label: '可折叠延伸卡',
-    desc: '默认折叠，点击展开答案或参考资料',
-    snippet: '> [!FOLD] 点击展开：补充说明与参考清单\n> 这里填写延伸资料、政策原文或互动答案，默认收起不占屏。',
-  },
-  {
-    id: 'follow',
-    label: '文末互动引导卡',
-    desc: '克制干净的点赞 / 转发 / 关注收尾卡',
-    snippet: '> [!FOLLOW] 觉得这篇有用，欢迎转发给身边的朋友\n> 关注公众号，持续分享一线实操与深度观察。',
-  },
-  {
-    id: 'summary',
-    label: '导读摘要卡',
-    desc: '放在开头，三句话讲清全文结论',
-    snippet: '> [!SUMMARY]\n> 这里放 2–3 句核心结论，让读者 10 秒看懂全文重点。',
-  },
-]
-
 // ── 主组件 ──────────────────────────────────────────────────────────────────
 
 // ── 今日头条 Cookie 工具函数 ──────────────────────────────────────────────────
@@ -209,7 +170,6 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   const [wechatDarkMode, setWechatDarkMode] = useState(false)
   const [typography, setTypography] = useState<WechatTypographyOptions>(() => loadWechatTypographyOptions())
   const [openPopover, setOpenPopover] = useState<'typography' | 'health' | 'ai' | 'blocks' | null>(null)
-  const [blocksTab, setBlocksTab] = useState<'miniprogram' | 'layout'>('miniprogram')
   const [savedMiniPrograms, setSavedMiniPrograms] = useState<SavedMiniProgramPreset[]>(() => loadSavedMiniPrograms())
   const [mpAppId, setMpAppId] = useState('')
   const [mpPath, setMpPath] = useState('pages/index/index')
@@ -1304,7 +1264,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                 <span>社媒出图</span>
               </Button>
 
-              {/* 插入小程序与高级微信排版组件 */}
+              {/* 插入小程序（高级卡片由 AI 智能排版或在 Markdown 编辑区光标处插入） */}
               {onContentChange && (
                 <div className="wr-popover-anchor">
                   <Button
@@ -1312,140 +1272,108 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                     className={`wr-tool-pill ${openPopover === 'blocks' ? 'is-active' : ''}`}
                     onClick={() => setOpenPopover(p => p === 'blocks' ? null : 'blocks')}
                     aria-expanded={openPopover === 'blocks'}
-                    title="插入小程序卡片或微信原生高级排版组件"
+                    title="插入微信原生小程序卡片或文字链接"
                   >
                     <Plus size={13} />
-                    <span>组件</span>
+                    <span>小程序</span>
                   </Button>
                   {openPopover === 'blocks' && (
-                    <div className="wr-popover-card wr-popover-card--wide wr-blocks-popover" role="dialog" aria-label="插入小程序与排版组件">
-                      <div className="wr-blocks-tabs" role="tablist">
-                        <Button
-                          variant="plain"
-                          role="tab"
-                          aria-selected={blocksTab === 'miniprogram'}
-                          className={`wr-blocks-tab ${blocksTab === 'miniprogram' ? 'is-active' : ''}`}
-                          onClick={() => setBlocksTab('miniprogram')}
-                        >
-                          插入小程序
-                        </Button>
-                        <Button
-                          variant="plain"
-                          role="tab"
-                          aria-selected={blocksTab === 'layout'}
-                          className={`wr-blocks-tab ${blocksTab === 'layout' ? 'is-active' : ''}`}
-                          onClick={() => setBlocksTab('layout')}
-                        >
-                          高级排版组件
-                        </Button>
+                    <div className="wr-popover-card wr-popover-card--wide wr-blocks-popover" role="dialog" aria-label="插入微信小程序">
+                      <div className="wr-popover-head">
+                        <strong>插入微信小程序</strong>
+                        <span>支持卡片与文字链接，封面图自动转存微信图床</span>
                       </div>
 
-                      {blocksTab === 'miniprogram' ? (
-                        <div className="wr-mp-form">
-                          {savedMiniPrograms.length > 0 && (
-                            <div className="wr-mp-presets">
-                              <span className="wr-mp-presets-label">常用小程序：</span>
-                              <div className="wr-mp-preset-chips">
-                                {savedMiniPrograms.map(preset => (
-                                  <Button
-                                    key={preset.appid}
-                                    variant="plain"
-                                    className="wr-mp-preset-chip"
-                                    onClick={() => {
-                                      setMpAppId(preset.appid)
-                                      setMpName(preset.name)
-                                      setMpPath(preset.path)
-                                      setMpImage(preset.image)
-                                    }}
-                                  >
-                                    {preset.name || preset.appid}
-                                  </Button>
-                                ))}
-                              </div>
+                      <div className="wr-mp-form">
+                        {savedMiniPrograms.length > 0 && (
+                          <div className="wr-mp-presets">
+                            <span className="wr-mp-presets-label">常用小程序：</span>
+                            <div className="wr-mp-preset-chips">
+                              {savedMiniPrograms.map(preset => (
+                                <Button
+                                  key={preset.appid}
+                                  variant="plain"
+                                  className="wr-mp-preset-chip"
+                                  onClick={() => {
+                                    setMpAppId(preset.appid)
+                                    setMpName(preset.name)
+                                    setMpPath(preset.path)
+                                    setMpImage(preset.image)
+                                  }}
+                                >
+                                  {preset.name || preset.appid}
+                                </Button>
+                              ))}
                             </div>
-                          )}
-
-                          <div className="wr-mp-type-row">
-                            <Button
-                              variant="plain"
-                              className={`wr-mp-type-btn ${mpType === 'card' ? 'is-active' : ''}`}
-                              onClick={() => setMpType('card')}
-                            >
-                              小程序卡片
-                            </Button>
-                            <Button
-                              variant="plain"
-                              className={`wr-mp-type-btn ${mpType === 'text' ? 'is-active' : ''}`}
-                              onClick={() => setMpType('text')}
-                            >
-                              文字链接
-                            </Button>
                           </div>
+                        )}
 
-                          <label className="wr-mp-field">
-                            <span>小程序 AppID *</span>
-                            <Input
-                              value={mpAppId}
-                              onChange={e => setMpAppId(e.target.value)}
-                              placeholder="wx1234567890abcdef（需已在公众号后台关联）"
-                            />
-                          </label>
-                          <label className="wr-mp-field">
-                            <span>小程序名称</span>
-                            <Input
-                              value={mpName}
-                              onChange={e => setMpName(e.target.value)}
-                              placeholder="例如：广大小助手"
-                            />
-                          </label>
-                          <label className="wr-mp-field">
-                            <span>展示标题</span>
-                            <Input
-                              value={mpTitle}
-                              onChange={e => setMpTitle(e.target.value)}
-                              placeholder="例如：点击查看寒假实习报名入口"
-                            />
-                          </label>
-                          <label className="wr-mp-field">
-                            <span>页面路径</span>
-                            <Input
-                              value={mpPath}
-                              onChange={e => setMpPath(e.target.value)}
-                              placeholder="pages/index/index"
-                            />
-                          </label>
-                          {mpType === 'card' && (
-                            <label className="wr-mp-field">
-                              <span>卡片封面图链接（可选，推送时自动转存微信图床）</span>
-                              <Input
-                                value={mpImage}
-                                onChange={e => setMpImage(e.target.value)}
-                                placeholder="/api/images/uploads/... 或 https://..."
-                              />
-                            </label>
-                          )}
-                          <div className="wr-popover-actions">
-                            <Button variant="brand" onClick={handleInsertMiniProgram}>
-                              <Plus size={14} />
-                              插入到文章末尾
-                            </Button>
-                          </div>
+                        <div className="wr-mp-type-row">
+                          <Button
+                            variant="plain"
+                            className={`wr-mp-type-btn ${mpType === 'card' ? 'is-active' : ''}`}
+                            onClick={() => setMpType('card')}
+                          >
+                            小程序卡片
+                          </Button>
+                          <Button
+                            variant="plain"
+                            className={`wr-mp-type-btn ${mpType === 'text' ? 'is-active' : ''}`}
+                            onClick={() => setMpType('text')}
+                          >
+                            文字链接
+                          </Button>
                         </div>
-                      ) : (
-                        <div className="wr-ai-mode-list">
-                          {RICH_WECHAT_BLOCKS.map(block => (
-                            <Button
-                              key={block.id}
-                              variant="plain"
-                              className="wr-ai-mode-item"
-                              onClick={() => handleInsertMarkdownBlock(block.snippet, block.label)}
-                            >
-                              <strong>{block.label}</strong>
-                              <span>{block.desc}</span>
-                            </Button>
-                          ))}
+
+                        <label className="wr-mp-field">
+                          <span>小程序 AppID *</span>
+                          <Input
+                            value={mpAppId}
+                            onChange={e => setMpAppId(e.target.value)}
+                            placeholder="wx1234567890abcdef（需已在公众号后台关联）"
+                          />
+                        </label>
+                        <label className="wr-mp-field">
+                          <span>小程序名称</span>
+                          <Input
+                            value={mpName}
+                            onChange={e => setMpName(e.target.value)}
+                            placeholder="例如：广大小助手"
+                          />
+                        </label>
+                        <label className="wr-mp-field">
+                          <span>展示标题</span>
+                          <Input
+                            value={mpTitle}
+                            onChange={e => setMpTitle(e.target.value)}
+                            placeholder="例如：点击查看寒假实习报名入口"
+                          />
+                        </label>
+                        <label className="wr-mp-field">
+                          <span>页面路径</span>
+                          <Input
+                            value={mpPath}
+                            onChange={e => setMpPath(e.target.value)}
+                            placeholder="pages/index/index"
+                          />
+                        </label>
+                        {mpType === 'card' && (
+                          <label className="wr-mp-field">
+                            <span>卡片封面图链接（可选，推送时自动转存微信图床）</span>
+                            <Input
+                              value={mpImage}
+                              onChange={e => setMpImage(e.target.value)}
+                              placeholder="/api/images/uploads/... 或 https://..."
+                            />
+                          </label>
+                        )}
+                        <div className="wr-popover-actions">
+                          <Button variant="brand" onClick={handleInsertMiniProgram}>
+                            <Plus size={14} />
+                            插入到文章末尾
+                          </Button>
                         </div>
-                      )}
+                      </div>
                     </div>
                   )}
                 </div>
