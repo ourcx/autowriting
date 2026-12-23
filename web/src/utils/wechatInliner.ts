@@ -210,7 +210,7 @@ function collectElementInlineStyle(el: HTMLElement): string {
   if (el instanceof HTMLImageElement) {
     parts.push("max-width:100%", "height:auto")
     if (el.closest(".wx-gallery-slide") || el.closest(".wx-gallery-duo-cell")) {
-      parts.push("width:100%")
+      parts.push("width:100%", "display:block", "margin:0", "border-radius:0")
     }
   } else if (el.tagName === "TABLE") {
     parts.push("width:100%")
@@ -224,6 +224,7 @@ function collectElementInlineStyle(el: HTMLElement): string {
       "overflow-x:scroll",
       "overflow-y:hidden",
       "-webkit-overflow-scrolling:touch",
+      "scroll-snap-type:x mandatory",
       "white-space:nowrap",
       "box-sizing:border-box",
       "font-size:0",
@@ -231,12 +232,25 @@ function collectElementInlineStyle(el: HTMLElement): string {
   } else if (el.classList.contains("wx-gallery-slide")) {
     parts.push(
       "display:inline-block",
-      "width:82%",
+      "width:86%",
       "vertical-align:top",
+      "scroll-snap-align:start",
       "white-space:normal",
       "box-sizing:border-box",
-      "font-size:15px",
+      "font-size:14px",
     )
+  } else if (el.classList.contains("wx-gallery-card")) {
+    parts.push("display:block", "width:100%", "overflow:hidden", "box-sizing:border-box")
+  } else if (el.classList.contains("wx-gallery-media")) {
+    parts.push("display:block", "width:100%", "overflow:hidden", "line-height:0")
+  } else if (el.classList.contains("wx-gallery-index")) {
+    parts.push("display:inline-block", "vertical-align:middle")
+  } else if (el.classList.contains("wx-gallery-caption")) {
+    parts.push("display:inline", "vertical-align:middle")
+  } else if (el.classList.contains("wx-timeline-step")) {
+    parts.push("display:inline-block")
+  } else if (el.classList.contains("wx-mp-badge-dot")) {
+    parts.push("display:inline-block", "width:8px", "height:8px", "border-radius:50%", "vertical-align:middle")
   } else if (el.tagName === "FIGURE" && el.parentElement?.classList.contains("wx-gallery-slide")) {
     parts.push("margin:0", "padding:0", "width:100%", "display:block")
   } else if (el.classList.contains("wx-code-dot")) {
@@ -273,6 +287,23 @@ function inlineComputedStyles(root: HTMLElement): void {
     if (!span.childNodes.length && span.style.display === "none") {
       span.remove()
     }
+  })
+
+  // 将预览用的小程序卡片转换为微信公众号原生 <mp-miniprogram> 标签
+  root.querySelectorAll<HTMLElement>(".wx-mp-card[data-miniprogram-appid]").forEach(card => {
+    const appid = card.getAttribute("data-miniprogram-appid") || ""
+    if (!appid) return
+    const path = card.getAttribute("data-miniprogram-path") || "pages/index/index"
+    const title = card.getAttribute("data-miniprogram-title") || ""
+    const imageurl = card.getAttribute("data-miniprogram-imageurl") || ""
+    const mp = document.createElement("mp-miniprogram")
+    mp.setAttribute("data-miniprogram-appid", appid)
+    mp.setAttribute("data-miniprogram-path", path)
+    if (title) mp.setAttribute("data-miniprogram-title", title)
+    if (imageurl) mp.setAttribute("data-miniprogram-imageurl", imageurl)
+    mp.setAttribute("data-miniprogram-type", "card")
+    mp.setAttribute("data-miniprogram-servicetype", "0")
+    card.replaceWith(mp)
   })
 }
 

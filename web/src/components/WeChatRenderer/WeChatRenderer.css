@@ -2799,3 +2799,103 @@
     animation: none;
   }
 }
+
+/* ── 插入小程序与高级微信排版组件面板 ── */
+.wr-blocks-popover {
+  width: 340px;
+}
+
+.wr-blocks-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: var(--rounded-sm);
+  background: var(--neutral-100);
+  border: 1px solid var(--border-subtle);
+}
+
+.wr-blocks-tab {
+  height: 28px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-body);
+  justify-content: center;
+}
+
+.wr-blocks-tab.is-active {
+  background: var(--color-surface);
+  color: var(--brand-800);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.wr-mp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wr-mp-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wr-mp-presets-label {
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.wr-mp-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wr-mp-preset-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-hairline);
+  background: var(--neutral-50);
+  font-size: 11px;
+  color: var(--color-body-strong);
+}
+
+.wr-mp-type-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.wr-mp-type-btn {
+  height: 28px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  font-size: 12px;
+  color: var(--color-body);
+  justify-content: center;
+}
+
+.wr-mp-type-btn.is-active {
+  border-color: var(--brand-600);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-weight: 600;
+}
+
+.wr-mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wr-mp-field > span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-muted);
+}

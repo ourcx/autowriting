@@ -108,6 +108,7 @@ function enhanceTables(root: HTMLElement): void {
     if (
       table.classList.contains("wx-gallery-duo") ||
       table.classList.contains("wx-metrics-table") ||
+      table.classList.contains("wx-compare-table") ||
       table.parentElement?.classList.contains("table-container")
     ) {
       return
@@ -174,25 +175,250 @@ function buildMetricsCard(quote: HTMLQuoteElement): boolean {
   return true
 }
 
+function quoteLines(quote: HTMLQuoteElement, markerPattern: RegExp): string[] {
+  return Array.from(quote.querySelectorAll<HTMLParagraphElement>(":scope > p"))
+    .flatMap((p: HTMLParagraphElement) => (p.textContent || "").split("\n"))
+    .map((line: string) => line.replace(markerPattern, "").trim())
+    .filter(Boolean)
+}
+
+function buildMiniProgramCard(quote: HTMLQuoteElement): boolean {
+  const lines = quoteLines(quote, /^\[!MINIPROGRAM\]\s*/i)
+  const fields: Record<string, string> = {}
+  for (const line of lines) {
+    const match = line.match(/^([a-zA-Z_-]+)\s*[:：]\s*(.+)$/)
+    if (match) {
+      fields[match[1].toLowerCase()] = match[2].trim()
+    }
+  }
+  const appid = fields.appid || ""
+  const path = fields.path || "pages/index/index"
+  const title = fields.title || fields.name || "点击打开小程序"
+  const name = fields.name || "微信小程序"
+  const image = fields.image || fields.imageurl || fields.cover || ""
+  const mode = fields.type?.toLowerCase() === "text" ? "text" : "card"
+  if (!appid) return false
+
+  if (mode === "text") {
+    const wrap = document.createElement("p")
+    wrap.className = "wx-mp-link-wrap"
+    const link = document.createElement("a")
+    link.className = "wx-mp-link"
+    link.setAttribute("href", "")
+    link.setAttribute("data-miniprogram-appid", appid)
+    link.setAttribute("data-miniprogram-path", path)
+    link.setAttribute("data-miniprogram-type", "text")
+    link.setAttribute("data-miniprogram-servicetype", "0")
+    link.textContent = `⌁ ${title}`
+    wrap.appendChild(link)
+    quote.replaceWith(wrap)
+    return true
+  }
+
+  const card = document.createElement("section")
+  card.className = "wx-mp-card"
+  card.setAttribute("data-miniprogram-appid", appid)
+  card.setAttribute("data-miniprogram-path", path)
+  card.setAttribute("data-miniprogram-title", title)
+  card.setAttribute("data-miniprogram-type", "card")
+  card.setAttribute("data-mp-name", name)
+  if (image) card.setAttribute("data-miniprogram-imageurl", image)
+
+  const header = document.createElement("section")
+  header.className = "wx-mp-head"
+  const dot = document.createElement("span")
+  dot.className = "wx-mp-badge-dot"
+  dot.setAttribute("aria-hidden", "true")
+  const nameEl = document.createElement("span")
+  nameEl.className = "wx-mp-name"
+  nameEl.textContent = name
+  header.append(dot, nameEl)
+  card.appendChild(header)
+
+  const titleEl = document.createElement("p")
+  titleEl.className = "wx-mp-title"
+  titleEl.textContent = title
+  card.appendChild(titleEl)
+
+  if (image) {
+    const media = document.createElement("section")
+    media.className = "wx-mp-cover"
+    const img = document.createElement("img")
+    img.src = image
+    img.alt = title
+    media.appendChild(img)
+    card.appendChild(media)
+  }
+
+  const footer = document.createElement("section")
+  footer.className = "wx-mp-foot"
+  footer.textContent = `小程序 · ${path}`
+  card.appendChild(footer)
+
+  quote.replaceWith(card)
+  return true
+}
+
+function buildCompareCard(quote: HTMLQuoteElement): boolean {
+  const lines = quoteLines(quote, /^\[!COMPARE\]\s*/i)
+  const rows = lines
+    .map(line => line.split(/\s*[|｜]\s*/).map(s => s.trim()))
+    .filter(parts => parts.length >= 2 && (parts[0] || parts[1]))
+  if (rows.length < 2) return false
+
+  const [headerRow, ...bodyRows] = rows
+  const wrap = document.createElement("section")
+  wrap.className = "wx-compare-wrap"
+  const table = document.createElement("table")
+  table.className = "wx-compare-table"
+  const tbody = document.createElement("tbody")
+
+  const headTr = document.createElement("tr")
+  headerRow.slice(0, 2).forEach((label, idx) => {
+    const td = document.createElement("td")
+    td.className = idx === 0 ? "wx-compare-head wx-compare-head--left" : "wx-compare-head wx-compare-head--right"
+    td.textContent = label
+    headTr.appendChild(td)
+  })
+  tbody.appendChild(headTr)
+
+  bodyRows.forEach(row => {
+    const tr = document.createElement("tr")
+    row.slice(0, 2).forEach((cell, idx) => {
+      const td = document.createElement("td")
+      td.className = idx === 0 ? "wx-compare-cell wx-compare-cell--left" : "wx-compare-cell wx-compare-cell--right"
+      td.textContent = cell
+      tr.appendChild(td)
+    })
+    tbody.appendChild(tr)
+  })
+
+  table.appendChild(tbody)
+  wrap.appendChild(table)
+  quote.replaceWith(wrap)
+  return true
+}
+
+function buildTimelineCard(quote: HTMLQuoteElement): boolean {
+  const lines = quoteLines(quote, /^\[!TIMELINE\]\s*/i)
+  const items = lines
+    .map(line => {
+      const parts = line.split(/\s*[|｜]\s*/).map(s => s.trim()).filter(Boolean)
+      if (parts.length < 2) return null
+      return { step: parts[0], title: parts[1], desc: parts[2] || "" }
+    })
+    .filter((item): item is { step: string; title: string; desc: string } => item !== null)
+  if (items.length === 0) return false
+
+  const wrap = document.createElement("section")
+  wrap.className = "wx-timeline"
+
+  items.forEach((item, idx) => {
+    const row = document.createElement("section")
+    row.className = idx === items.length - 1 ? "wx-timeline-item wx-timeline-item--last" : "wx-timeline-item"
+
+    const tag = document.createElement("span")
+    tag.className = "wx-timeline-step"
+    tag.textContent = item.step
+
+    const title = document.createElement("p")
+    title.className = "wx-timeline-title"
+    title.textContent = item.title
+
+    row.append(tag, title)
+    if (item.desc) {
+      const desc = document.createElement("p")
+      desc.className = "wx-timeline-desc"
+      desc.textContent = item.desc
+      row.appendChild(desc)
+    }
+    wrap.appendChild(row)
+  })
+
+  quote.replaceWith(wrap)
+  return true
+}
+
+function buildFoldCard(quote: HTMLQuoteElement): boolean {
+  const paragraphs = Array.from(quote.querySelectorAll<HTMLParagraphElement>(":scope > p"))
+  if (paragraphs.length === 0) return false
+  const firstText = paragraphs[0].textContent || ""
+  const titleText = firstText.replace(/^\[!FOLD\]\s*/i, "").split("\n")[0]?.trim() || "点击展开更多内容"
+  const firstRemainder = firstText.replace(/^\[!FOLD\]\s*/i, "").split("\n").slice(1).join("\n").trim()
+
+  const details = document.createElement("details")
+  details.className = "wx-fold"
+
+  const summary = document.createElement("summary")
+  summary.className = "wx-fold-summary"
+  summary.textContent = titleText
+  details.appendChild(summary)
+
+  const body = document.createElement("section")
+  body.className = "wx-fold-body"
+  if (firstRemainder) {
+    const p = document.createElement("p")
+    p.textContent = firstRemainder
+    body.appendChild(p)
+  }
+  paragraphs.slice(1).forEach(p => body.appendChild(p.cloneNode(true)))
+  if (!body.childNodes.length) return false
+
+  details.appendChild(body)
+  quote.replaceWith(details)
+  return true
+}
+
+function buildFollowCard(quote: HTMLQuoteElement): boolean {
+  const lines = quoteLines(quote, /^\[!FOLLOW\]\s*/i)
+  if (lines.length === 0) return false
+
+  const card = document.createElement("section")
+  card.className = "wx-follow-card"
+
+  const kicker = document.createElement("p")
+  kicker.className = "wx-follow-kicker"
+  kicker.textContent = "互动与关注"
+  card.appendChild(kicker)
+
+  const title = document.createElement("p")
+  title.className = "wx-follow-title"
+  title.textContent = lines[0]
+  card.appendChild(title)
+
+  if (lines.length > 1) {
+    const desc = document.createElement("p")
+    desc.className = "wx-follow-desc"
+    desc.textContent = lines.slice(1).join(" ")
+    card.appendChild(desc)
+  }
+
+  quote.replaceWith(card)
+  return true
+}
+
 function enhanceQuotes(root: HTMLElement): void {
   root.querySelectorAll<HTMLQuoteElement>("blockquote").forEach(quote => {
     const firstParagraph = quote.querySelector(":scope > p")
-    const marker = firstParagraph?.textContent?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS)\]\s*/i)
+    const marker = firstParagraph?.textContent?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS|MINIPROGRAM|COMPARE|TIMELINE|FOLD|FOLLOW)\]\s*/i)
     if (!marker || !firstParagraph) {
       quote.classList.add("multiquote-1")
       return
     }
 
     const rawType = marker[1].toLowerCase()
-    if (rawType === "metrics") {
-      if (buildMetricsCard(quote)) return
-    }
+    if (rawType === "metrics" && buildMetricsCard(quote)) return
+    if (rawType === "miniprogram" && buildMiniProgramCard(quote)) return
+    if (rawType === "compare" && buildCompareCard(quote)) return
+    if (rawType === "timeline" && buildTimelineCard(quote)) return
+    if (rawType === "fold" && buildFoldCard(quote)) return
+    if (rawType === "follow" && buildFollowCard(quote)) return
 
     const type: Exclude<CalloutType, "metrics"> =
       rawType === "key" ? "summary" : (rawType as Exclude<CalloutType, "metrics">)
 
     firstParagraph.innerHTML = firstParagraph.innerHTML.replace(
-      /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS)\]\s*(?:<br\s*\/?>\s*)?/i,
+      /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS|MINIPROGRAM|COMPARE|TIMELINE|FOLD|FOLLOW)\]\s*(?:<br\s*\/?>\s*)?/i,
       "",
     )
     if (!firstParagraph.textContent?.trim()) {
@@ -268,10 +494,45 @@ function enhanceImages(root: HTMLElement): void {
   })
 }
 
+function buildGalleryCardBody(fig: HTMLElement, index: number, total: number, compact = false): HTMLElement {
+  const card = document.createElement("section")
+  card.className = compact ? "wx-gallery-card wx-gallery-card--duo" : "wx-gallery-card"
+
+  const img = fig.querySelector("img")
+  if (img) {
+    const media = document.createElement("section")
+    media.className = "wx-gallery-media"
+    media.appendChild(img.cloneNode(true))
+    card.appendChild(media)
+  }
+
+  const captionText = fig.querySelector("figcaption")?.textContent?.trim() || ""
+  const meta = document.createElement("section")
+  meta.className = "wx-gallery-meta"
+
+  const badge = document.createElement("span")
+  badge.className = "wx-gallery-index"
+  const currentNum = String(index + 1).padStart(2, "0")
+  const totalNum = String(total).padStart(2, "0")
+  badge.textContent = compact ? currentNum : `${currentNum} / ${totalNum}`
+  meta.appendChild(badge)
+
+  if (captionText) {
+    const caption = document.createElement("span")
+    caption.className = "wx-gallery-caption"
+    caption.textContent = captionText
+    meta.appendChild(caption)
+  }
+
+  card.appendChild(meta)
+  return card
+}
+
 /**
  * 连续多图自动升级：
- * - 连续 2 张图 → 微信 100% 兼容的双列杂志拼图（table-layout: fixed）
- * - 连续 3+ 张图 → 微信原生横滑相册（overflow-x: auto + inline-block 卡片 + 轻提示）
+ * - 连续 2 张图 → 微信 100% 兼容的双列杂志拼图卡片（table-layout: fixed + 编号图注）
+ * - 连续 3+ 张图 → 微信原生横滑画册（overflow-x: scroll + scroll-snap + 编号图卡 + 轻提示）
+ * 卡片内部统一使用 <section> / <span>，避免微信公众号清洗 <figure> 时附加浏览器默认边距。
  */
 function enhanceMultiImageGalleries(root: HTMLElement): void {
   const children = Array.from(root.children)
@@ -294,10 +555,10 @@ function enhanceMultiImageGalleries(root: HTMLElement): void {
       const tbody = document.createElement("tbody")
       const tr = document.createElement("tr")
 
-      run.forEach(fig => {
+      run.forEach((fig, idx) => {
         const td = document.createElement("td")
         td.className = "wx-gallery-duo-cell"
-        td.appendChild(fig.cloneNode(true))
+        td.appendChild(buildGalleryCardBody(fig, idx, run.length, true))
         tr.appendChild(td)
       })
 
@@ -312,16 +573,16 @@ function enhanceMultiImageGalleries(root: HTMLElement): void {
       const track = document.createElement("section")
       track.className = "wx-gallery-track"
 
-      run.forEach(fig => {
+      run.forEach((fig, idx) => {
         const slide = document.createElement("section")
         slide.className = "wx-gallery-slide"
-        slide.appendChild(fig.cloneNode(true))
+        slide.appendChild(buildGalleryCardBody(fig, idx, run.length, false))
         track.appendChild(slide)
       })
 
       const hint = document.createElement("p")
       hint.className = "wx-gallery-hint"
-      hint.textContent = `← 左右滑动查看全部 ${run.length} 张配图 →`
+      hint.textContent = `左右滑动查看 · 共 ${run.length} 张`
 
       section.append(track, hint)
       run[0].replaceWith(section)

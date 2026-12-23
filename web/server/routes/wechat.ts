@@ -414,11 +414,13 @@ async function rewriteWechatContentImages(req, token, html) {
   if (typeof html !== 'string') return { html, rewritten: 0, failed: [] }
 
   const matches = [...html.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)]
+  const miniProgramImageMatches = [...html.matchAll(/data-miniprogram-imageurl=["']([^"']+)["']/gi)]
   const generatedBackgroundMatches = html.match(
     /https:\/\/copilot-cn\.bytedance\.net\/api\/ide\/v1\/text_to_image\?prompt=[^&"'()\s<>]+(?:&amp;|&)image_size=(?:square_hd|square|portrait_4_3|portrait_16_9|landscape_4_3|landscape_16_9)/gi,
   ) || []
   const uniqueUrls = [...new Set([
     ...matches.map(match => match[1]),
+    ...miniProgramImageMatches.map(match => match[1]),
     ...generatedBackgroundMatches,
     // 秀米的背景图、SVG 图片也已转存到本地，推送时一并上传至微信。
     ...(html.match(/(?:https?:\/\/[^/"'<>\s]+)?\/api\/images\/uploads\/[\w.-]+/gi) || []),
