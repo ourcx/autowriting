@@ -167,8 +167,23 @@ function collectElementInlineStyle(el: HTMLElement): string {
       continue
     }
     if (prop === "white-space") {
-      if (val === "pre" || val === "pre-wrap" || val === "nowrap") {
+      if (
+        val === "pre"
+        || val === "pre-wrap"
+        || val === "nowrap"
+        || (val === "normal" && el.classList.contains("wx-gallery-slide"))
+      ) {
         parts.push(`white-space:${val}`)
+      }
+      continue
+    }
+    if (prop === "overflow-x" || prop === "overflow-y") {
+      // "auto" 在 DEFAULT_VALUES 中，必须在过滤前显式处理，否则横滑相册/代码块/表格的 overflow-x:auto 会被全部丢弃
+      if (val === "auto" || val === "scroll" || val === "hidden") {
+        parts.push(`${prop}:${val}`)
+        if (prop === "overflow-x" && (val === "auto" || val === "scroll")) {
+          parts.push("-webkit-overflow-scrolling:touch")
+        }
       }
       continue
     }
@@ -191,13 +206,39 @@ function collectElementInlineStyle(el: HTMLElement): string {
     parts.push(`border-${side}:${bWidth} ${bStyle} ${bColor}`)
   }
 
-  // 显式保留百分比/关键结构宽度（图片、表格、横滑卡片、圆点、尾标细线）
+  // 显式保留百分比/关键结构宽度（图片、表格、横滑相册、圆点、尾标细线）
   if (el instanceof HTMLImageElement) {
     parts.push("max-width:100%", "height:auto")
+    if (el.closest(".wx-gallery-slide") || el.closest(".wx-gallery-duo-cell")) {
+      parts.push("width:100%")
+    }
   } else if (el.tagName === "TABLE") {
     parts.push("width:100%")
+  } else if (el.classList.contains("wx-gallery-swipe")) {
+    parts.push("width:100%", "max-width:100%", "box-sizing:border-box")
+  } else if (el.classList.contains("wx-gallery-track")) {
+    parts.push(
+      "display:block",
+      "width:100%",
+      "max-width:100%",
+      "overflow-x:scroll",
+      "overflow-y:hidden",
+      "-webkit-overflow-scrolling:touch",
+      "white-space:nowrap",
+      "box-sizing:border-box",
+      "font-size:0",
+    )
   } else if (el.classList.contains("wx-gallery-slide")) {
-    parts.push("display:inline-block", "width:82%", "vertical-align:top")
+    parts.push(
+      "display:inline-block",
+      "width:82%",
+      "vertical-align:top",
+      "white-space:normal",
+      "box-sizing:border-box",
+      "font-size:15px",
+    )
+  } else if (el.tagName === "FIGURE" && el.parentElement?.classList.contains("wx-gallery-slide")) {
+    parts.push("margin:0", "padding:0", "width:100%", "display:block")
   } else if (el.classList.contains("wx-code-dot")) {
     parts.push("display:inline-block", "width:10px", "height:10px", "border-radius:50%")
   } else if (el.classList.contains("wx-colophon-line")) {
