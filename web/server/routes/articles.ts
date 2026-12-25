@@ -364,7 +364,7 @@ router.post('/suggest-titles', async (req, res) => {
       userId: req.user.id,
       error: msg,
     })
-    const status = msg.includes('还没有历史文章') ? 400 : 500
+    const status = msg.includes('还没有历史文章') || msg.includes('正文为空') ? 400 : 500
     res.status(status).json({ error: msg })
   }
 })

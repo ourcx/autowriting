@@ -1994,6 +1994,8 @@ export async function suggestTitlesFromArticles(
     count?: number
     direction?: string
     focusArticleId?: string
+    currentTitle?: string
+    articleContent?: string
     excludeTitles?: string[]
   },
   aiConfig: AIConfig,

@@ -19,14 +19,10 @@ import {
 
 export { suggestTitlesSchema }
 
-const MAX_CONTEXT_ARTICLES = 20
+const MAX_STYLE_REF_ARTICLES = 15
 
-function formatDigestEntry(digest: UserArticleDigest, index: number): string {
-  const snippet = (digest.excerpt || digest.firstParagraph || "").trim()
-  const parts = [`${index + 1}. 《${digest.title}》`]
-  if (digest.wordCount > 0) parts.push(`（约 ${digest.wordCount} 字）`)
-  if (snippet) parts.push(`\n   摘要：${snippet.slice(0, 160)}`)
-  return parts.join("")
+function formatPastTitleRef(digest: UserArticleDigest, index: number): string {
+  return `${index + 1}. 《${digest.title}》`
 }
 
 export async function generateTitleSuggestionsFromArticles(params: {
@@ -38,31 +34,36 @@ export async function generateTitleSuggestionsFromArticles(params: {
   const { userId, role, input, requestDeepSeekKey } = params
   const allDigests = listUserArticleDigests(userId)
 
-  if (allDigests.length === 0) {
-    throw new Error("当前还没有历史文章，先创建或导入至少 1 篇文章后再生成推荐标题")
-  }
-
   let focusDigest: UserArticleDigest | undefined
-  let focusBodySnippet = ""
+  let articleBody = input.articleContent.trim()
   if (input.focusArticleId) {
     focusDigest = allDigests.find(item => item.id === input.focusArticleId)
-    try {
-      const files = resolveArticleFiles(userId, input.focusArticleId)
-      const content = readArticleContent(files.article)
-      if (content.article.trim()) {
-        focusBodySnippet = content.article.trim().slice(0, 1800)
+    if (!articleBody) {
+      try {
+        const files = resolveArticleFiles(userId, input.focusArticleId)
+        const content = readArticleContent(files.article)
+        if (content.article.trim()) {
+          articleBody = content.article.trim()
+        }
+      } catch {
+        // 忽略读取异常
       }
-    } catch {
-      // 忽略单个文件读取异常，回退到摘要信息
     }
   }
 
-  const orderedDigests = focusDigest
-    ? [focusDigest, ...allDigests.filter(item => item.id !== focusDigest.id)]
-    : allDigests
-  const contextDigests = orderedDigests.slice(0, MAX_CONTEXT_ARTICLES)
-  const existingTitles = allDigests.map(item => item.title).filter(Boolean)
-  const allExcluded = [...existingTitles, ...input.excludeTitles]
+  if (!articleBody) {
+    throw new Error("当前文章正文为空，请先生成或填写正文后再推荐标题")
+  }
+
+  const currentTitle = input.currentTitle.trim() || focusDigest?.title || ""
+  const pastDigests = allDigests
+    .filter(item => item.id !== input.focusArticleId && item.title.trim())
+    .slice(0, MAX_STYLE_REF_ARTICLES)
+
+  const allExcluded = [
+    ...(currentTitle ? [currentTitle] : []),
+    ...input.excludeTitles,
+  ]
 
   const cfg = resolveEffectiveAIConfig({
     role,
@@ -74,57 +75,46 @@ export async function generateTitleSuggestionsFromArticles(params: {
 
   const writingGuide = getWritingGuideContent()
   const writingGuideSection = writingGuide
-    ? `\n# 作者风格与写作规范（精简参考）\n${writingGuide.slice(0, 1000)}\n`
+    ? `\n# 作者风格与写作规范（精简参考）\n${writingGuide.slice(0, 800)}\n`
     : ""
 
-  const presetListText = EXPLORATION_PRESETS
-    .map(p => `- "${p.id}"（${p.label}）：${p.tagline}`)
-    .join("\n")
-
-  const focusSection = focusDigest
-    ? `\n# 重点锚定文章\n标题：《${focusDigest.title}》\n${focusBodySnippet ? `正文节选：\n${focusBodySnippet}\n` : (focusDigest.excerpt ? `摘要：${focusDigest.excerpt}\n` : "")}`
-    : ""
-
-  const articlesListSection = contextDigests
-    .map((digest, idx) => formatDigestEntry(digest, idx))
-    .join("\n")
-
-  const directionSection = input.direction
-    ? `\n# 用户指定的偏重方向\n${input.direction}\n`
+  const pastTitlesSection = pastDigests.length > 0
+    ? `\n# 作者以往文章标题参考（仅学习命名气质与句式节奏，不要偏题去写新文章）\n${pastDigests.map((d, i) => formatPastTitleRef(d, i)).join("\n")}\n`
     : ""
 
   const excludeSection = input.excludeTitles.length > 0
-    ? `\n# 已经推荐过、本次必须避开的标题\n${input.excludeTitles.slice(0, 30).map(t => `- ${t}`).join("\n")}\n`
+    ? `\n# 已经给过、本次不要重复的备选标题\n${input.excludeTitles.slice(0, 30).map(t => `- ${t}`).join("\n")}\n`
     : ""
 
-  const userPrompt = `${writingGuideSection}${focusSection}
-# 用户当前已有的历史文章（共 ${allDigests.length} 篇，展示最近 ${contextDigests.length} 篇）
-${articlesListSection}
-${directionSection}${excludeSection}
+  const presetListText = EXPLORATION_PRESETS
+    .map(p => `- "${p.id}"（${p.label}）`)
+    .join("\n")
+
+  const userPrompt = `${writingGuideSection}${pastTitlesSection}
+# 当前已生成的文章
+${currentTitle ? `当前标题：《${currentTitle}》\n` : ""}正文内容：
+${articleBody.slice(0, 4500)}
+${excludeSection}
 ---
 
-请基于以上以往文章的主题脉络、读者关注点与表达风格，为用户生成 ${input.count} 个**全新的、可直接拿去写的公众号候选标题**。
+请专门为**上面这篇当前文章**起 ${input.count} 个更好的备选标题，供作者直接挑选替换当前标题。
 
-要求：
-1. 延续作者以往文章的领域和调性，但角度必须有新意（可以是深度续篇、反面追问、实操拆解、案例复盘或常见误区），绝对不要与已有文章或已推荐标题撞题或换汤不换药。
-2. 标题自然克制、有信息量、有点击欲，长度建议 12–28 字；不要标题党震惊体，不要使用任何 emoji。
-3. 每条建议包含：
-   - title：候选标题
-   - angle：一句话说明为什么值得写 / 从什么切入点展开（20–60 字）
-   - task：可直接喂给 AI 写正文的完整写作任务说明（60–140 字，包含核心观点、建议展开层次、避免套话的要求）
+严格要求：
+1. 必须 100% 贴合上面这篇文章已经写出的真实内容、核心观点与细节，**绝不是推荐下一篇新文章的选题**，也不要编造正文里没有的结论。
+2. 参考作者以往文章的标题风格与口吻，给出 ${input.count} 个不同切入抓手的备选标题（例如：痛点直击、反常识反差、具体场景细节、清晰结论、温和实话等），方便作者直接替换使用。
+3. 标题克制自然、有信息量、有打开欲，长度 12–28 字；不要震惊体/标题党，不要使用任何 emoji，不要与当前标题或已推荐标题重复。
+4. 每条建议包含：
+   - title：可直接替换使用的备选标题
+   - angle：一句话说明这个标题抓住了本文哪个亮点/适合什么传播诉求（15–45 字）
    - preset：从以下 4 个值中选最契合的一个：
 ${presetListText}
-   - basedOn：如果该题明显延展自某篇已有文章，填那篇文章的原标题（不带书名号）；否则留空字符串 ""
-4. ${input.count} 个标题之间尽量分散不同视角和 preset，方便用户挑选。
-5. 只输出合法 JSON 对象，格式如下，不要输出任何额外解释或 markdown 代码块之外的文字：
+5. 只输出合法 JSON 对象，格式如下，不要输出任何额外说明：
 {
   "suggestions": [
     {
       "title": "...",
       "angle": "...",
-      "task": "...",
-      "preset": "sharp-commentary",
-      "basedOn": ""
+      "preset": "sharp-commentary"
     }
   ]
 }`
@@ -133,7 +123,7 @@ ${presetListText}
     messages: [
       {
         role: "system",
-        content: "你是资深公众号内容策划主编。你擅长分析创作者过往文章的选题脉络、读者痛点与表达气质，给出高转化、不重复、能直接开写的候选标题与写作任务。严格输出合法 JSON，不使用 emoji。",
+        content: "你是资深公众号标题编辑。你专门根据当前已经写好的文章正文，结合创作者过往标题气质，为本文起出准确贴题、有打开欲、可直接替换使用的备选标题。绝不跑题推荐别的文章。严格输出合法 JSON，不使用 emoji。",
       },
       { role: "user", content: userPrompt },
     ],
@@ -157,26 +147,25 @@ ${presetListText}
   const suggestions = parseTitleSuggestionResponse(rawContent, allExcluded, input.count)
 
   if (suggestions.length === 0) {
-    logger.warn("TITLE_SUGGEST", "模型未返回可解析的候选标题", {
+    logger.warn("TITLE_SUGGEST", "模型未返回可解析的备选标题", {
       userId,
       model,
       rawPreview: rawContent.slice(0, 240),
     })
-    throw new Error("未能生成有效的候选标题，请重试")
+    throw new Error("未能生成有效的备选标题，请重试")
   }
 
-  logger.info("TITLE_SUGGEST", "基于历史文章生成候选标题成功", {
+  logger.info("TITLE_SUGGEST", "为当前文章生成备选标题成功", {
     userId,
     model,
-    sourceCount: allDigests.length,
     focusArticleId: input.focusArticleId || undefined,
     generatedCount: suggestions.length,
   })
 
   return {
     suggestions,
-    sourceCount: allDigests.length,
-    ...(focusDigest ? { focusTitle: focusDigest.title } : {}),
-    basedOnTitles: contextDigests.slice(0, 5).map(item => item.title),
+    sourceCount: pastDigests.length,
+    ...(currentTitle ? { focusTitle: currentTitle } : {}),
+    basedOnTitles: pastDigests.slice(0, 5).map(item => item.title),
   }
 }

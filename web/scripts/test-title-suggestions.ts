@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import {
   parseTitleSuggestionResponse,
+  replaceLeadingMarkdownTitle,
   suggestTitlesSchema,
 } from "../shared/titleSuggestions.ts"
 
 // 1. Zod schema bounds & defaults
 const defaultParsed = suggestTitlesSchema.parse({})
-assert.equal(defaultParsed.count, 6)
+assert.equal(defaultParsed.count, 5)
 assert.equal(defaultParsed.direction, "")
 assert.equal(defaultParsed.focusArticleId, "")
 assert.deepEqual(defaultParsed.excludeTitles, [])
@@ -60,5 +61,15 @@ assert.ok(parsed[1].task.includes("文章主题：下班后不回消息的年轻
 
 // 3. Invalid JSON returns empty array safely
 assert.deepEqual(parseTitleSuggestionResponse("not valid json", [], 6), [])
+
+// 4. Replace leading H1 markdown heading cleanly
+assert.equal(
+  replaceLeadingMarkdownTitle("# 旧标题\n\n正文第一段\n## 小节", "新标题"),
+  "# 新标题\n\n正文第一段\n## 小节",
+)
+assert.equal(
+  replaceLeadingMarkdownTitle("没有一级标题的正文\n\n## 小节", "新标题"),
+  "没有一级标题的正文\n\n## 小节",
+)
 
 console.log("test-title-suggestions: ALL PASSED")

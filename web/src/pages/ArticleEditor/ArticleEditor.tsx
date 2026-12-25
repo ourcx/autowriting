@@ -49,7 +49,7 @@ import {
   saveArticle,
   type TitleSuggestionItem,
 } from '../../utils/apiHelpers'
-import { slugifyArticleTitle } from '../../../shared/articleUrl'
+import { replaceLeadingMarkdownTitle } from '../../../shared/titleSuggestions'
 import {
   ArticleData,
   createEmptyArticleData,
@@ -724,23 +724,38 @@ export default function ArticleEditor() {
         : '公众号 + 今日头条两篇文章已生成'
     toast.success(msg)
     if (platforms !== 'toutiao' && isLocalArticle) void handleWorkflowEvent('generated')
-    if (!isLocalArticle && apiKeyReady) {
+    if (apiKeyReady) {
       setShowPostGenTitles(true)
     }
   }
 
-  const handleSelectPostGenTitle = async (item: TitleSuggestionItem) => {
+  const handleReplacePostGenTitle = async (item: TitleSuggestionItem) => {
     if (creatingSuggestedTitle) return
-    setCreatingSuggestedTitle(item.title)
+    const nextTitle = item.title.trim()
+    if (!nextTitle) return
+    setCreatingSuggestedTitle(nextTitle)
     try {
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-      const slug = slugifyArticleTitle(item.title).slice(0, 32)
-      const nextArticleId = `${dateStr}-${slug || Date.now()}`
-      await saveArticle(nextArticleId, { title: item.title, task: item.task })
-      setShowPostGenTitles(false)
-      navigate(`${articleEditorUrl(nextArticleId, { title: item.title })}?tab=candidates&autostart=1&preset=${encodeURIComponent(item.preset)}`)
+      const next: ArticleData = {
+        ...data,
+        title: nextTitle,
+        article: replaceLeadingMarkdownTitle(data.article, nextTitle),
+        articleToutiao: data.articleToutiao
+          ? replaceLeadingMarkdownTitle(data.articleToutiao, nextTitle)
+          : data.articleToutiao,
+      }
+      if (isLocalArticle) {
+        saveLocalData(next)
+      } else {
+        const result = await saveArticle(articleId, next)
+        if (result.workflow) setWorkflow(result.workflow)
+      }
+      savedData.current = next
+      setDirty(false)
+      setData(next)
+      setUrlTitle(nextTitle)
+      toast.success(`标题已替换为：${nextTitle}`)
     } catch {
-      toast.error('创建推荐文章失败，请重试')
+      toast.error('替换标题失败，请重试')
     } finally {
       setCreatingSuggestedTitle(null)
     }
@@ -1196,14 +1211,14 @@ export default function ArticleEditor() {
                             <span>生成候选稿</span>
                           </Button>
                         )}
-                        {data.article.trim() && !isLocalArticle && apiKeyReady && !showPostGenTitles && (
+                        {data.article.trim() && apiKeyReady && !showPostGenTitles && (
                           <Button
                             variant="plain"
                             className="studio-header-link-btn"
                             onClick={() => setShowPostGenTitles(true)}
-                            title="基于当前文章推荐下一篇新标题"
+                            title="为本文生成备选标题并一键替换"
                           >
-                            推荐新标题
+                            推荐标题
                           </Button>
                         )}
                         <Button
@@ -1262,11 +1277,13 @@ export default function ArticleEditor() {
                         </div>
                       )}
 
-                      {showPostGenTitles && !isLocalArticle && apiKeyReady && (
+                      {showPostGenTitles && apiKeyReady && (
                         <PostGenTitleBar
                           articleId={articleId}
+                          currentTitle={articleTitle}
+                          articleContent={editPlatform === 'toutiao' ? (data.articleToutiao || data.article) : data.article}
                           busyTitle={creatingSuggestedTitle}
-                          onSelectTitle={handleSelectPostGenTitle}
+                          onReplaceTitle={handleReplacePostGenTitle}
                           onClose={() => setShowPostGenTitles(false)}
                         />
                       )}

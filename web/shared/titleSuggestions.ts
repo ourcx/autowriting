@@ -22,12 +22,20 @@ export interface TitleSuggestionResult {
 }
 
 export const suggestTitlesSchema = z.object({
-  count: z.number().int().min(3).max(12).optional().default(6),
+  count: z.number().int().min(3).max(12).optional().default(5),
   direction: z.string().trim().max(200).optional().default(""),
   focusArticleId: z.string().trim().max(200).optional().default(""),
+  currentTitle: z.string().trim().max(200).optional().default(""),
+  articleContent: z.string().max(12000).optional().default(""),
   excludeTitles: z.array(z.string().trim().max(200)).max(60).optional().default([]),
   aiConfig: z.record(z.string(), z.unknown()).optional(),
 })
+
+export function replaceLeadingMarkdownTitle(markdown: string, nextTitle: string): string {
+  const cleanTitle = nextTitle.trim()
+  if (!cleanTitle || !markdown) return markdown
+  return markdown.replace(/^(\s*)#\s+[^\n]+/, `$1# ${cleanTitle}`)
+}
 
 export type SuggestTitlesInput = z.infer<typeof suggestTitlesSchema>
 
