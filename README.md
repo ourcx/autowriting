@@ -1,80 +1,64 @@
-# AI 公众号写作系统
+# Dashy · AI 公众号写作与多平台发布工作台
 
-公众号「老东谈道理」正在用的编辑器。起因是写一篇文章要花 2-3 小时，太慢了。
+写公众号「老东谈道理」时，一篇大学咨询或政策解读文章常常要花两三个小时。Dashy 就是从当时用来写稿的一套命令行脚本发展起来的。现在可以在浏览器里收集素材、对比候选稿、预览微信排版、制作封面，再把成稿推到公众号草稿箱。同一选题也可以改写成今日头条文章或小红书长文。
 
-从一堆命令行脚本开始，随着号做起来后流程变复杂，逐渐演变成现在这套 Web 系统。用它写了一个月的大学咨询和政策解读类推文，涨粉 500，广告收入 700+。
+[打开 Dashy](https://0oq8he.site/) · [观看产品演示（MP4）](web/public/assets/promo/dashy-promo.mp4)
 
-## 核心能力
+[![Dashy 产品演示封面，点击观看视频](web/public/assets/promo/dashy-promo-poster.jpg)](web/public/assets/promo/dashy-promo.mp4)
 
-**RAG 索引往期文章** —— 生成时会调取历史内容，文章风格和叙述身份不会飘。
+## 写第一篇文章
 
-**提示词编排** —— 内置一套针对公众号场景的提示词工程，支持自定义调整，公众号素材、写作指南、往期内容统一注入。
+1. **定选题。** 在工作台点「新建文章」，写下要回答的问题、目标读者和篇幅。还没想好写什么时，可以在「选题雷达」查看与账号方向相关的线索和来源。
+2. **备素材。** 把采访笔记、参考链接或已有母稿放进素材区。可以先生成大纲，确认后追加到素材。开启联网检索后，写作时还可以查找补充资料，在生成轨迹里查看来源。
+3. **选稿和改稿。** 点击「生成候选稿」，按需生成一篇或多篇，对比正文后选用一篇继续编辑。写作时可检索自己账号的往期文章作风格参考，也可以为今日头条单独改写一版。
+4. **做封面和排版。** 在「封面」上传图片或调用已配置的生图服务。切到「排版与发布」预览公众号样式，可以插入滑动图集、小程序卡片等内容块。只想手动发布时，可直接复制排版到微信后台。
 
-**实时样式预览** —— 生成后可以在 Web 端直接预览公众号排版效果，支持自定义样式，所见即所得。
+手机浏览器有独立的写作、生成、发布和草稿页面。绑定公众号后台后，还可以在数据看板查看阅读变化，结合选题雷达安排下一篇；编辑器里的「推荐新标题」也可以从当前文章接着找题。
 
-**图片支持** —— 支持图片上传，支持配置生图模型自动生成配图。
+## 连接发布平台
 
-## 使用流程
+在账号页绑定要使用的平台。微信的「推送草稿」和「发表」是两次独立操作。
 
-1. 配置 AI Key（支持主流模型 API）
-2. 输入标题 + 填写公众号素材
-3. AI 生成草稿，实时预览公众号样式
-4. 手动复制上传到公众号（自动发布需要企业资质，目前不支持）
+| 想做什么 | 需要准备什么 | 在哪里操作 |
+| --- | --- | --- |
+| 保存到微信公众号草稿箱 | 有草稿接口权限的公众号 AppID 和 AppSecret | 在「排版与发布」推送后，到「微信草稿箱」检查标题、封面和正文 |
+| 正式发表微信草稿 | 在账号页扫码连接微信后台，保持登录态有效 | 在「微信草稿箱」选择目标稿件，确认原创、留言和群发通知等选项后发表。群发通知默认关闭 |
+| 发布今日头条文章或小红书长文 | 绑定对应平台账号，保持登录态有效 | 在「排版与发布」切换平台，核对该平台的标题和正文后提交 |
 
-## 页面截图
+## 本地启动
 
-<img width="1501" height="803" alt="image" src="https://github.com/user-attachments/assets/61accced-c751-461a-8d42-7f7f2a3bf528" />
-AI 配置
-
-<img width="1511" height="884" alt="2b5fce749cc9e327775d7796f74ddb78" src="https://github.com/user-attachments/assets/f5899928-8713-4158-9f34-fa91c382968c" />
-公众号预览
-
-<img width="1512" height="800" alt="264b18843271a8f9faef4e0daf5fa05f" src="https://github.com/user-attachments/assets/4041dc26-fd9c-4868-b496-353945e80076" />
-样式管理
-
-<img width="1488" height="786" alt="150278045f7e43d6ac330ccabf7cb095" src="https://github.com/user-attachments/assets/3bb9586e-f3d6-4b33-8192-5b883d841b42" />
-
-## 快速启动
+本地已验证的组合是 Node.js 24.24.0 和 pnpm 10.32.1。在仓库根目录执行：
 
 ```bash
-cd web
-npm install
-npm start
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web start
 ```
 
-前端跑在 http://localhost:5173，后端 API 在 http://localhost:3000。
+打开 <http://localhost:5173>。启动脚本会先启动后端，等到 <http://localhost:3000/health> 就绪后再启动前端。首次用空数据库启动时，后端会在终端输出初始管理员登录信息。登录后修改密码，在「AI 平台配置」填写写作模型和 API Key，即可生成候选稿。只做手动编辑和排版时可跳过模型配置。
 
-## Docker 一键部署
+需要使用扫码连接或浏览器自动发表功能时，安装项目使用的 Chromium：
 
-安装 Docker Desktop 或 Docker Engine 后，在项目根目录运行：
+```bash
+pnpm --dir web exec playwright install chromium
+```
+
+想让每篇文章沿用同一套写法，可以在 `写作参考/写作规范.md` 中写下称呼、语气和段落要求，也可以在「提示词」页面调整生成和审核指令。服务端配置项见 [web/.env.example](web/.env.example)。
+
+## 部署与备份
+
+安装 Docker 和 Compose v2 后，在仓库根目录运行：
 
 ```bash
 ./scripts/docker-start.sh
 ```
 
-脚本会检查 Docker、创建可选的私有 `web/.env`、构建镜像、启动容器并等待后端和首页就绪。API Key 可以启动后在浏览器「AI 配置」页面填写。
+脚本构建镜像、启动容器，并检查后端和首页。默认访问 <http://localhost:3000>。Docker 用命名卷保存数据、草稿和日志。本地 Web 模式对应的目录是 `web/data/`、`公众号写作/drafts/` 和 `logs/`。迁移已有文章、备份与恢复，以及 PM2 + Nginx 的部署步骤见[部署指南](docs/DEPLOYMENT.md)。
 
-服务启动后访问 http://localhost:3000。SQLite、RAG 索引、上传图片、草稿和日志会分别保存在 Docker 命名卷中。
+## 开发与扩展
 
-已有本地数据迁入 Docker：
+- [Web 开发说明](web/README.md) · 服务入口、开发命令和验收方式
+- [候选稿与生成轨迹](web/docs/generation-candidates.md) · 多稿对比、选用正文和中断续写
+- [远程 Agent API](web/docs/AGENT_API.md) · 以绑定用户的身份读写文章
+- [Dashy MCP Server](mcp-server/README.md) · 在 Cursor 或 Claude Desktop 等客户端里保存草稿、读取旧文和调用排版工具
 
-```bash
-./scripts/docker-import-local-data.sh --yes
-./scripts/docker-smoke.sh
-```
-
-备份与恢复：
-
-```bash
-./scripts/docker-backup.sh
-./scripts/docker-restore.sh backups/<timestamp> --yes
-```
-
-详细持久化、迁移、恢复和调试文件清理说明见 `docs/DEPLOYMENT.md`。
-
-## 后续方向
-
-工作流式的提示词编排能力——把现在的单次生成升级成多步骤的任务链，支持更复杂的写作场景。
-如果你确实有公众号写作风格规范想喂给 LLM：
-
-在项目根目录新建 写作参考/写作规范.md，写真正的"公众号写作风格指南"（朋友式口吻、避免 AI 套话、段落控制等）
+本项目采用 [MIT 许可证](LICENSE)。
