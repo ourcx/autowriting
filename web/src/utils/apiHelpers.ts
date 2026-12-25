@@ -5,6 +5,7 @@
 import axios, { AxiosError } from 'axios'
 import { browserArticleModel, browserCoverModel, browserEmbeddingModel, withBrowserModel } from './browserModel'
 import { AIConfig, aiRequestConfig, deepSeekKeyHeaders, loadGenCliPairingCode } from './aiConfig'
+import type { TitleSuggestionItem, TitleSuggestionResult } from '../../shared/titleSuggestions'
 import type { ArticleWorkflow, ArticleWorkflowEvent, ArticleWorkflowStage } from '../../shared/articleWorkflow'
 import type { CandidateInput, CandidateEvent, GenerationCandidate } from '../../shared/generationCandidate'
 import type { WechatAnalyticsSnapshot } from '../../shared/wechatAnalytics'
@@ -1983,5 +1984,28 @@ export async function saveAdminSmtpConfig(input: {
 
 export async function testAdminSmtpConfig(to: string): Promise<{ ok: boolean; msg: string }> {
   const response = await axios.post<{ ok: boolean; msg: string }>("/api/admin/smtp-config/test", { to: to.trim() })
+  return response.data
+}
+
+export type { TitleSuggestionItem, TitleSuggestionResult }
+
+export async function suggestTitlesFromArticles(
+  input: {
+    count?: number
+    direction?: string
+    focusArticleId?: string
+    excludeTitles?: string[]
+  },
+  aiConfig: AIConfig,
+): Promise<TitleSuggestionResult> {
+  const response = await postArticleModel<TitleSuggestionResult>(
+    "/api/articles/suggest-titles",
+    {
+      ...input,
+      aiConfig: aiRequestConfig(aiConfig),
+    },
+    aiConfig,
+    60000,
+  )
   return response.data
 }

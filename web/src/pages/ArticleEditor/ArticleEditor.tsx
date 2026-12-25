@@ -47,7 +47,9 @@ import {
   recordArticleWorkflowEvent,
   refineArticleMaterials,
   saveArticle,
+  type TitleSuggestionItem,
 } from '../../utils/apiHelpers'
+import { slugifyArticleTitle } from '../../../shared/articleUrl'
 import {
   ArticleData,
   createEmptyArticleData,
@@ -66,6 +68,7 @@ import MarkdownEditor from '../../components/MarkdownEditor/MarkdownEditor'
 import ContentStats from '../../components/ContentStats/ContentStats'
 import WeChatRenderer from '../../components/WeChatRenderer/WeChatRenderer'
 import GenerateModal from '../../components/GenerateModal/GenerateModal'
+import PostGenTitleBar from '../../components/PostGenTitleBar/PostGenTitleBar'
 import { isExplorationPresetChoice, type ExplorationPresetChoice } from '../../../shared/writingExploration'
 import DeepSeekReadAloud from './DeepSeekReadAloud'
 import MaterialsCollector from '../../components/MaterialsCollector/MaterialsCollector'
@@ -194,6 +197,8 @@ export default function ArticleEditor() {
   const savingRef = useRef(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
   const [showGenerateModal, setShowGenerateModal] = useState(false)
+  const [showPostGenTitles, setShowPostGenTitles] = useState(false)
+  const [creatingSuggestedTitle, setCreatingSuggestedTitle] = useState<string | null>(null)
   const [initialGenerationPreset, setInitialGenerationPreset] = useState<ExplorationPresetChoice>('auto')
   const [defaultGenerationPlatform, setDefaultGenerationPlatform] = useState<CandidatePlatform>('wechat')
   const [showGuide, setShowGuide] = useState(false)
@@ -598,6 +603,11 @@ export default function ArticleEditor() {
   }, [apiKeyReady, data.task, loading, searchParams, setSearchParams])
 
   useEffect(() => {
+    setShowPostGenTitles(false)
+    setCreatingSuggestedTitle(null)
+  }, [articleId])
+
+  useEffect(() => {
     if (!articleId) return
     void fetchArticleData()
   }, [articleId, fetchArticleData])
@@ -714,6 +724,26 @@ export default function ArticleEditor() {
         : '公众号 + 今日头条两篇文章已生成'
     toast.success(msg)
     if (platforms !== 'toutiao' && isLocalArticle) void handleWorkflowEvent('generated')
+    if (!isLocalArticle && apiKeyReady) {
+      setShowPostGenTitles(true)
+    }
+  }
+
+  const handleSelectPostGenTitle = async (item: TitleSuggestionItem) => {
+    if (creatingSuggestedTitle) return
+    setCreatingSuggestedTitle(item.title)
+    try {
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+      const slug = slugifyArticleTitle(item.title).slice(0, 32)
+      const nextArticleId = `${dateStr}-${slug || Date.now()}`
+      await saveArticle(nextArticleId, { title: item.title, task: item.task })
+      setShowPostGenTitles(false)
+      navigate(`${articleEditorUrl(nextArticleId, { title: item.title })}?tab=candidates&autostart=1&preset=${encodeURIComponent(item.preset)}`)
+    } catch {
+      toast.error('创建推荐文章失败，请重试')
+    } finally {
+      setCreatingSuggestedTitle(null)
+    }
   }
 
   const articleTitle = titleFromArticle(data) || `文章 ${articleId}`
@@ -1166,6 +1196,16 @@ export default function ArticleEditor() {
                             <span>生成候选稿</span>
                           </Button>
                         )}
+                        {data.article.trim() && !isLocalArticle && apiKeyReady && !showPostGenTitles && (
+                          <Button
+                            variant="plain"
+                            className="studio-header-link-btn"
+                            onClick={() => setShowPostGenTitles(true)}
+                            title="基于当前文章推荐下一篇新标题"
+                          >
+                            推荐新标题
+                          </Button>
+                        )}
                         <Button
                           variant="plain"
                           className="studio-header-link-btn"
@@ -1220,6 +1260,15 @@ export default function ArticleEditor() {
                             />
                           </label>
                         </div>
+                      )}
+
+                      {showPostGenTitles && !isLocalArticle && apiKeyReady && (
+                        <PostGenTitleBar
+                          articleId={articleId}
+                          busyTitle={creatingSuggestedTitle}
+                          onSelectTitle={handleSelectPostGenTitle}
+                          onClose={() => setShowPostGenTitles(false)}
+                        />
                       )}
 
                       <MarkdownEditor

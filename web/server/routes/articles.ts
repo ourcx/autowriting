@@ -54,6 +54,7 @@ import { streamCandidate } from '../utils/candidateGeneration.ts'
 import { buildWritingContext } from '../writingContext.ts'
 import { hasArticleApiKey } from '../utils/providerKeys.ts'
 import { importHistoryArticlesForUser, type HistoryArticleInput } from '../historyImportService.ts'
+import { generateTitleSuggestionsFromArticles, suggestTitlesSchema } from '../titleSuggestionService.ts'
 
 const router = Router()
 
@@ -340,6 +341,31 @@ router.post('/import-history', (req, res) => {
   } catch (error) {
     logger.error('ARTICLES', '批量导入历史文章失败', { error: error instanceof Error ? error.message : String(error) })
     res.status(500).json({ error: error instanceof Error ? error.message : '导入历史文章失败' })
+  }
+})
+
+// ── POST /api/articles/suggest-titles（基于当前已有文章生成候选标题） ──────────
+router.post('/suggest-titles', async (req, res) => {
+  const parsed = suggestTitlesSchema.safeParse(req.body ?? {})
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || '参数不正确' })
+  }
+  try {
+    const result = await generateTitleSuggestionsFromArticles({
+      userId: req.user.id,
+      role: req.user.role,
+      input: parsed.data,
+      requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
+    })
+    res.json(result)
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : '生成候选标题失败'
+    logger.error('ARTICLES', '基于历史文章生成候选标题失败', {
+      userId: req.user.id,
+      error: msg,
+    })
+    const status = msg.includes('还没有历史文章') ? 400 : 500
+    res.status(status).json({ error: msg })
   }
 })
 
