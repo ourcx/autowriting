@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { publicWechatPublicationUrl } from "./wechatArticleUrl.ts"
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const parsed = new Date(value)
@@ -6,6 +7,30 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
 }, "日期不正确")
 const percent = z.number().finite().min(0).max(100)
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+const articleId = z.string().regex(/^\d+_\d+$/)
+const publicLink = z.string().max(512).refine(value => publicWechatPublicationUrl(value) === value, "需要微信公众号公开原文链接")
+const publicationSchema = z.object({
+  id: articleId,
+  batchId: z.string().regex(/^\d+$/).optional(),
+  title: z.string().trim().min(1).max(300),
+  publishedAt: date.optional(),
+  url: publicLink.optional(),
+  albums: z.array(z.object({ id: z.string().regex(/^\d+$/), title: z.string().max(160) })).max(32),
+  reads: count.optional(),
+  likes: count.optional(),
+  wows: count.optional(),
+  shares: count.optional(),
+  comments: count.optional(),
+  reprints: count.optional(),
+  body: z.object({
+    attemptedAt: z.string().datetime(),
+    checkedAt: z.string().datetime().optional(),
+    alias: publicLink.optional(),
+    links: z.array(publicLink).max(100).optional(),
+    truncated: z.boolean().optional(),
+  }).optional(),
+})
+export type WechatPublication = z.infer<typeof publicationSchema>
 const fanDailySchema = z.object({
   date,
   newFans: count,
@@ -23,10 +48,10 @@ const fansSummarySchema = z.object({
 })
 
 const interactionSummarySchema = z.object({
-  likes: count.default(0),
-  wows: count.default(0),
-  comments: count.default(0),
-  messages: count.default(0),
+  likes: count.optional(),
+  wows: count.optional(),
+  comments: count.optional(),
+  messages: count.optional(),
 })
 
 const accountMetaSchema = z.object({
@@ -64,8 +89,15 @@ export const wechatAnalyticsSchema = z.object({
   fans: fansSummarySchema.optional(),
   interaction: interactionSummarySchema.optional(),
   accountMeta: accountMetaSchema.optional(),
+  // 发表记录包含窗口外或尚无期间阅读的推文，互动值累计至采集时。
+  publications: z.object({
+    complete: z.boolean(),
+    collectedAt: z.string().datetime().optional(),
+    unavailable: z.boolean().optional(),
+    items: z.array(publicationSchema).max(500).refine(items => new Set(items.map(item => item.id)).size === items.length, "发表记录中存在重复文章"),
+  }).optional(),
   articles: z.array(z.object({
-    id: z.string().regex(/^\d+_\d+$/),
+    id: articleId,
     title: z.string().trim().min(1).max(300),
     publishedAt: date,
     reads: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
@@ -74,7 +106,7 @@ export const wechatAnalyticsSchema = z.object({
     wows: count.optional(),
     comments: count.optional(),
     localArticleId: z.string().max(160).nullable().optional(),
-  })).min(1).max(500),
+  })).max(500),
 }).superRefine((value, context) => {
   if (new Set(value.articles.map(item => item.id)).size !== value.articles.length) context.addIssue({ code: "custom", message: "快照中存在重复文章" })
   if (value.articles.some(item => item.publishedAt > value.period.end)) context.addIssue({ code: "custom", message: "文章发布时间晚于统计截止日期" })
@@ -85,6 +117,11 @@ export const wechatAnalyticsSchema = z.object({
 })
 
 export type WechatAnalyticsSnapshot = z.infer<typeof wechatAnalyticsSchema>
+export function publicationTotal(snapshot: WechatAnalyticsSnapshot, key: "likes" | "wows"): number | undefined {
+  const items = snapshot.publications?.items
+  if (!items?.length || items.some(item => item[key] === undefined)) return undefined
+  return items.reduce((sum, item) => sum + (item[key] ?? 0), 0)
+}
 export type WechatAttentionBand = "high" | "middle" | "low"
 
 export type RankedWechatArticle = WechatAnalyticsSnapshot["articles"][number] & {

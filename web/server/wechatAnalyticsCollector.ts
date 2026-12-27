@@ -2,7 +2,9 @@ import { chromium, type Cookie, type Page } from "playwright"
 import { mergeBrowserArgs, withBrowserSlot } from "./utils/browserQueue.ts"
 import { parseWechatCookieJson } from "./utils/platformCookies.ts"
 import { parseWechatDailyMetrics } from "./utils/wechatAnalyticsParser.ts"
+import { optionalWechatCount as optionalNonNegInt, readWechatPublications, refreshPublicationBodies } from "./utils/wechatPublications.ts"
 import {
+  getWechatAnalyticsSnapshots,
   getWechatAnalyticsState,
   saveWechatAnalyticsSnapshot,
   saveWechatAnalyticsState,
@@ -57,14 +59,9 @@ interface WechatUserAnalysisResponse {
 
 const collecting = new Set<string>()
 
-function optionalNonNegInt(value: unknown): number | undefined {
-  const n = Number(value)
-  return Number.isSafeInteger(n) && n >= 0 ? n : undefined
-}
-
 function parseArticleRow(row: WechatArticleRow) {
   const title = typeof row.title === "string" ? row.title.trim() : ""
-  const publishedAt = typeof row.ref_date === "string" ? row.ref_date.replaceAll("/", "-") : ""
+  const publishedAt = typeof row.ref_date === "string" ? row.ref_date.replace(/\//g, "-") : ""
   const messageId = typeof row.msg_id === "number" || typeof row.msg_id === "string" ? String(row.msg_id) : ""
   const itemIndex = typeof row.item_idx === "number" || typeof row.item_idx === "string" ? String(row.item_idx) : ""
   const readers = Number(row.total_read_uv)
@@ -72,7 +69,7 @@ function parseArticleRow(row: WechatArticleRow) {
   if (!title || !messageId || !itemIndex || !Number.isSafeInteger(readers) || readers < 0 || !Number.isFinite(ratio)) {
     throw new Error("微信文章列表字段发生变化")
   }
-  const likes = optionalNonNegInt(row.like_num ?? row.old_like_num ?? row.like_uv)
+  const likes = optionalNonNegInt(row.old_like_num ?? row.like_uv)
   const wows = optionalNonNegInt(row.wow_num ?? row.wow_uv)
   const comments = optionalNonNegInt(row.comment_num ?? row.comment_count)
   return {
@@ -105,9 +102,9 @@ async function readWechatFansSummary(page: Page, token: string, startDate: strin
     if (!Array.isArray(rawRows) || rawRows.length === 0) return undefined
     const daily = rawRows.flatMap(row => {
       const rawDate = typeof row.date === "string"
-        ? row.date.replaceAll("/", "-")
+        ? row.date.replace(/\//g, "-")
         : typeof row.ref_date === "string"
-          ? row.ref_date.replaceAll("/", "-")
+          ? row.ref_date.replace(/\//g, "-")
           : ""
       if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return []
       const newFans = optionalNonNegInt(row.new_user) ?? 0
@@ -171,7 +168,7 @@ async function readWechatAccountHomeMeta(page: Page, token: string) {
 }
 
 async function readAllArticles(page: Page, sourceUrl: string) {
-  const articles = []
+  const articles: WechatAnalyticsSnapshot["articles"] = []
   let offset = 0
   let nextOffset: number
   do {
@@ -232,17 +229,18 @@ export async function readWechatAnalyticsFromCookies(
     if (dashboardBody.base_resp?.ret !== 0) throw new Error("微信数据概览返回异常")
     const daily = parseWechatDailyMetrics(dashboardBody.all_article_stat_tendency?.list)
     await page.locator('input[placeholder="开始日期"]').first().waitFor({ state: "visible", timeout: 10000 })
-    const [{ articles, nextOffset }, accountName, period, trafficSources, homeMeta] = await Promise.all([
+    const [{ articles, nextOffset }, accountName, period, trafficSources, homeMeta, publications] = await Promise.all([
       readAllArticles(page, sourceUrl),
       page.locator(".account_box-panel-head__nickname").first().textContent(),
       page.locator('input[placeholder="开始日期"], input[placeholder="结束日期"]').evaluateAll(inputs =>
-        inputs.slice(0, 2).map(input => (input as HTMLInputElement).value.replaceAll("/", "-")),
+        inputs.slice(0, 2).map(input => (input as HTMLInputElement).value.replace(/\//g, "-")),
       ),
       page.locator('[role="img"][aria-label]').evaluateAll(elements => elements.flatMap(element => {
         const match = element.getAttribute("aria-label")?.match(/^([^,]+),\s*(\d+(?:\.\d+)?)%?\.?$/)
         return match ? [{ name: match[1].trim(), percent: Number(match[2]) }] : []
       })),
       readWechatAccountHomeMeta(page, token),
+      readWechatPublications(page, token).catch(() => undefined),
     ])
     const fansData = period[0] && period[1]
       ? await readWechatFansSummary(page, token, period[0], period[1])
@@ -255,13 +253,11 @@ export async function readWechatAnalyticsFromCookies(
       : homeMeta?.totalFans !== undefined
         ? { totalFans: homeMeta.totalFans, newFans: 0, unfollowFans: 0, netFans: 0, daily: [] }
         : undefined
-    const interaction = {
-      likes: articles.reduce((sum, item) => sum + (item.likes ?? 0), 0),
-      wows: articles.reduce((sum, item) => sum + (item.wows ?? 0), 0),
-      comments: articles.reduce((sum, item) => sum + (item.comments ?? 0), 0),
-      messages: homeMeta?.accountMeta.newMessagesCount ?? 0,
-    }
-    const hasInteraction = interaction.likes > 0 || interaction.wows > 0 || interaction.comments > 0 || interaction.messages > 0
+    const sumReported = (key: "likes" | "wows" | "comments") =>
+      articles.length && articles.every(item => item[key] !== undefined)
+        ? articles.reduce((sum, item) => sum + (item[key] ?? 0), 0) : undefined
+    const interaction = { likes: sumReported("likes"), wows: sumReported("wows"), comments: sumReported("comments"), messages: homeMeta?.accountMeta.newMessagesCount }
+    const hasInteraction = Object.values(interaction).some(value => value !== undefined)
     const hasAccountMeta = homeMeta && Object.keys(homeMeta.accountMeta).length > 0
     if (options.onRefreshedCookies) {
       const freshCookies = await context.cookies(["https://mp.weixin.qq.com", "https://weixin.qq.com"]).catch(() => [])
@@ -280,6 +276,8 @@ export async function readWechatAnalyticsFromCookies(
       collection: { complete: nextOffset === 0, nextOffset },
       trafficSources,
       dashboard: { daily },
+      publications: publications ? { ...publications, collectedAt: new Date().toISOString() }
+        : { items: [], complete: false, unavailable: true },
       ...(mergedFans ? { fans: mergedFans } : {}),
       ...(hasInteraction ? { interaction } : {}),
       ...(hasAccountMeta ? { accountMeta: homeMeta.accountMeta } : {}),
@@ -315,12 +313,19 @@ export async function collectWechatAnalytics(
         }
         : undefined,
     })
+    const previousCatalog = getWechatAnalyticsSnapshots(userId).find(item =>
+      item.accountName === snapshot.accountName && item.publications?.collectedAt)?.publications
+    if (snapshot.publications?.unavailable && previousCatalog) {
+      snapshot.publications = { ...previousCatalog, unavailable: true }
+    } else if (snapshot.publications) {
+      await refreshPublicationBodies(snapshot.publications.items, previousCatalog?.items ?? [], snapshot.collectedAt)
+    }
     const saved = saveWechatAnalyticsSnapshot(userId, snapshot)
     saveWechatAnalyticsState(userId, {
       status: "succeeded",
       lastAttemptAt: startedAt,
       lastSuccessAt: saved.collectedAt,
-      message: `已采集 ${saved.articles.length} 篇文章和 ${saved.dashboard.daily.length} 天看板数据`,
+      message: `已同步 ${saved.dashboard.daily.length} 天看板、${saved.articles.length} 篇期间阅读数据。${saved.publications?.unavailable ? "本次发表记录读取失败" : `发表记录 ${saved.publications?.items.length ?? 0} 篇`}`,
     })
     return saved
   } catch (error) {

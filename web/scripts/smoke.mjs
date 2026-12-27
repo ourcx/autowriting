@@ -942,6 +942,7 @@ cases.push({
           publishedArticles: 1,
         }],
       },
+      publications: { complete: true, items: [{ id: '9000_1', title: '旧标题', albums: [], shares: 11, likes: 0, wows: 2 }] },
       articles: Array.from({ length: 8 }, (_, index) => ({
         id: `${9000 + index}_1`,
         title: `自动数据 ${index + 1}`,
@@ -954,12 +955,27 @@ cases.push({
       method: 'POST', headers, body: JSON.stringify(snapshot),
     })
     if (!saved.ok) throw new Error(`快照保存失败 status=${saved.status}`)
+    const relinked = await fetch(`${BASE}/api/wechat-analytics`, {
+      method: 'POST', headers, body: JSON.stringify({ ...snapshot, publications: undefined }),
+    })
+    if (!relinked.ok) throw new Error('旧版快照回写失败')
+    const invalidUrl = await fetch(`${BASE}/api/wechat-analytics`, {
+      method: 'POST', headers, body: JSON.stringify({ ...snapshot, publications: { complete: true,
+        items: [{ ...snapshot.publications.items[0], url: 'https://example.test/private' }] } }),
+    })
+    if (invalidUrl.status !== 400) throw new Error('发表记录必须只接受公开微信原文链接')
+    const otherAccount = await fetch(`${BASE}/api/wechat-analytics`, { headers: { Authorization: `Bearer ${adminToken}` } })
+    if (!otherAccount.ok || (await otherAccount.json()).snapshots.some(item => item.accountName === snapshot.accountName)) {
+      throw new Error('发表记录未按用户隔离')
+    }
     const response = await fetch(`${BASE}/api/wechat-analytics`, { headers })
     if (!response.ok) throw new Error(`快照读取失败 status=${response.status}`)
     const data = await response.json()
     if (
       data.snapshots?.[0]?.articles?.length !== 8
       || data.snapshots[0].collection?.complete !== true
+      || data.snapshots[0].publications?.items[0]?.shares !== 11
+      || data.snapshots[0].publications?.items[0]?.likes !== 0
       || data.snapshots[0].dashboard?.daily?.[0]?.readers !== 1200
     ) {
       throw new Error('快照列表、看板数据或完整性状态不正确')

@@ -10,7 +10,6 @@ import {
   ExternalLink,
   Eye,
   Flame,
-  Heart,
   Loader2,
   PenLine,
   RefreshCw,
@@ -28,15 +27,18 @@ import {
 } from "../../../shared/growthEngine"
 import RadarLibrary from "../../components/TopicRadar/RadarLibrary"
 import {
+  publicationTotal,
   rankWechatArticles,
   type WechatAnalyticsSnapshot,
 } from "../../../shared/wechatAnalytics"
+import WechatPublications from "../../components/WechatPublications/WechatPublications"
 import Button from "../../components/Button/Button"
 import { Input } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
 import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
 import { trackEvent } from "../../utils/analytics"
 import {
+  collectWechatAnalytics,
   extractErrorMessage,
   fetchRadarHotTrends,
   fetchRadarPitches,
@@ -425,8 +427,17 @@ export default function MobileInsightsPage() {
       toast.success("已刷新热点选题与实时热榜")
       return
     }
-    await loadAnalytics()
-    toast.success("已刷新数据概览")
+    setLoadingAnalytics(true)
+    try {
+      const result = await collectWechatAnalytics(undefined, aiRequestConfig(loadAIConfig()))
+      await loadAnalytics()
+      if (result.snapshot.publications?.unavailable) toast.warn(result.state.message || "本次未能读取发表记录")
+      else toast.success(result.state.message || "已同步微信数据")
+    } catch (error: unknown) {
+      setAnalyticsError(extractErrorMessage(error, "同步失败，请检查微信后台连接"))
+    } finally {
+      setLoadingAnalytics(false)
+    }
   }
 
   const isHeaderRefreshing = segment === "radar"
@@ -461,19 +472,11 @@ export default function MobileInsightsPage() {
     const articleCount = latestSnapshot.articles.length
     const avgReads = articleCount > 0 ? Math.round(articleReadsSum / articleCount) : 0
 
-    const totalLikes = latestSnapshot.interaction?.likes
-      ?? latestSnapshot.articles.reduce((sum, item) => sum + (item.likes ?? 0), 0)
-    const totalWows = latestSnapshot.interaction?.wows
-      ?? latestSnapshot.articles.reduce((sum, item) => sum + (item.wows ?? 0), 0)
-    const totalLikeWow = totalLikes + totalWows
-
     return {
       totalReads,
       avgReads,
-      totalLikes,
-      totalWows,
-      totalLikeWow,
-      totalShares: dailyTotals.sharers,
+      likes: publicationTotal(latestSnapshot, "likes"),
+      wows: publicationTotal(latestSnapshot, "wows"),
       articleCount,
       periodLabel: formatShortPeriod(latestSnapshot.period.start, latestSnapshot.period.end),
     }
@@ -829,20 +832,12 @@ export default function MobileInsightsPage() {
 
                   <div className="mi-kpi-card">
                     <span className="mi-kpi-label">点赞 / 在看</span>
-                    <strong className="mi-kpi-value">
-                      {overviewMetrics.totalLikeWow > 0
-                        ? overviewMetrics.totalLikeWow.toLocaleString()
-                        : overviewMetrics.totalShares.toLocaleString()}
-                    </strong>
-                    <span className="mi-kpi-sub">
-                      {overviewMetrics.totalLikeWow > 0
-                        ? `赞 ${overviewMetrics.totalLikes} · 在看 ${overviewMetrics.totalWows}`
-                        : `分享 ${overviewMetrics.totalShares}`}
-                    </span>
+                    <strong className="mi-kpi-value">{overviewMetrics.likes?.toLocaleString() ?? "—"} / {overviewMetrics.wows?.toLocaleString() ?? "—"}</strong>
+                    <span className="mi-kpi-sub">已同步发表记录累计</span>
                   </div>
 
                   <div className="mi-kpi-card">
-                    <span className="mi-kpi-label">发文数</span>
+                    <span className="mi-kpi-label">阅读榜文章</span>
                     <strong className="mi-kpi-value">{overviewMetrics.articleCount.toLocaleString()}</strong>
                     <span className="mi-kpi-sub">统计窗口内</span>
                   </div>
@@ -924,6 +919,8 @@ export default function MobileInsightsPage() {
                   </section>
                 )}
 
+                <WechatPublications key={latestSnapshot.collectedAt} snapshot={latestSnapshot} />
+
                 {/* ── 近期表现最好文章 TOP 列表 ── */}
                 <section className="mi-section" aria-label="近期表现最好文章">
                   <div className="mi-section-head">
@@ -936,7 +933,6 @@ export default function MobileInsightsPage() {
 
                   <div className="mi-top-list">
                     {topArticles.map(item => {
-                      const interactionCount = (item.likes ?? 0) + (item.wows ?? 0) + (item.comments ?? 0)
                       const hasLocal = Boolean(item.localArticleId)
                       return (
                         <article key={item.id} className="mi-top-row">
@@ -951,10 +947,7 @@ export default function MobileInsightsPage() {
                                 {item.reads.toLocaleString()} 阅读
                               </span>
                               <span className="mi-top-stat">
-                                <Heart size={12} aria-hidden="true" />
-                                {interactionCount > 0
-                                  ? `${interactionCount.toLocaleString()} 互动`
-                                  : `占比 ${item.shareOfReads}%`}
+                                阅读占比 {item.shareOfReads}%
                               </span>
                               <span className="mi-top-date">{item.publishedAt}</span>
                             </div>

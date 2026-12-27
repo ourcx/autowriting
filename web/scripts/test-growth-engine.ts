@@ -104,6 +104,14 @@ assert.equal(distilled.source, "analytics")
 assert.equal(distilled.topCount, 1)
 assert.ok(distilled.rules.length >= 4)
 assert.ok(distilled.avgShareRate > 4)
+assert.equal(distilled.topTitles[0].sharesReported, false)
+const withPublications = { ...mockSnapshot, publications: { complete: true, items: [
+  { id: "1001_1", title: "微信改过的标题", reads: 20000, shares: 400, albums: [] },
+] } }
+const measured = distillWinningRules([withPublications], localDigests)
+assert.equal(measured.topTitles[0].shares, 400)
+assert.equal(measured.topTitles[0].shareRate, 2)
+assert.equal(rankEvergreenCandidates(localDigests, [withPublications])[0].shares, 400)
 
 const mergedProfile = mergeDistilledRulesIntoProfile(
   { ...EMPTY_CREATOR_WRITING_PROFILE, preferredStructure: "原有结构要求" },

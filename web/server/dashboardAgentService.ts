@@ -167,7 +167,8 @@ export async function generateDashboardAgentInsight(params: {
   const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
 
   // 历史文章只用于表现诊断与避重，不作为新选题的事实来源。
-  const publishedTitles = new Set(snapshots.flatMap(snapshot => snapshot.articles.map(article => article.title.trim())))
+  const publishedTitles = new Set(snapshots.flatMap(snapshot =>
+    [...snapshot.articles, ...(snapshot.publications?.items ?? [])].map(article => article.title.trim())))
 
   const leading = topArticles.find(article => article.reads > 0)
   const weakest = lowArticles.find(article => article.id !== leading?.id)
@@ -218,6 +219,11 @@ export async function generateDashboardAgentInsight(params: {
         totals: { readsByDay: totalReads, sharesByDay: totalShares, collectsByDay: totalCollects },
         changeBreakdown,
         currentArticles: ranked.map(article => ({ title: article.title, reads: article.reads, publishedAt: article.publishedAt })),
+        publicationLifetime: latest.publications?.collectedAt ? {
+          collectedAt: latest.publications.collectedAt,
+          items: latest.publications.items.slice(0, 30).map(({ title, reads, likes, shares, wows, comments }) =>
+            ({ title, reads, likes, shares, wows, comments })),
+        } : undefined,
         previousPeriod: prior ? {
           period: prior.period,
           readsByDay: priorReads,
@@ -237,6 +243,7 @@ export async function generateDashboardAgentInsight(params: {
         "2. 从选题雷达的新线索里，挑出最值得这个号下一篇写的 1-3 个。",
         "",
         "讲涨跌：",
+        "- publicationLifetime 中的互动是发表以来累计值，只用于介绍单篇反馈。期间比较只使用期间数据。",
         "- 依据 changeBreakdown 和两期的文章列表，说清变化主要来自哪里：发文篇数、头部爆款有没有、具体是哪几篇撑起或拖累了阅读、渠道占比、某几天。点名文章和数字。",
         "- 对比两期头部文章的题材（写的是什么事、面向谁），说清这期少了或多了哪类内容。",
         "- 不要把涨跌归因到标题句式、字数、小标题数量这类写法细节，不要给标题写作套路。",

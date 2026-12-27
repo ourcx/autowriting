@@ -30,14 +30,16 @@ export function saveWechatAnalyticsSnapshot(userId: string, input: unknown): Wec
     && item.period.start === snapshot.period.start
     && item.period.end === snapshot.period.end
   )
+  // 旧版客户端和稿件关联表单只回传期间数据，保留同一快照的发表记录。
+  if (!snapshot.publications && previous?.publications) snapshot.publications = previous.publications
   for (const article of snapshot.articles) {
     if (article.localArticleId) {
       if (!readArticleContent(resolveArticleFiles(userId, article.localArticleId).article).article.trim()) {
         throw new Error("关联稿件不存在或不属于当前账号")
       }
     } else if (article.localArticleId === undefined) {
-      article.localArticleId = previous?.articles.find(item => item.id === article.id)?.localArticleId
-        || findArticleIdByTitle(userId, article.title)
+      const linked = previous?.articles.find(item => item.id === article.id)?.localArticleId
+      article.localArticleId = linked === undefined ? findArticleIdByTitle(userId, article.title) : linked
     }
   }
   const next = [snapshot, ...snapshots.filter(item => item !== previous)].slice(0, 24)

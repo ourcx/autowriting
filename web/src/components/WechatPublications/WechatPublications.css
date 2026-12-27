@@ -1,0 +1,14 @@
+.wechat-publications { background: var(--ui-surface, white); border: 1px solid var(--ui-divider); border-radius: var(--rounded-lg, 12px); padding: var(--ui-card-inset, 20px); min-width: 0; color: var(--ui-ink); }
+.wechat-publications header, .wechat-publications nav, .wp-search, .wp-meta, .wp-links { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; }
+.wechat-publications header { justify-content: space-between; }
+.wechat-publications h2 { margin: 0; font-size: 17px; }
+.wechat-publications p, .wechat-publications header span, .wp-meta, .wechat-publications dt { font-size: 13px; color: var(--ui-secondary); }
+.wp-row { padding: 14px 0; border-bottom: 1px solid var(--ui-divider); overflow-wrap: anywhere; }
+.wp-row h3 { font-size: 15px; margin: 0 0 5px; }
+.wp-row h3 a { color: inherit; }
+.wechat-publications dl { display: grid; grid-template-columns: repeat(6, 1fr); margin: 12px 0; gap: 8px; }
+.wechat-publications dd { font-variant-numeric: tabular-nums; margin: 3px 0 0; font-weight: 600; }
+.wp-links a, .wp-links button { color: var(--ui-action); text-align: left; }
+.wechat-publications nav { justify-content: center; margin-top: 12px; }
+.wp-search input { max-width: 26em; }
+@media (max-width: 640px) { .wechat-publications dl { grid-template-columns: repeat(3, 1fr); } .wechat-publications { padding: 14px; } }

@@ -23,6 +23,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts"
+import WechatPublications from "../../components/WechatPublications/WechatPublications"
 import Button from "../../components/Button/Button"
 import { Checkbox, Input, SelectField, Textarea } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
@@ -320,9 +321,8 @@ export default function TopicInsights() {
       if (response.agentInsight) setAgentInsight(response.agentInsight)
       setIndex(0)
       setError("")
-      toast.success(
-        `已同步 ${response.snapshot.articles.length} 篇文章和 ${response.snapshot.dashboard.daily.length} 天看板数据`,
-      )
+      if (response.snapshot.publications?.unavailable) toast.warn(response.state.message || "本次未能读取发表记录")
+      else toast.success(response.state.message || "已同步微信数据")
     } catch (caught) {
       const message = extractErrorMessage(caught, "自动采集失败，请前往账号页重新微信扫码。")
       await load()
@@ -397,6 +397,7 @@ export default function TopicInsights() {
     try {
       const saved = await importWechatAnalytics({
         ...snapshot,
+        publications: undefined,
         articles: snapshot.articles.map(item =>
           item.id === id ? { ...item, localArticleId: localArticleId || null } : item,
         ),
@@ -706,7 +707,7 @@ export default function TopicInsights() {
               <section className={`topic-kpi-bar${snapshot.fans || snapshot.interaction ? " is-extended" : ""}`} aria-label="核心表现指标">
                 <div className="topic-kpi-cell">
                   <span className="topic-kpi-label">
-                    {dailyMetrics.length ? "累计阅读" : "阅读中位数"}
+                    {dailyMetrics.length ? "每日阅读人数合计" : "阅读中位数"}
                   </span>
                   <strong className="topic-kpi-value">
                     {dailyMetrics.length
@@ -720,7 +721,7 @@ export default function TopicInsights() {
 
                 <div className="topic-kpi-cell">
                   <span className="topic-kpi-label">
-                    {dailyMetrics.length ? "分享次数" : "已采集文章"}
+                    {dailyMetrics.length ? "每日分享人数合计" : "已采集文章"}
                   </span>
                   <strong className="topic-kpi-value">
                     {dailyMetrics.length
@@ -732,7 +733,7 @@ export default function TopicInsights() {
 
                 <div className="topic-kpi-cell">
                   <span className="topic-kpi-label">
-                    {dailyMetrics.length ? "收藏次数" : "推荐流量占比"}
+                    {dailyMetrics.length ? "每日收藏人数合计" : "推荐流量占比"}
                   </span>
                   <strong className="topic-kpi-value">
                     {dailyMetrics.length ? dailyTotals.collectors.toLocaleString() : recommendPct}
@@ -752,16 +753,11 @@ export default function TopicInsights() {
                   </div>
                 )}
 
-                {snapshot.interaction && (
+                {snapshot.interaction?.likes !== undefined && (
                   <div className="topic-kpi-cell">
-                    <span className="topic-kpi-label">赞 / 在看 / 留言</span>
-                    <strong className="topic-kpi-value">
-                      {(snapshot.interaction.likes + snapshot.interaction.wows + snapshot.interaction.comments).toLocaleString()}
-                    </strong>
-                    <span className="topic-kpi-sub">
-                      赞 {snapshot.interaction.likes} · 在看 {snapshot.interaction.wows} · 留言 {snapshot.interaction.comments}
-                      {snapshot.accountMeta?.massSendLeft !== undefined ? ` · 今日剩 ${snapshot.accountMeta.massSendLeft} 次群发` : ""}
-                    </span>
+                    <span className="topic-kpi-label">期间点赞</span>
+                    <strong className="topic-kpi-value">{snapshot.interaction.likes.toLocaleString()}</strong>
+                    <span className="topic-kpi-sub">在看 {snapshot.interaction.wows ?? "—"} · 留言 {snapshot.interaction.comments ?? "—"}</span>
                   </div>
                 )}
               </section>
@@ -1094,6 +1090,7 @@ export default function TopicInsights() {
               </div>
 
               {/* ── Bottom Card: Historical Articles 4-Column Table ── */}
+              <WechatPublications key={`${snapshot.accountName}-${snapshot.collectedAt}`} snapshot={snapshot} />
               <section className="topic-card topic-history-card" aria-label="历史文章">
                 <div className="topic-history-head">
                   <h2 className="topic-card-title">历史文章</h2>

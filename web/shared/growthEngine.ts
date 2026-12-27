@@ -94,6 +94,8 @@ export interface DistilledRulesResult {
     reads: number
     shares: number
     shareRate: number
+    sharesReported?: boolean
+    shareRateReported?: boolean
     wordCount: number
   }>
   rules: DistilledRuleItem[]
@@ -126,6 +128,7 @@ export interface EvergreenCandidate {
   h2Count: number
   reads: number
   shares: number
+  sharesReported?: boolean
   score: number
   tier: "evergreen-star" | "refresh-ready" | "series-material"
   tierLabel: string
@@ -371,19 +374,21 @@ export function distillWinningRules(
       (acc, d) => ({ readers: acc.readers + d.readers, sharers: acc.sharers + d.sharers }),
       { readers: 0, sharers: 0 },
     )
-    const windowShareRate = dailyTotals.readers > 0
+    const avgShareRate = dailyTotals.readers > 0
       ? Number(((dailyTotals.sharers / dailyTotals.readers) * 100).toFixed(1))
       : 0
 
+    const publications = new Map(latestSnapshot.publications?.items.map(item => [item.id, item]))
     const enrichedTop = topSlice.map(item => {
       const local = (item.localArticleId ? localById.get(item.localArticleId) : undefined)
         || localByTitle.get(item.title.trim())
-      const estShares = windowShareRate > 0 ? Math.round((item.reads * windowShareRate) / 100) : 0
+      const publication = publications.get(item.id)
+      const shares = publication?.shares ?? null
       return {
         title: item.title,
         reads: item.reads,
-        shares: estShares,
-        shareRate: Number(item.shareOfReads.toFixed(1)),
+        shares,
+        shareRate: shares !== null && publication?.reads ? Number((shares * 100 / publication.reads).toFixed(1)) : null,
         wordCount: local?.wordCount || 0,
         h2Count: local?.h2Count || 0,
       }
@@ -392,9 +397,6 @@ export function distillWinningRules(
     const avgTitleLength = Math.round(
       enrichedTop.reduce((sum, item) => sum + Array.from(item.title).length, 0) / enrichedTop.length,
     )
-    const avgShareRate = windowShareRate > 0
-      ? windowShareRate
-      : Number((enrichedTop.reduce((sum, item) => sum + item.shareRate, 0) / enrichedTop.length).toFixed(1))
     const measuredWords = enrichedTop.map(i => i.wordCount).filter(w => w > 100)
     const avgWords = measuredWords.length
       ? Math.round(measuredWords.reduce((a, b) => a + b, 0) / measuredWords.length)
@@ -437,8 +439,8 @@ export function distillWinningRules(
         category: "opening",
         categoryLabel: "开头与传播",
         rule: "前 120 字用具体场景或关键数字直接抛核心判断，文内至少留 1 处可独立截图转发的金句引文或数据指标卡",
-        evidence: `高表现组平均分享率 ${avgShareRate}%，具备明确「金句/方法论」结构的文章二次传播显著更高`,
-        confidence: "high",
+        evidence: dailyTotals.readers ? `账号同期每日分享人数合计 ÷ 每日阅读人数合计为 ${avgShareRate}%。` : "本期尚无账号分享率数据。",
+        confidence: "medium",
       },
       {
         id: "rule-topic",
@@ -461,8 +463,10 @@ export function distillWinningRules(
       topTitles: enrichedTop.map(({ title, reads, shares, shareRate, wordCount }) => ({
         title,
         reads,
-        shares,
-        shareRate,
+        shares: shares ?? 0,
+        shareRate: shareRate ?? 0,
+        sharesReported: shares !== null,
+        shareRateReported: shareRate !== null,
         wordCount,
       })),
       rules,
@@ -508,6 +512,8 @@ export function distillWinningRules(
       reads: 0,
       shares: 0,
       shareRate: 0,
+      sharesReported: false,
+      shareRateReported: false,
       wordCount: a.wordCount,
     })),
     rules: [
@@ -571,23 +577,19 @@ export function rankEvergreenCandidates(
   snapshots: WechatAnalyticsSnapshot[],
   nowMs = Date.now(),
 ): EvergreenCandidate[] {
-  const metricsById = new Map<string, { reads: number; shares: number }>()
-  const metricsByTitle = new Map<string, { reads: number; shares: number }>()
+  const metricsById = new Map<string, { reads: number; shares: number | null }>()
+  const metricsByTitle = new Map<string, { reads: number; shares: number | null }>()
 
   for (const snap of snapshots) {
-    const totals = snap.dashboard.daily.reduce(
-      (acc, d) => ({ readers: acc.readers + d.readers, sharers: acc.sharers + d.sharers }),
-      { readers: 0, sharers: 0 },
-    )
-    const ratio = totals.readers > 0 ? totals.sharers / totals.readers : 0
+    const publications = new Map(snap.publications?.items.map(item => [item.id, item]))
     for (const art of snap.articles) {
-      const estShares = ratio > 0 ? Math.round(art.reads * ratio) : 0
+      const shares = publications.get(art.id)?.shares ?? null
       if (art.localArticleId && !metricsById.has(art.localArticleId)) {
-        metricsById.set(art.localArticleId, { reads: art.reads, shares: estShares })
+        metricsById.set(art.localArticleId, { reads: art.reads, shares })
       }
       const key = art.title.trim()
       if (key && !metricsByTitle.has(key)) {
-        metricsByTitle.set(key, { reads: art.reads, shares: estShares })
+        metricsByTitle.set(key, { reads: art.reads, shares: null })
       }
     }
   }
@@ -595,12 +597,12 @@ export function rankEvergreenCandidates(
   const candidates: EvergreenCandidate[] = []
   for (const art of localArticles) {
     if (art.wordCount < 150) continue
-    const stats = metricsById.get(art.id) || metricsByTitle.get(art.title.trim()) || { reads: 0, shares: 0 }
+    const stats = metricsById.get(art.id) || metricsByTitle.get(art.title.trim()) || { reads: 0, shares: null }
     const ts = Date.parse(art.updatedAt || art.createdAt)
     const ageDays = Number.isFinite(ts) ? Math.max(0, Math.floor((nowMs - ts) / 86400000)) : 0
 
     // 常青分：结合阅读/分享热度、文章厚度（字数/小节）与时间沉淀（>= 180 天重点翻新）
-    const trafficScore = Math.min(45, Math.round(Math.log10(stats.reads + 1) * 14 + Math.log10(stats.shares + 1) * 10))
+    const trafficScore = Math.min(45, Math.round(Math.log10(stats.reads + 1) * 14 + Math.log10((stats.shares ?? 0) + 1) * 10))
     const depthScore = Math.min(30, Math.round((art.wordCount / 2500) * 20 + Math.min(5, art.h2Count) * 2))
     const ageScore = ageDays >= 180 ? 25 : ageDays >= 60 ? 15 : ageDays >= 14 ? 8 : 4
     const score = Math.min(100, trafficScore + depthScore + ageScore)
@@ -619,7 +621,7 @@ export function rankEvergreenCandidates(
       tier = "refresh-ready"
       tierLabel = "可升级翻新"
       refreshReason = stats.reads > 0
-        ? `历史阅读 ${stats.reads.toLocaleString()} / 分享 ${stats.shares.toLocaleString()}，可延展进阶篇或做结构升级`
+        ? `历史阅读 ${stats.reads.toLocaleString()}${stats.shares === null ? "" : ` / 发表以来转发 ${stats.shares.toLocaleString()}`}，可延展进阶篇或做结构升级`
         : `距上次更新已 ${ageDays} 天，可结合近期新视角重写升级`
     }
 
@@ -630,7 +632,8 @@ export function rankEvergreenCandidates(
       wordCount: art.wordCount,
       h2Count: art.h2Count,
       reads: stats.reads,
-      shares: stats.shares,
+      shares: stats.shares ?? 0,
+      sharesReported: stats.shares !== null,
       score,
       tier,
       tierLabel,

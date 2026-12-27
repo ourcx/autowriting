@@ -570,7 +570,7 @@ export function EvergreenWorkshopPanel({
               const isSelected = selectedSet.has(candidate.id)
               const selectionFull = !isSelected && selectedIds.length >= MAX_SERIES_SELECTION
               const isRefreshingThis = refreshingArticleId === candidate.id
-              const hasMetrics = candidate.reads > 0 || candidate.shares > 0
+              const hasMetrics = candidate.reads > 0 || candidate.sharesReported
 
               return (
                 <li
@@ -609,10 +609,10 @@ export function EvergreenWorkshopPanel({
                             <Eye size={12} aria-hidden="true" />
                             {candidate.reads.toLocaleString()}
                           </span>
-                          <span className="gw-meta-item gw-meta-item--metric">
+                          {candidate.sharesReported && <span className="gw-meta-item gw-meta-item--metric" title="发表以来累计转发">
                             <Share2 size={12} aria-hidden="true" />
                             {candidate.shares.toLocaleString()}
-                          </span>
+                          </span>}
                         </>
                       )}
                     </div>
