@@ -2,6 +2,7 @@
  * apiHelpers.ts — 前端 API 请求公共工具函数
  * ============================================================ */
 
+import type { RadarAction, RadarPage, RadarStudy, RadarView } from "../../shared/radarLibrary"
 import axios, { AxiosError } from 'axios'
 import { browserArticleModel, browserCoverModel, browserEmbeddingModel, withBrowserModel } from './browserModel'
 import { AIConfig, aiRequestConfig, deepSeekKeyHeaders, loadGenCliPairingCode } from './aiConfig'
@@ -1511,6 +1512,7 @@ export async function fetchRadarPitches(): Promise<{
 }
 
 export async function scanRadarTopics(aiConfig?: Record<string, unknown>, useAgent = true): Promise<{
+  added?: number
   pitches: RadarPitchCard[]
   scannedAt: string
   fetchedCount: number
@@ -2010,4 +2012,17 @@ export async function suggestTitlesFromArticles(
     60000,
   )
   return response.data
+}
+
+
+export async function fetchRadarLibrary(view: RadarView, page: number) {
+  return (await axios.get<RadarPage>("/api/radar/library", { params: { view, page } })).data
+}
+
+export async function updateRadarLibrary(view: RadarView, ids: string[], action: RadarAction) {
+  await axios.post("/api/radar/library/action", { view, ids, action })
+}
+
+export async function researchRadarEntry(id: string, aiConfig: Record<string, unknown>) {
+  return (await axios.post<RadarStudy>("/api/radar/library/research", { id, aiConfig }, { timeout: 90000 })).data
 }

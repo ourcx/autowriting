@@ -398,7 +398,6 @@
 /* ── Hot Trends Toolbar & Feed ──────────────────────────────────────── */
 
 .trp-hot-stage,
-.trp-pitches-stage,
 .trp-search-stage {
   display: flex;
   flex-direction: column;
@@ -679,138 +678,6 @@
   align-self: center;
 }
 
-/* ── Pitches View (Grounded Real News Cards) ────────────────────────── */
-
-.trp-notice-bar {
-  padding: 10px 12px;
-  border-radius: var(--rounded-sm);
-  border: 1px solid #fde68a;
-  background: #fffbeb;
-  color: #92400e;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.trp-used-kw-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--color-muted);
-}
-
-.trp-used-kw-chip {
-  padding: 2px 8px;
-  border-radius: var(--rounded-pill);
-  background: var(--neutral-100);
-  color: var(--color-body-strong);
-  font-weight: 600;
-}
-
-.trp-pitch-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.trp-pitch-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 18px;
-  border: 1px solid var(--color-hairline-soft);
-  border-radius: var(--rounded-md);
-  background: var(--color-surface);
-  transition: border-color 140ms var(--ease-out);
-}
-
-.trp-pitch-card:hover {
-  border-color: var(--brand-200);
-}
-
-.trp-pitch-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.trp-pitch-main {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
-}
-
-.trp-pitch-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-
-.trp-pitch-index {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 20px;
-  border-radius: 4px;
-  background: var(--color-ink);
-  color: #ffffff;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.trp-angle-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: var(--rounded-xs);
-  background: var(--brand-50);
-  color: var(--brand-800);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.trp-origin-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--rounded-xs);
-  background: var(--neutral-100);
-  color: var(--color-body);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.trp-source-caption {
-  font-size: 12px;
-  color: var(--color-muted);
-}
-
-.trp-pitch-title {
-  margin: 2px 0 0;
-  font-size: 15.5px;
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--color-ink);
-}
-
-.trp-pitch-diff {
-  margin: 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--brand-600);
-  color: var(--color-body);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
 .trp-auto-controls {
   display: inline-flex;
   align-items: center;
@@ -828,163 +695,6 @@
   font-size: 12px;
 }
 
-.trp-agent-pill,
-.trp-rag-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--rounded-pill);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.trp-agent-pill {
-  background: var(--brand-50);
-  color: var(--brand-800);
-  border: 1px solid var(--brand-200);
-}
-
-.trp-rag-pill {
-  background: #eef2ff;
-  color: #3730a3;
-  border: 1px solid #c7d2fe;
-}
-
-.trp-pitch-rag {
-  margin: 4px 0 0;
-  padding: 6px 10px;
-  border-radius: var(--rounded-xs);
-  background: #f5f7ff;
-  border: 1px solid #dbe4ff;
-  color: #3730a3;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.trp-fit-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: var(--rounded-xs);
-  background: var(--neutral-100);
-  color: var(--color-body);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-.trp-fit-badge.is-fit-4,
-.trp-fit-badge.is-fit-5 {
-  background: var(--brand-600);
-  color: #ffffff;
-}
-
-.trp-funnel {
-  margin-left: auto;
-  color: var(--color-muted);
-  font-size: 12px;
-}
-
-.trp-pitch-facts {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 2px 0 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--brand-600);
-}
-
-.trp-pitch-fact-row {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.trp-pitch-fact-row dt {
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.trp-pitch-fact-row dd {
-  margin: 0;
-  color: var(--color-body);
-}
-
-.trp-pitch-fact-row ul {
-  margin: 0;
-  padding-left: 16px;
-}
-
-.trp-real-source-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  color: var(--brand-800);
-  font-size: 12px;
-  font-weight: 500;
-  text-decoration: none;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.trp-real-source-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.trp-create-btn {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 14px;
-  font-size: 12.5px;
-  flex-shrink: 0;
-}
-
-.trp-pitch-foot {
-  display: flex;
-  align-items: center;
-  padding-top: 4px;
-}
-
-.trp-materials-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-muted);
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.trp-materials-toggle:hover {
-  color: var(--color-ink);
-}
-
-.trp-materials-pre {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: var(--rounded-sm);
-  border: 1px solid var(--color-hairline-soft);
-  background: var(--neutral-50);
-  color: var(--color-body);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.trp-loading-box,
 .trp-empty-stage {
   display: flex;
   flex-direction: column;
@@ -1016,14 +726,20 @@
     width: 100%;
   }
 
-  .trp-trend-row,
-  .trp-pitch-top {
+  .trp-trend-row {
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .trp-trend-write-btn,
-  .trp-create-btn {
+  .trp-trend-write-btn {
     align-self: flex-start;
   }
 }
+
+.trp-config > .ui-collapse-trigger {
+  cursor: pointer;
+  color: var(--ui-secondary);
+  font-size: var(--ui-label-size);
+  line-height: 1.6;
+}
+.trp-config[data-state="open"] > .ui-collapse-trigger { margin-bottom: var(--ui-related-gap); }

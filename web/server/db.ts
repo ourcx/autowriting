@@ -192,6 +192,18 @@ db.exec(`
     updated_at   INTEGER NOT NULL DEFAULT 0
   );
 
+  CREATE TABLE IF NOT EXISTS radar_library (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    pitch TEXT NOT NULL,
+    research TEXT,
+    state TEXT NOT NULL DEFAULT 'ready' CHECK (state IN ('ready','saved','ignored','seen')),
+    created_at INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,
+    PRIMARY KEY(user_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS radar_library_view ON radar_library(user_id, state, changed_at DESC);
+
   CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,

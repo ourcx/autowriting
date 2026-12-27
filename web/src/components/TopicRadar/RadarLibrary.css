@@ -1,0 +1,41 @@
+.rd-library {
+  color: var(--ui-ink);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-leading);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.rd-evidence a { color: var(--ui-action); }
+.rd-nav, .rd-tabs, .rd-meta, .rd-tools, .rd-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--ui-group-gap); }
+.rd-summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.rd-summary:empty { display: none; }
+.rd-summary > :last-child:not(.rd-profile) { margin-left: auto; }
+.rd-tabs { gap: 4px; }
+.rd-profile, .rd-note, .rd-meta, .rd-empty { font-size: var(--ui-caption-size); color: var(--ui-secondary); }
+.rd-profile { min-width: 0; padding-top: 8px; }
+.rd-profile .ui-collapse-content { padding: 8px var(--ui-group-gap) 12px; background: var(--ui-canvas); border-radius: var(--rounded-sm); }
+.rd-library p { margin: 6px 0 0; max-width: 65em; }
+.rd-library .rd-empty { padding: 40px 12px; margin: auto; text-align: center; font-size: var(--ui-body-size); }
+.rd-item { display: flex; gap: var(--ui-group-gap); padding: var(--ui-card-inset) 0; }
+.rd-item + .rd-item { border-top: 1px solid var(--ui-divider); }
+.rd-item:last-child { padding-bottom: 0; }
+.rd-content { min-width: 0; flex: 1; color: var(--color-body-strong); }
+.rd-number { font-variant-numeric: tabular-nums; font-size: var(--ui-caption-size); color: var(--ui-secondary); }
+.rd-meta { gap: 4px 12px; }
+.rd-meta strong { font-weight: 600; color: var(--ui-action); }
+.rd-content h3 { margin: 6px 0; color: var(--ui-ink); font-size: var(--ui-heading-size); line-height: 1.45; font-weight: 650; }
+.rd-content b { margin-right: 10px; color: var(--ui-secondary); font-weight: 500; font-size: var(--ui-caption-size); }
+.rd-tools { margin-top: 12px; }
+.rd-create { margin-left: auto; }
+.rd-evidence { margin-top: 12px; padding: var(--ui-group-gap); background: var(--ui-canvas); border-radius: var(--rounded-sm); font-size: var(--ui-label-size); }
+.rd-evidence h4, .rd-evidence .ui-collapse-trigger, .rd-evidence section { margin: 16px 0 0; }
+.rd-evidence pre { white-space: pre-wrap; max-height: 320px; overflow: auto; font: inherit; }
+.rd-evidence blockquote { margin: 6px 0 0; padding-left: 12px; border-left: 2px solid var(--ui-divider); }
+.rd-pages { justify-content: center; margin: 12px 0; }
+@container (max-width: 550px) {
+  .rd-number { display: none; }
+  .rd-tabs { gap: 0; justify-content: space-between; width: 100%; }
+  .rd-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .rd-create { grid-column: 1 / -1; margin-left: 0; }
+  .rd-content p { font-size: var(--ui-label-size); }
+}

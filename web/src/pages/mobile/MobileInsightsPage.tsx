@@ -25,9 +25,8 @@ import {
   type HotTrendPlatform,
   type RadarFeedItem,
   type RadarPitchCard,
-  type RadarSource,
 } from "../../../shared/growthEngine"
-import { focusedRadarPitches } from "../../../shared/radarFocus"
+import RadarLibrary from "../../components/TopicRadar/RadarLibrary"
 import {
   rankWechatArticles,
   type WechatAnalyticsSnapshot,
@@ -41,7 +40,6 @@ import {
   extractErrorMessage,
   fetchRadarHotTrends,
   fetchRadarPitches,
-  fetchRadarSources,
   fetchWechatAnalytics,
   readRadarSourceUrl,
   saveArticle,
@@ -227,8 +225,6 @@ export default function MobileInsightsPage() {
   const [segment, setSegment] = useState<SegmentTab>(initialSegment)
 
   // ── 雷达与热榜状态 ──
-  const [sources, setSources] = useState<RadarSource[]>([])
-  const [pitches, setPitches] = useState<RadarPitchCard[]>([])
   const [scannedAt, setScannedAt] = useState<string | null>(null)
   const [scanNotice, setScanNotice] = useState<string | null>(null)
   const [loadingRadar, setLoadingRadar] = useState(true)
@@ -264,22 +260,16 @@ export default function MobileInsightsPage() {
     setLoadingRadar(true)
     setLoadingHot(true)
     try {
-      const [sourcesRes, pitchesRes, hotRes] = await Promise.allSettled([
-        fetchRadarSources(),
+      const [pitchesRes, hotRes] = await Promise.allSettled([
         fetchRadarPitches(),
         fetchRadarHotTrends({ refresh: forceRefreshHot }),
       ])
-
-      if (sourcesRes.status === "fulfilled") {
-        setSources(Array.isArray(sourcesRes.value.sources) ? sourcesRes.value.sources : [])
-      }
 
       if (pitchesRes.status === "fulfilled") {
         const res = pitchesRes.value
         const legacyRagCache = Boolean(res.ragUsedCount || res.ragReferences?.length)
         const clean = (legacyRagCache ? [] : Array.isArray(res.pitches) ? res.pitches : [])
           .filter(item => !isLegacyFakeRadarPitch(item) && !item.ragConnection)
-        setPitches(clean)
         setScannedAt(clean.length > 0 ? (res.scannedAt ?? null) : null)
         setScanNotice(res.notice || null)
       }
@@ -329,11 +319,10 @@ export default function MobileInsightsPage() {
       const res = await scanRadarTopics(aiPayload, true)
       const fresh = (Array.isArray(res.pitches) ? res.pitches : [])
         .filter(item => !isLegacyFakeRadarPitch(item) && !item.ragConnection)
-      setPitches(fresh)
       setScannedAt(res.scannedAt || new Date().toISOString())
       setScanNotice(res.notice || null)
       if (fresh.length > 0) {
-        toast.success(`已刷新 ${fresh.length} 个热点选题`)
+        toast.success(`选题库新增 ${res.added ?? fresh.length} 条`)
       } else {
         toast.warn(res.notice || "暂未抓到新的热点报道")
       }
@@ -443,11 +432,6 @@ export default function MobileInsightsPage() {
   const isHeaderRefreshing = segment === "radar"
     ? (loadingRadar || loadingHot || scanningRadar || searchingLive)
     : loadingAnalytics
-
-  const visiblePitches = useMemo(
-    () => focusedRadarPitches(pitches, sources),
-    [pitches, sources],
-  )
 
   const visibleHotItems = useMemo(
     () => (platformFilter === "all" ? hotItems : hotItems.filter(item => item.platform === platformFilter)),
@@ -670,10 +654,7 @@ export default function MobileInsightsPage() {
                 <div className="mi-section-head">
                   <div className="mi-section-title-group">
                     <Sparkles size={15} className="mi-accent-icon" aria-hidden="true" />
-                    <h2 className="mi-section-title">推荐选题</h2>
-                    {visiblePitches.length > 0 && (
-                      <span className="mi-count-badge">{visiblePitches.length}</span>
-                    )}
+                    <h2 className="mi-section-title">选题库</h2>
                   </div>
                   <Button
                     variant="secondary"
@@ -684,103 +665,12 @@ export default function MobileInsightsPage() {
                     {scanningRadar
                       ? <Loader2 size={13} className="mi-spin" aria-hidden="true" />
                       : <Sparkles size={13} aria-hidden="true" />}
-                    <span>{scanningRadar ? "抓取中…" : "抓取新线索"}</span>
+                    <span>{scanningRadar ? "抓取中…" : "寻找新选题"}</span>
                   </Button>
                 </div>
 
-                {scannedAt && (
-                  <p className="mi-sub-caption">
-                    更新于 {formatClockTime(scannedAt)}
-                    {scanNotice ? ` · ${scanNotice}` : ""}
-                  </p>
-                )}
-
-                {loadingRadar || scanningRadar ? (
-                  <div className="mi-state-card">
-                    <Loader2 size={20} className="mi-spin mi-accent-icon" aria-hidden="true" />
-                    <p className="mi-state-text">
-                      {scanningRadar ? "正在联网读取原文并提炼切入角度…" : "正在加载推荐选题…"}
-                    </p>
-                  </div>
-                ) : visiblePitches.length === 0 ? (
-                  <div className="mi-state-card">
-                    <Compass size={26} className="mi-muted-icon" aria-hidden="true" />
-                    <strong className="mi-state-title">还没有缓存的推荐选题</strong>
-                    <p className="mi-state-text">
-                      {scanNotice || "点击下方按钮，立即结合关注方向抓取一手报道并生成选题。"}
-                    </p>
-                    <Button
-                      variant="brand"
-                      className="mi-state-cta"
-                      disabled={scanningRadar}
-                      onClick={() => void handleScanTopics()}
-                    >
-                      <Sparkles size={15} aria-hidden="true" />
-                      <span>立即抓取热点选题</span>
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="mi-card-list">
-                    {visiblePitches.map(pitch => {
-                      const isCreating = creatingId === pitch.id
-                      const sourceHref = safeExternalUrl(pitch.sourceUrl)
-                      const angleDesc = pitch.event || pitch.readerQuestion || pitch.differentiation
-                      return (
-                        <article key={pitch.id} className="mi-pitch-card">
-                          <div className="mi-pitch-meta">
-                            <span className="mi-source-pill">{pitch.sourceName}</span>
-                            {pitch.angle && (
-                              <span className="mi-angle-pill">{pitch.angle}</span>
-                            )}
-                            {typeof pitch.fitScore === "number" && (
-                              <span className={`mi-fit-pill ${pitch.fitScore >= 4 ? "is-high" : ""}`}>
-                                契合 {pitch.fitScore}/5
-                              </span>
-                            )}
-                            <span className="mi-time-label">
-                              <Clock size={11} aria-hidden="true" />
-                              {formatPublishedLabel(pitch.publishedAt || pitch.generatedAt)}
-                            </span>
-                          </div>
-
-                          <h3 className="mi-pitch-title">{pitch.title}</h3>
-
-                          {angleDesc && (
-                            <p className="mi-pitch-angle">{angleDesc}</p>
-                          )}
-
-                          {pitch.fitReason && (
-                            <p className="mi-pitch-reason">切入建议：{pitch.fitReason}</p>
-                          )}
-
-                          {sourceHref && (
-                            <a
-                              href={sourceHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mi-source-link"
-                            >
-                              原文：{pitch.sourceTitle || pitch.sourceName}
-                              <ExternalLink size={12} aria-hidden="true" />
-                            </a>
-                          )}
-
-                          <Button
-                            variant="brand"
-                            className="mi-pitch-cta"
-                            disabled={Boolean(creatingId)}
-                            onClick={() => void handleCreateArticleFromPitch(pitch.id, pitch)}
-                          >
-                            {isCreating
-                              ? <Loader2 size={16} className="mi-spin" aria-hidden="true" />
-                              : <PenLine size={16} aria-hidden="true" />}
-                            <span>{isCreating ? "正在准备素材建稿…" : "一键建稿写作"}</span>
-                          </Button>
-                        </article>
-                      )
-                    })}
-                  </div>
-                )}
+                <RadarLibrary revision={String(scannedAt) + loadingRadar} scanning={scanningRadar}
+                  notice={scanNotice} creatingId={creatingId} onCreate={handleCreateArticleFromPitch} />
               </section>
             )}
 

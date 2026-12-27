@@ -1,4 +1,5 @@
 import crypto from "node:crypto"
+import { rateLimit } from "express-rate-limit"
 import { Router } from "express"
 import { z } from "zod"
 import { authMiddleware } from "../authMiddleware.ts"
@@ -31,6 +32,13 @@ import {
   saveSources,
   scoreHotTrendMatch,
 } from "../radarService.ts"
+
+import type { AuthedRequest } from "../types.ts"
+import { radarViews } from "../../shared/radarLibrary.ts"
+import { applyRadarAction, findRadarEntry, readRadarPage, saveStudy, seedRadar } from "../radarLibrary.ts"
+import { investigate } from "../radarStudy.ts"
+import { hasArticleApiKey } from "../utils/providerKeys.ts"
+import { createArticleModel } from "../utils/index.ts"
 
 const router = Router()
 router.use(authMiddleware)
@@ -299,6 +307,68 @@ router.delete("/sources/:id", (req, res) => {
   const next = current.filter(item => item.id !== targetId)
   saveSources(req.user.id, next)
   res.json({ success: true, remaining: next.length })
+})
+
+const viewSchema = z.enum(radarViews)
+const libraryQuery = z.object({ view: viewSchema, page: z.coerce.number().int().min(0).max(100000).default(0) }).strict()
+const actionSchema = z.object({
+  view: viewSchema, ids: z.array(z.string().uuid()).min(1).max(6),
+  action: z.enum(["next", "save", "ignore", "restore"]),
+}).strict()
+const researchSchema = z.object({ id: z.string().uuid(), aiConfig: z.record(z.string(), z.unknown()).optional() }).strict()
+const studying = new Set<string>()
+
+router.get("/library", (req, res) => {
+  const input = libraryQuery.safeParse(req.query)
+  if (!input.success) return res.status(400).json({ error: "选题列表参数不正确" })
+  const userId = (req as AuthedRequest).user!.id
+  seedRadar(userId, () => loadSavedPitches(userId).pitches)
+  res.json(readRadarPage(userId, input.data.view, input.data.page, loadSources(userId)))
+})
+
+router.post("/library/action", (req, res) => {
+  const input = actionSchema.safeParse(req.body)
+  if (!input.success) return res.status(400).json({ error: "选题操作参数不正确" })
+  const { ids, view, action } = input.data
+  if (new Set(ids).size !== ids.length || (action === "next" ? view !== "ready" : ids.length !== 1)) {
+    return res.status(400).json({ error: "请重新选择选题" })
+  }
+  if (!applyRadarAction((req as AuthedRequest).user!.id, ids, view, action)) return res.status(409).json({ error: "选题列表已更新，请重新查看" })
+  res.json({ success: true })
+})
+
+// 深挖一次会检索两次并读取多篇文章，按登录账号限流，避免占用同一网络下其他作者的写作额度。
+const researchLimit = rateLimit({
+  windowMs: 15 * 60_000, limit: 12, keyGenerator: req => (req as AuthedRequest).user!.id,
+  standardHeaders: "draft-8", legacyHeaders: false, message: { error: "深挖次数较多，请稍后再试" },
+})
+router.post("/library/research", researchLimit, async (req, res) => {
+  const input = researchSchema.safeParse(req.body)
+  if (!input.success) return res.status(400).json({ error: "请选择要深挖的选题" })
+  const { id, aiConfig } = input.data
+  const userId = (req as AuthedRequest).user!.id
+  const entry = findRadarEntry(userId, id)
+  if (!entry) return res.status(404).json({ error: "找不到该选题" })
+  if (studying.has(userId)) return res.status(409).json({ error: "正在调查另一条选题，请稍后再试" })
+  studying.add(userId)
+  try {
+    const cfg = resolveEffectiveAIConfig({ userId, role: (req as AuthedRequest).user!.role, requestConfig: aiConfig })
+    const web = createWritingWebResearch(cfg)
+    if (!web.search) return res.status(400).json({ error: "请先配置联网搜索" })
+    const study = await investigate(entry.pitch, web, hasArticleApiKey(cfg) ? async prompt => {
+      const { complete } = createArticleModel(cfg)
+      const reply = await complete({ messages: [{ role: "user", content: prompt }], temperature: 0.2, stream: false }, 1, 35000)
+      return String(reply.data.choices?.[0]?.message?.content || "")
+    } : undefined)
+    if (!study) return res.status(422).json({ error: "没有找到额外的相关资料，原有素材已保留" })
+    if (!saveStudy(userId, id, study)) return res.status(404).json({ error: "该选题已不存在" })
+    res.json(study)
+  } catch {
+    logger.warn("TOPIC_RADAR", "选题深挖失败", { userId })
+    res.status(502).json({ error: "暂时无法完成调查，原有素材已保留" })
+  } finally {
+    studying.delete(userId)
+  }
 })
 
 router.get("/pitches", (req, res) => {

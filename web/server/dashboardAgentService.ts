@@ -12,7 +12,8 @@ import {
   getDecryptedWechatSessionCookies,
   listActiveWechatSessionUserIds,
 } from "./wechatSessionStore.ts"
-import { listRadarAutoDueUserIds, loadSavedPitches, runRadarScanForUser } from "./radarService.ts"
+import { readRadarPage, seedRadar } from "./radarLibrary.ts"
+import { listRadarAutoDueUserIds, loadSources, loadSavedPitches, runRadarScanForUser } from "./radarService.ts"
 import { rankWechatArticles, type WechatAnalyticsSnapshot } from "../shared/wechatAnalytics.ts"
 import {
   DASHBOARD_INSIGHT_VERSION,
@@ -182,7 +183,8 @@ export async function generateDashboardAgentInsight(params: {
   // 推荐选题只从选题雷达的新线索里挑，不改写已发文章。
   let radarCandidates: RadarTopicCandidate[] = []
   try {
-    radarCandidates = loadSavedPitches(userId).pitches
+    seedRadar(userId, () => loadSavedPitches(userId).pitches)
+    radarCandidates = readRadarPage(userId, "ready", 0, loadSources(userId)).entries.map(entry => entry.pitch)
       .filter(pitch => pitch.sourceUrl && !publishedTitles.has(pitch.title.trim()))
       .slice(0, 10)
       .map(pitch => ({

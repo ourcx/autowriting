@@ -66,6 +66,9 @@ export interface RadarPitchCard {
   fitScore?: number
   /** 为什么适合（或不太适合）这个账号。 */
   fitReason?: string
+  increment?: string
+  gap?: string
+  relatedTitle?: string
 }
 
 export interface DistilledRuleItem {

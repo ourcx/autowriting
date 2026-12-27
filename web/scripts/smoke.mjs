@@ -103,6 +103,22 @@ process.on('SIGINT', stopServer)
 process.on('SIGTERM', stopServer)
 process.on('exit', stopServer)
 
+async function checkRadarLibrary(authHeaders) {
+  const library = await fetch(`${BASE}/api/radar/library?view=ready`, { headers: authHeaders })
+  if (!library.ok || !Array.isArray((await library.json()).entries)) throw new Error('选题库返回异常')
+  for (const action of ['action', 'research']) {
+    const url = `${BASE}/api/radar/library/${action}`
+    const unauth = await fetch(url, { method: 'POST' })
+    if (unauth.status !== 401) throw new Error('未登录不能操作选题库')
+    const invalid = await fetch(url, { method: 'POST', headers: authHeaders, body: JSON.stringify({ userId: 'other' }) })
+    if (invalid.status !== 400) throw new Error('拒绝非法选题参数')
+    const id = '3a84058f-1305-45da-9910-76f02f80bc35'
+    const missing = await fetch(url, { method: 'POST', headers: authHeaders,
+      body: JSON.stringify(action === 'research' ? { id } : { ids: [id], view: 'ready', action: 'save' }) })
+    if (missing.status !== (action === 'research' ? 404 : 409)) throw new Error(`选题库不能操作未知记录 ${action} status=${missing.status}`)
+  }
+}
+
 const cases = []
 
 cases.push({
@@ -115,6 +131,8 @@ cases.push({
     const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin123' }) })
     const { token: localToken } = await login.json()
     const headers = { Authorization: `Bearer ${localToken}`, 'Content-Type': 'application/json' }
+    // 深挖使用独立的高成本限流，先校验鉴权和用户隔离，避免被后续生成测试占满配额。
+    await checkRadarLibrary(headers)
     const appStatus = await (await fetch(`${BASE}/api/config/status`)).json()
     if (appStatus.deepseekReady !== false) throw new Error('AI config must report DeepSeek as disabled')
     const status = await fetch(`${BASE}/api/deepseek/status`, { headers })
@@ -1366,7 +1384,7 @@ cases.push({
 cases.push({
   name: '增长飞轮：数据反哺写作资产、选题雷达 SSRF 防护与常青扫描',
   run: async () => {
-    for (const ep of ['/api/radar/sources', '/api/radar/evergreen', '/api/radar/hot']) {
+    for (const ep of ['/api/radar/library', '/api/radar/sources', '/api/radar/evergreen', '/api/radar/hot']) {
       const unauth = await fetch(`${BASE}${ep}`)
       if (unauth.status !== 401) throw new Error(`未登录 ${ep} 期望 401，实际 ${unauth.status}`)
     }

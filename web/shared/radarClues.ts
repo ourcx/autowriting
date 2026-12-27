@@ -215,6 +215,7 @@ export function buildRadarAgentPrompt(input: {
   audience?: string
   persona?: string
   keywords: string[]
+  coverage?: string[]
   recentTitles?: string[]
   interests?: string[]
   existingTitles: string[]
@@ -236,6 +237,7 @@ export function buildRadarAgentPrompt(input: {
     input.persona ? `- 账号定位：${input.persona}` : null,
     input.audience ? `- 目标读者：${input.audience}` : null,
     input.keywords.length ? `- 关注方向：${input.keywords.join("、")}` : null,
+    input.coverage?.length ? `- 旧稿涉及的方向（仅用于判断读者需求和避重，不是本次报道证据）：${input.coverage.join("；")}` : null,
     input.recentTitles?.length ? `- 近期推荐过的选题（仅供避重）：${input.recentTitles.slice(0, 10).join("；")}。不要换个标题重复回答同一个问题。` : null,
     input.interests?.length ? `- 历史文章常涉及：${input.interests.join("、")}。仅用于判断读者需求，不可当作报道事实。指出新报道具体解决了什么新问题，同类报道要区分增量。` : null,
     topArticles.length
@@ -248,6 +250,7 @@ export function buildRadarAgentPrompt(input: {
     "- title：<=26 字，讲清具体的事和你的观点。标题里的数字必须来自原文。不要套路标题，不要 emoji。",
     "- angle：<=8 字的切入角度。",
     "- readerQuestion：读者看到这件事最想弄明白的一个问题，文章就回答它，<=40 字。",
+    "- increment：新报道具体新增了什么可查证的变化，区别于已有话题，不能确定就留空。gap：动笔前最需要补证的具体问题。relatedTitle：只有确实相关才逐字引用一篇已提供的历史标题，否则留空。不能从旧标题推断作者立场、经历或读者需求已得到验证。",
     "- fitScore：1-5，这条选题对这个号值不值得做。看三点：这个号的读者会不会关心；和高阅读文章是不是同一类读者需求；这个号有没有别人没有的角度（比如身在本校、能拿到一手信息）。泛泛的大新闻、和读者生活无关的给 1-2。",
     "- fitReason：<=50 字，直接说为什么适合或不适合，能对上哪篇高阅读文章就点名。",
     `- 不要和这些已发标题重复：${input.existingTitles.slice(0, 30).join("；") || "暂无"}`,
@@ -257,7 +260,7 @@ export function buildRadarAgentPrompt(input: {
     digest,
     "",
     "只输出 JSON 数组，不要代码块。每条线索一项，按序号：",
-    '[{"sourceIndex":1,"event":"","facts":[{"text":"","quote":""}],"title":"","angle":"","readerQuestion":"","fitScore":3,"fitReason":""}]',
+    '[{"sourceIndex":1,"event":"","facts":[{"text":"","quote":""}],"title":"","angle":"","readerQuestion":"","fitScore":3,"fitReason":"","increment":"","gap":"","relatedTitle":""}]',
   ].filter((line): line is string => line !== null).join("\n")
 }
 
@@ -277,6 +280,7 @@ function str(value: unknown, max: number): string {
 export function parseRadarAgentReply(input: {
   rawText: string
   clues: ReadRadarClue[]
+  historyTitles?: Set<string>
   existingTitles: Set<string>
   limit?: number
   now?: string
@@ -312,6 +316,9 @@ export function parseRadarAgentReply(input: {
     const rawFit = typeof item.fitScore === "number" ? Math.round(item.fitScore) : NaN
     const fitScore = Number.isFinite(rawFit) ? Math.min(5, Math.max(1, rawFit)) : undefined
     const fitReason = str(item.fitReason, 100)
+    const increment = str(item.increment, 100)
+    const gap = str(item.gap, 100)
+    const relatedTitle = str(item.relatedTitle, 120)
     const facts = Array.isArray(item.facts)
       ? item.facts.flatMap(fact => {
         if (!fact || typeof fact !== "object" || Array.isArray(fact)) return []
@@ -370,6 +377,9 @@ export function parseRadarAgentReply(input: {
       agentAnalyzed: true,
       bodyRead: isBodyRead(clue),
       event,
+      ...(increment && facts.length && numbersGroundedInBody(increment, source) ? { increment } : {}),
+      ...(gap ? { gap } : {}),
+      ...(relatedTitle && input.historyTitles?.has(relatedTitle) ? { relatedTitle } : {}),
       keyFacts: facts.map(fact => fact.text),
       readerQuestion,
       ...(fitScore !== undefined ? { fitScore } : {}),

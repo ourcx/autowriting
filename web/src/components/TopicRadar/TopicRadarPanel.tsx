@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import {
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
   ExternalLink,
-  FileText,
   Flame,
   Hash,
   Loader2,
@@ -28,7 +25,7 @@ import {
 } from "../../../shared/growthEngine"
 import { aiRequestConfig, loadAIConfig } from "../../utils/aiConfig"
 import { trackEvent } from "../../utils/analytics"
-import { focusedRadarPitches } from "../../../shared/radarFocus"
+import RadarLibrary from "./RadarLibrary"
 import {
   addRadarSource,
   deleteRadarSource,
@@ -40,10 +37,9 @@ import {
   searchRadarLive,
   updateRadarAutoConfig,
   type RadarAutoConfig,
-  type RadarFunnel,
 } from "../../utils/apiHelpers"
 import Button from "../Button/Button"
-import { Checkbox, Input, SelectField } from "../FormControls/FormControls"
+import { Collapse, Checkbox, Input, SelectField } from "../FormControls/FormControls"
 import { toast } from "../Toast/Toast"
 import "./TopicRadarPanel.css"
 
@@ -209,20 +205,14 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   const [searchWebAvailable, setSearchWebAvailable] = useState(true)
 
   // 视图 B：仅依据外部真实线索分析，不检索知识库旧稿。
-  const [pitches, setPitches] = useState<RadarPitchCard[]>([])
   const [scannedAt, setScannedAt] = useState<string | null>(null)
-  const [fetchedCount, setFetchedCount] = useState(0)
-  const [usedKeywords, setUsedKeywords] = useState<string[]>([])
   const [scanNotice, setScanNotice] = useState<string | null>(null)
-  const [agentAnalyzed, setAgentAnalyzed] = useState(false)
-  const [funnel, setFunnel] = useState<RadarFunnel | null>(null)
   const [autoConfig, setAutoConfig] = useState<RadarAutoConfig>({
-    enabled: true,
+    enabled: false,
     intervalMinutes: 60,
     autoAgentAnalyze: true,
   })
   const [scanning, setScanning] = useState(false)
-  const [expandedMaterials, setExpandedMaterials] = useState<Record<string, boolean>>({})
 
   const [creatingId, setCreatingId] = useState<string | null>(null)
 
@@ -253,21 +243,11 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
       const res = await scanRadarTopics(aiPayload, autoConfig.autoAgentAnalyze)
       if (version !== sourceVersion.current) return
       const nextPitches = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
-      setPitches(nextPitches)
       setScannedAt(res.scannedAt || new Date().toISOString())
-      setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : nextPitches.length)
-      setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
-      setAgentAnalyzed(Boolean(res.agentAnalyzed))
-      setFunnel(res.funnel || null)
       setScanNotice(res.notice || null)
-      setExpandedMaterials({})
       if (!options.silent) {
         if (nextPitches.length > 0) {
-          toast.success(
-            res.agentAnalyzed
-              ? `读了 ${res.funnel?.read ?? nextPitches.length} 篇原文，提炼出 ${nextPitches.length} 个选题`
-              : `读到 ${nextPitches.length} 篇原文报道`,
-          )
+          toast.success(`选题库新增 ${res.added ?? nextPitches.length} 条`)
         } else {
           toast.warn(res.notice || "没有读到相关报道的原文")
         }
@@ -295,8 +275,8 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
     let active = true
     const init = async () => {
       try {
-        const [sourcesResult, pitchesResult, hotResult] = await Promise.allSettled([
-          fetchRadarSources(), fetchRadarPitches(), fetchRadarHotTrends(),
+        const [sourcesResult, pitchesResult] = await Promise.allSettled([
+          fetchRadarSources(), fetchRadarPitches(),
         ])
         if (!active) return
         if (sourcesResult.status !== "fulfilled" || pitchesResult.status !== "fulfilled") {
@@ -311,13 +291,8 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         const legacyRagCache = Boolean(pitchesRes.ragUsedCount || pitchesRes.ragReferences?.length)
         const cleanPitches = (legacyRagCache ? [] : Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
           .filter(item => !isLegacyFakeRadarPitch(item) && !item.ragConnection)
-        setPitches(cleanPitches)
         const nextScannedAt = cleanPitches.length > 0 ? (pitchesRes.scannedAt ?? null) : null
         setScannedAt(nextScannedAt)
-        setFetchedCount(cleanPitches.length > 0 && typeof pitchesRes.fetchedCount === "number" ? pitchesRes.fetchedCount : 0)
-        setUsedKeywords(Array.isArray(pitchesRes.usedKeywords) ? pitchesRes.usedKeywords : [])
-        setAgentAnalyzed(Boolean(pitchesRes.agentAnalyzed))
-        setFunnel(pitchesRes.funnel || null)
         setScanNotice(pitchesRes.notice || null)
         if (pitchesRes.autoConfig) {
           setAutoConfig(pitchesRes.autoConfig)
@@ -333,16 +308,10 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               pitchesRes.autoConfig.autoAgentAnalyze,
             ).then(res => {
               if (!active || version !== sourceVersion.current) return
-              const fresh = (Array.isArray(res.pitches) ? res.pitches : []).filter(p => !isLegacyFakeRadarPitch(p))
-              setPitches(fresh)
               setScannedAt(res.scannedAt || new Date().toISOString())
-              setFetchedCount(typeof res.fetchedCount === "number" ? res.fetchedCount : fresh.length)
-              setUsedKeywords(Array.isArray(res.usedKeywords) ? res.usedKeywords : [])
-              setAgentAnalyzed(Boolean(res.agentAnalyzed))
-              setFunnel(res.funnel || null)
               setScanNotice(res.notice || null)
             }).catch(error => {
-              if (active && version === sourceVersion.current) setScanNotice(extractErrorMessage(error, "自动检索失败，请点击联网抓真料重试"))
+              if (active && version === sourceVersion.current) setScanNotice(extractErrorMessage(error, "自动检索失败，请点击寻找新选题重试"))
             }).finally(() => {
               scanInFlight.current = false
               if (active) setScanning(false)
@@ -350,23 +319,18 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
           }
         }
 
-        if (hotResult.status === "fulfilled") {
-          setHotItems(Array.isArray(hotResult.value.items) ? hotResult.value.items : [])
-          setHotUpdatedAt(hotResult.value.updatedAt || null)
-        }
       } catch (error: unknown) {
         if (!active) return
         setScanNotice(extractErrorMessage(error, "加载选题雷达失败"))
         toast.error(extractErrorMessage(error, "加载选题雷达失败"))
-      } finally {
-        if (active) setLoadingHot(false)
       }
     }
     void init()
+    void loadHotTrends()
     return () => {
       active = false
     }
-  }, [])
+  }, [loadHotTrends])
 
   // 页面内定时自动刷新热榜与 Dashy Agent 选题分析
   useEffect(() => {
@@ -381,12 +345,9 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
 
   const invalidatePitches = () => {
     sourceVersion.current += 1
-    setPitches([])
     setScannedAt(null)
-    setUsedKeywords([])
-    setFunnel(null)
     setRightView("pitches")
-    setScanNotice("关注词已更新，请点击「联网抓真料」获取新的相关选题")
+    setScanNotice("关注词已更新，请点击「寻找新选题」获取新的相关选题")
   }
 
   const handleAddKeyword = async (event: FormEvent<HTMLFormElement>) => {
@@ -540,12 +501,12 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
   const visibleHotItems = platformFilter === "all"
     ? hotItems
     : hotItems.filter(item => item.platform === platformFilter)
-  const visiblePitches = focusedRadarPitches(pitches, sources)
 
   return (
     <section className="trp-root" aria-label="实时热点与选题雷达">
       <div className="trp-layout">
         {/* ── 顶部横向栏：关注词与自动 Agent 抓取配置（单栏流式布局） ── */}
+        <Collapse className="trp-config" label={`关注词与订阅 · ${sources.length} · ${autoConfig.enabled ? "已开启定时检索" : "手动检索"}`}>
         <section className="trp-panel trp-sources-panel" aria-label="关注词与自动抓取管理">
           <div className="trp-sources-top-row">
             <div className="trp-panel-title-wrap">
@@ -591,7 +552,7 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                   checked={autoConfig.enabled}
                   onCheckedChange={checked => void handleUpdateAutoConfig({ enabled: checked })}
                 >
-                  自动抓取 + dsh Agent 分析
+                  定时寻找新选题
                 </Checkbox>
                 <SelectField
                   aria-label="自动抓取频率"
@@ -712,11 +673,23 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
             </div>
           )}
         </section>
+        </Collapse>
 
-        {/* ── 下方全宽主面板：实时热榜 / 联网实搜 / Dashy Agent 关键词选题 ── */}
+        {/* ── 下方全宽主面板：实时热榜 / 联网实搜 / Dashy Agent 选题库 ── */}
         <div className="trp-panel trp-work-panel">
           <div className="trp-work-head">
             <div className="trp-view-switch" role="tablist" aria-label="热点视图切换">
+              <Button
+                variant="plain"
+                type="button"
+                role="tab"
+                aria-selected={rightView === "pitches"}
+                className={`trp-view-tab ${rightView === "pitches" ? "is-active" : ""}`}
+                onClick={() => setRightView("pitches")}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                选题库
+              </Button>
               <Button
                 variant="plain"
                 type="button"
@@ -727,18 +700,6 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               >
                 <Flame size={14} aria-hidden="true" />
                 全网实时热榜
-              </Button>
-              <Button
-                variant="plain"
-                type="button"
-                role="tab"
-                aria-selected={rightView === "pitches"}
-                className={`trp-view-tab ${rightView === "pitches" ? "is-active" : ""}`}
-                onClick={() => setRightView("pitches")}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                关键词选题
-                {visiblePitches.length > 0 && <span className="trp-view-badge">{visiblePitches.length}</span>}
               </Button>
             </div>
 
@@ -768,20 +729,19 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
                     <span className="trp-time-stamp">
                       <Clock size={12} aria-hidden="true" />
                       {formatClockTime(scannedAt)}
-                      {fetchedCount > 0 ? ` · 搜到 ${fetchedCount} 条` : ""}
                     </span>
                   )}
                   <Button
                     variant="brand"
                     type="button"
                     className="trp-head-btn"
-                    disabled={scanning || loadingHot}
+                    disabled={scanning}
                     onClick={() => void handleScanPitches()}
                   >
                     {scanning
                       ? <Loader2 size={13} className="trp-spin" aria-hidden="true" />
                       : <Sparkles size={13} aria-hidden="true" />}
-                    {scanning ? "抓取分析中…" : "联网抓真料"}
+                    {scanning ? "寻找中…" : "寻找新选题"}
                   </Button>
                 </>
               )}
@@ -975,156 +935,8 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
               )}
             </div>
           ) : (
-            /* ── 视图 B：基于真实新闻线索的关键词选题 ── */
-            <div className="trp-pitches-stage">
-              {scanNotice && <div className="trp-notice-bar">{scanNotice}</div>}
-
-              {scanning || loadingHot ? (
-                <div className="trp-loading-box">
-                  <Loader2 size={18} className="trp-spin" aria-hidden="true" />
-                  <span>正在搜索关注词、逐篇读原文，再从正文里提炼选题，大约需要 30–60 秒…</span>
-                </div>
-              ) : visiblePitches.length === 0 ? (
-                <div className="trp-empty-stage">
-                  <p>
-                    {sources.length > 0
-                      ? `会搜索「${sources.slice(0, 4).map(s => s.name).join("、")}」的相关报道，逐篇读原文后整理成选题。`
-                      : "先在上方添加 2–3 个关注词，再开始抓取。"}
-                  </p>
-                  <Button variant="brand" type="button" onClick={() => void handleScanPitches()}>
-                    <Sparkles size={14} aria-hidden="true" />
-                    立即联网抓真料
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="trp-used-kw-bar">
-                    {usedKeywords.length > 0 && <span>检索词：</span>}
-                    {usedKeywords.map(kw => (
-                      <span key={kw} className="trp-used-kw-chip">{kw}</span>
-                    ))}
-                    {funnel && (
-                      <span className="trp-funnel">
-                        共 {funnel.found} 条 · 读到原文 {funnel.read} 篇 · {agentAnalyzed ? `AI 提炼 ${funnel.pitched} 个` : "未经 AI 提炼"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="trp-pitch-list">
-                    {visiblePitches.map((pitch, index) => {
-                      const isExpanded = Boolean(expandedMaterials[pitch.id])
-                      const isCreating = creatingId === pitch.id
-                      const sourceHref = safeExternalUrl(pitch.sourceUrl)
-                      const publishedDay = pitch.publishedAt && !Number.isNaN(Date.parse(pitch.publishedAt))
-                        ? new Date(pitch.publishedAt).toLocaleDateString("zh-CN")
-                        : ""
-                      const isPitch = Boolean(pitch.agentAnalyzed)
-
-                      return (
-                        <article key={pitch.id} className="trp-pitch-card">
-                          <div className="trp-pitch-top">
-                            <div className="trp-pitch-main">
-                              <div className="trp-pitch-meta-row">
-                                <span className="trp-pitch-index">{String(index + 1).padStart(2, "0")}</span>
-                                {isPitch && typeof pitch.fitScore === "number" && (
-                                  <span className={`trp-fit-badge is-fit-${pitch.fitScore}`} title="和你账号的契合度">
-                                    {pitch.fitScore >= 4 ? "值得做" : pitch.fitScore === 3 ? "可以做" : "不太对口"} · {pitch.fitScore}/5
-                                  </span>
-                                )}
-                                {isPitch
-                                  ? <span className="trp-angle-badge">{pitch.angle}</span>
-                                  : <span className="trp-origin-tag">{pitch.bodyRead === false ? "搜索摘要 · 未提炼" : "原文报道 · 未提炼"}</span>}
-                                <span className="trp-source-caption">
-                                  {pitch.sourceName}{publishedDay ? ` · ${publishedDay}` : " · 原文未标日期"}
-                                </span>
-                              </div>
-                              <h4 className="trp-pitch-title">{pitch.title}</h4>
-
-                              {isPitch ? (
-                                <dl className="trp-pitch-facts">
-                                  {pitch.event && (
-                                    <div className="trp-pitch-fact-row">
-                                      <dt>发生了什么</dt>
-                                      <dd>{pitch.event}</dd>
-                                    </div>
-                                  )}
-                                  {pitch.fitReason && (
-                                    <div className="trp-pitch-fact-row">
-                                      <dt>适合你吗</dt>
-                                      <dd>{pitch.fitReason}</dd>
-                                    </div>
-                                  )}
-                                  {pitch.readerQuestion && (
-                                    <div className="trp-pitch-fact-row">
-                                      <dt>文章回答</dt>
-                                      <dd>{pitch.readerQuestion}</dd>
-                                    </div>
-                                  )}
-                                  {pitch.keyFacts && pitch.keyFacts.length > 0 && (
-                                    <div className="trp-pitch-fact-row">
-                                      <dt>原文事实</dt>
-                                      <dd>
-                                        <ul>
-                                          {pitch.keyFacts.map(fact => <li key={fact}>{fact}</li>)}
-                                        </ul>
-                                      </dd>
-                                    </div>
-                                  )}
-                                </dl>
-                              ) : (
-                                <p className="trp-pitch-diff">{pitch.event || pitch.differentiation}</p>
-                              )}
-
-                              {sourceHref && (
-                                <a
-                                  href={sourceHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="trp-real-source-link"
-                                >
-                                  原文：{pitch.sourceTitle}
-                                  <ExternalLink size={11} aria-hidden="true" />
-                                </a>
-                              )}
-                            </div>
-
-                            <Button
-                              variant="brand"
-                              type="button"
-                              className="trp-create-btn"
-                              disabled={Boolean(creatingId)}
-                              onClick={() => void handleCreate(pitch.id, pitch)}
-                            >
-                              {isCreating
-                                ? <Loader2 size={13} className="trp-spin" aria-hidden="true" />
-                                : <PenLine size={13} aria-hidden="true" />}
-                              {isCreating ? "建稿中…" : "带原文建稿"}
-                            </Button>
-                          </div>
-
-                          <div className="trp-pitch-foot">
-                            <Button
-                              variant="plain"
-                              type="button"
-                              className="trp-materials-toggle"
-                              aria-expanded={isExpanded}
-                              onClick={() => setExpandedMaterials(prev => ({ ...prev, [pitch.id]: !prev[pitch.id] }))}
-                            >
-                              <FileText size={12} aria-hidden="true" />
-                              <span>{isExpanded ? "收起原文素材" : "查看原文素材"}</span>
-                              {isExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
-                            </Button>
-                          </div>
-
-                          {isExpanded && (
-                            <pre className="trp-materials-pre">{pitch.rawMaterials}</pre>
-                          )}
-                        </article>
-                      )
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+            <RadarLibrary revision={JSON.stringify([scannedAt, sources])} notice={scanNotice}
+              scanning={scanning} creatingId={creatingId} onCreate={handleCreate} />
           )}
         </div>
       </div>

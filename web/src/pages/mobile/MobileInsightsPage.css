@@ -11,6 +11,8 @@
 }
 
 /* ── 顶部刷新按钮 ── */
+.mi-header-refresh, .mi-segment-btn, .mi-hot-collapse-head, .mi-search-clear { border: 0; background: transparent; }
+
 .mi-header-refresh {
   width: var(--ui-control-height);
   height: var(--ui-control-height);
@@ -168,6 +170,7 @@
 }
 
 .mi-search-input {
+  border: 1px solid var(--ui-divider);
   width: 100%;
   min-height: 42px;
   padding-left: 36px;

@@ -50,7 +50,7 @@
     "test:wechat-drafts-ui": "node scripts/test-wechat-drafts-ui.mjs",
     "test:wechat-typography": "node --import tsx scripts/test-wechat-typography.ts",
     "test:growth-engine": "node --import tsx scripts/test-growth-engine.ts",
-    "test:radar": "node --import tsx --test scripts/test-radar-clues.ts scripts/test-radar-focus.ts",
+    "test:radar": "node --import tsx --test scripts/test-radar-clues.ts scripts/test-radar-focus.ts scripts/test-radar-library.ts",
     "test:dashboard-insight": "node --import tsx --test scripts/test-dashboard-insight.ts",
     "test:dashboard-rules": "node --import tsx --test scripts/test-dashboard-rules.ts",
     "test:mcp": "node --import tsx scripts/test-dashy-mcp.mjs",

@@ -34,7 +34,7 @@ export function radarQueries(focus: string[], interests: string[], round: number
   return [...queries]
 }
 
-function linkKey(link: string) {
+export function linkKey(link: string) {
   try {
     const url = new URL(link)
     url.hash = ''
@@ -48,11 +48,11 @@ function linkKey(link: string) {
   }
 }
 
-function titleKey(title: string) {
+export function titleKey(title: string) {
   return title.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '')
 }
 
-function similar(a: string, b: string) {
+export function similar(a: string, b: string) {
   if (a === b) return true
   // 保留不同年份、批次或数值的进展，避免把同一系列的不同公告合并。
   if (Math.min(a.length, b.length) < 10 || a.match(/\d+/g)?.join() !== b.match(/\d+/g)?.join()) return false
