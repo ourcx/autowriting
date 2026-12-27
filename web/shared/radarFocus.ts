@@ -32,6 +32,8 @@ export function focusedRadarPitches(pitches: RadarPitchCard[], sources: RadarSou
       && keywords.some(keyword => keyword.toLowerCase() === pitch.matchedKeyword?.toLowerCase())
     return sourceMatch ? 4 : bodyMatch ? 2 : explanationMatch ? 1 : 0
   }
+  // 新版扫描已平衡来源、账号契合度和时效，两个端只过滤已取消的关注，保留服务端顺序。
+  if (pitches.every(pitch => pitch.bodyRead !== undefined)) return pitches.filter(pitch => score(pitch) > 0)
   return pitches.map((pitch, index) => ({ pitch, index, score: score(pitch) }))
     .filter(item => item.score > 0)
     .sort((left, right) => right.score - left.score

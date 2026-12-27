@@ -177,3 +177,14 @@ describe("radar pitch building", () => {
     assert.throws(() => parseRadarAgentReply({ rawText: "抱歉", clues: [clue()], existingTitles: new Set() }))
   })
 })
+
+it("uses recent titles only for avoidance and rejects duplicate model titles in one batch", () => {
+  const clues = [clue(), clue({ title: "另一篇报道" })]
+  const prompt = buildRadarAgentPrompt({ clues, keywords: [], existingTitles: [], recentTitles: ["上轮推荐"], interests: ["实习"] })
+  assert.match(prompt, /仅供避重.*上轮推荐/)
+  assert.match(prompt, /历史文章常涉及：实习/)
+  const rawText = JSON.stringify(["转专业申请变了", "转专业申请变了！"].map((title, i) => ({
+    sourceIndex: i + 1, title, event: "转专业申请窗口调整", angle: "学生", readerQuestion: "如何申请？",
+  })))
+  assert.equal(parseRadarAgentReply({ rawText, clues, existingTitles: new Set() }).pitches.length, 1)
+})

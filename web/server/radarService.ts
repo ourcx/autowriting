@@ -1,8 +1,9 @@
+import { radarHistory, radarQueries, selectRadarClues } from "./radarSelection.ts"
 import { listUserArticleDigests } from "./articleStorage.ts"
 import { getAllSettings, getSetting, setSetting } from "./db.ts"
 import { logger } from "./logger.ts"
 import { fetchPublicUrl } from "./utils/networkPolicy.ts"
-import { normalizeCreatorWritingProfile } from "../shared/contentProduction.ts"
+import { EMPTY_CREATOR_WRITING_PROFILE, normalizeCreatorWritingProfile } from "../shared/contentProduction.ts"
 import {
   inferAccountTopicKeywords,
   isLegacyFakeRadarPitch,
@@ -284,27 +285,6 @@ function emptyFunnel(): RadarFunnel {
   return { found: 0, screenedOut: 0, stale: 0, unreadable: 0, read: 0, skippedByAgent: 0, pitched: 0 }
 }
 
-function dedupeClues(items: RadarFeedItem[], existingTitles: Set<string>): RadarFeedItem[] {
-  const seenTitles = new Set<string>()
-  const seenLinks = new Set<string>()
-  const out: RadarFeedItem[] = []
-  for (const item of items) {
-    const title = (item.title || "").replace(/\s+/g, " ").trim()
-    const link = (item.link || "").trim()
-    if (!title || existingTitles.has(title)) continue
-    const key = title.toLowerCase()
-    if (seenTitles.has(key) || (link && seenLinks.has(link))) continue
-    seenTitles.add(key)
-    if (link) seenLinks.add(link)
-    out.push({ ...item, title, link })
-  }
-  return out
-}
-
-/**
- * 选题雷达主流程：
- * 搜关注词 → 逐条读原文 → AI 基于正文出选题。所有线索都保留，读不到原文的用搜索摘要，AI 没提炼成功的保留原始线索。
- */
 export async function runRadarScanForUser(params: {
   userId: string
   role: string
@@ -329,12 +309,20 @@ export async function runRadarScanForUser(params: {
     const nowMs = Date.now()
     const sources = loadSources(userId).filter(s => s.enabled)
     const profile = normalizeCreatorWritingProfile(getSetting(`creator_writing_profile:${userId}`))
-    // 历史文章只作为去重黑名单，不能用于推导素材或重写建议。
-    const existingTitles = listUserArticleDigests(userId).map(a => a.title.trim()).filter(Boolean)
-    const existingTitleSet = new Set(existingTitles)
-
+    const articles = listUserArticleDigests(userId)
+    const account = loadAccountPerformance(userId)
+    const existingTitles = [...new Set([...account.topArticles, ...articles].map(a => a.title.trim()).filter(Boolean))]
+    const { recent, round } = radarHistory(getSetting(pitchesKey(userId)))
+    // 历史只用于识别读者兴趣和避重，事实仍来自本轮外部报道。搜索不发送草稿原文或引号内的自由文本。
+    const interests = inferAccountTopicKeywords(EMPTY_CREATOR_WRITING_PROFILE, [
+      ...account.topArticles,
+      ...articles.filter(a => a.wordCount > 0).slice(0, 30).map(a => ({ title: a.title + " " + a.excerpt.slice(0, 200) })),
+    ], 6, false)
     const userKeywords = extractKeywordsFromSources(sources)
-    const activeKeywords = (userKeywords.length > 0 ? userKeywords : inferAccountTopicKeywords(profile, [], 3)).slice(0, 20)
+    const defaults = [...new Set([...inferAccountTopicKeywords(profile, [], 3), ...interests])]
+    const activeKeywords = userKeywords.length ? userKeywords.slice(0, 20)
+      : sources.length ? [] : defaults.slice(0, 3)
+    const queries = radarQueries(activeKeywords, interests, round, new Date(nowMs))
 
     const cfg = resolveEffectiveAIConfig({ role, userId, requestConfig: aiConfig })
     const research = createWritingWebResearch(cfg)
@@ -371,8 +359,8 @@ export async function runRadarScanForUser(params: {
       }
       const rows: RadarFeedItem[] = []
       // 覆盖所有关注词，但最多六个搜索并发，避免瞬时打满搜索配额。
-      for (let offset = 0; offset < activeKeywords.length; offset += 6) {
-        const settled = await Promise.allSettled(activeKeywords.slice(offset, offset + 6).map(fetchKeyword))
+      for (let offset = 0; offset < queries.length; offset += 6) {
+        const settled = await Promise.allSettled(queries.slice(offset, offset + 6).map(fetchKeyword))
         rows.push(...settled.flatMap(entry => entry.status === "fulfilled" ? entry.value : []))
       }
       return rows
@@ -402,14 +390,9 @@ export async function runRadarScanForUser(params: {
       : webSearchItems
 
     const funnel = emptyFunnel()
-    // 不再剔除任何线索：搜到的全部展示，能读到原文的带正文，读不到的保留搜索摘要。
-    const found = dedupeClues([...relevantSearchItems, ...matchedHotItems, ...rssItems], existingTitleSet)
-      .sort((left, right) => {
-        const titleRelevance = (item: RadarFeedItem) => matchRadarFocus(item.title, activeKeywords)?.length || 0
-        return titleRelevance(right) - titleRelevance(left)
-          || (parseClueDate(right.publishedAt) || 0) - (parseClueDate(left.publishedAt) || 0)
-      })
-      .slice(0, MAX_CARDS)
+    const { found, repeated } = selectRadarClues(
+      [...relevantSearchItems, ...matchedHotItems, ...rssItems], existingTitles, recent, interests, nowMs, MAX_CARDS,
+    )
     funnel.found = found.length
 
     const clues: ReadRadarClue[] = await Promise.all(found.map(async (item): Promise<ReadRadarClue> => {
@@ -434,13 +417,13 @@ export async function runRadarScanForUser(params: {
     const shouldRunAgent = params.useAgent !== false && clues.length > 0 && hasArticleApiKey(cfg)
     if (shouldRunAgent) {
       try {
-        const account = loadAccountPerformance(userId)
+        const recentTitles = repeated ? [] : recent.flat().map(ref => ref.title)
         const persona = [profile.persona.accountName, profile.persona.accountInfo, profile.persona.expertise]
           .map(text => text.trim()).filter(Boolean).join("；").slice(0, 200)
         const { complete } = createArticleModel(cfg)
         const reply = await complete({
           messages: [{ role: "user", content: buildRadarAgentPrompt({
-            clues, audience: profile.audience, persona, keywords: activeKeywords, existingTitles,
+            clues, audience: profile.audience, persona, keywords: activeKeywords, existingTitles, interests, recentTitles,
             topArticles: account.topArticles, medianReads: account.medianReads,
           }) }],
           temperature: 0.4,
@@ -449,7 +432,7 @@ export async function runRadarScanForUser(params: {
         const parsed = parseRadarAgentReply({
           rawText: String(reply.data.choices?.[0]?.message?.content || ""),
           clues,
-          existingTitles: existingTitleSet,
+          existingTitles: new Set([...existingTitles, ...recentTitles]),
           limit: clues.length,
         })
         // AI 没提炼成功的条目保留原始线索卡，不会消失。
@@ -471,6 +454,9 @@ export async function runRadarScanForUser(params: {
         ? `没有搜到和「${activeKeywords.join("、") || "订阅源"}」相关的内容。${searchFn ? "可以换个关注词再试。" : "请在 AI 平台配置中开启联网搜索，或添加 RSS 订阅。"}`
         : "先添加 2-3 个关注词，再抓取。"
     }
+    if (repeated) {
+      notice = ["本轮没有发现新线索，以下报道近期已推荐过。", notice].filter(Boolean).join(" ")
+    }
     funnel.pitched = pitches.filter(pitch => pitch.agentAnalyzed).length
 
     const now = new Date().toISOString()
@@ -490,7 +476,10 @@ export async function runRadarScanForUser(params: {
       pipelineVersion: RADAR_PIPELINE_VERSION,
       ...(notice ? { notice } : {}),
     }
-    setSetting(pitchesKey(userId), payload)
+    const refs = pitches.map(({ sourceTitle, sourceUrl, title }) => ({ sourceTitle, sourceUrl, title }))
+    setSetting(pitchesKey(userId), {
+      ...payload, round: round + 1, recentBatches: refs.length ? [refs, ...recent.slice(0, 2)] : recent,
+    })
     saveRadarAutoConfig(userId, { lastAutoRunAt: now })
     return payload
   } finally {

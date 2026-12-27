@@ -167,6 +167,7 @@ export function inferAccountTopicKeywords(
   profile: CreatorWritingProfile,
   articles: Array<{ title: string; excerpt?: string }>,
   limit = 6,
+  includeQuotedTopics = true,
 ): string[] {
   const scores = new Map<string, number>()
 
@@ -216,6 +217,7 @@ export function inferAccountTopicKeywords(
     }
 
     // 标题中明确引用的主题词（如「试用期」等）
+    if (!includeQuotedTopics) continue
     for (const qm of title.matchAll(/[「“《]([^」”》]{2,8})[」”》]/g)) {
       if (qm[1]) bump(qm[1], 2)
     }

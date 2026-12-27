@@ -3,6 +3,10 @@ import { describe, it } from "node:test"
 import { focusedRadarPitches, matchRadarFocus, radarFocusKeywords } from "../shared/radarFocus.ts"
 import type { RadarPitchCard, RadarSource } from "../shared/growthEngine.ts"
 
+import { radarHistory, radarQueries, selectRadarClues } from "../server/radarSelection.ts"
+import { inferAccountTopicKeywords } from "../shared/growthEngine.ts"
+import { normalizeCreatorWritingProfile } from "../shared/contentProduction.ts"
+
 const source = (name: string, patch: Partial<RadarSource> = {}): RadarSource => ({
   id: name, name, kind: "keyword", keywords: "", enabled: true, addedAt: "2026-12-01T00:00:00Z", ...patch,
 })
@@ -66,5 +70,53 @@ describe("radar focus", () => {
   it("preserves the original list when there is no configured focus", () => {
     const input = [pitch("unconfigured", "一般新闻")]
     assert.equal(focusedRadarPitches(input, []), input)
+  })
+})
+
+describe("radar refresh", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z")
+  const article = (id: number, topic = "高校", name = "校园报") => ({
+    title: `${topic}第${id}批招生计划正式发布`, link: `https://example.org/article/${id}`,
+    publishedAt: "2026-12-19", summary: "", matchedKeyword: topic, sourceName: name,
+  })
+  it("keeps explicit searches, rotates additional searches and excludes free text", () => {
+    const interests = inferAccountTopicKeywords(normalizeCreatorWritingProfile({}), [{ title: "广州大学实习「内部草稿」" }], 6, false)
+    assert.deepEqual(interests, ["广州大学", "实习"])
+    const query = (round: number) => radarQueries(["广州大学"], interests, round, new Date(now))
+    assert.equal(query(0)[0], "广州大学")
+    assert.ok(query(0).includes("广州大学 实习"))
+    assert.notDeepEqual(query(0), query(1))
+    assert.deepEqual(radarQueries([], interests, 0, new Date(now)), [])
+  })
+  it("rotates a fixed pool for three rounds, then reports exhaustion", () => {
+    const pool = Array.from({ length: 30 }, (_, i) => article(i))
+    let batches: ReturnType<typeof radarHistory>["recent"] = []
+    const seen = new Set<string>()
+    for (let i = 0; i < 3; i++) {
+      const { found, repeated } = selectRadarClues(pool, [], batches, [], now, 10)
+      assert.equal(repeated, false)
+      found.forEach(row => seen.add(row.link))
+      batches.unshift(found.map(row => ({ title: row.title, sourceTitle: row.title, sourceUrl: row.link })))
+    }
+    assert.equal(seen.size, 30)
+    const fallback = selectRadarClues(pool, [], batches, [], now, 10)
+    assert.equal(fallback.repeated, true)
+    assert.equal(fallback.found[0].link, pool[0].link)
+  })
+  it("recognizes old cache links, syndicated headlines and published titles without hiding a new batch", () => {
+    const old = article(1)
+    const { recent } = radarHistory({ pitches: [pitch("1", old.title, { sourceUrl: old.link + "?utm_source=x#top" })] })
+    const { found } = selectRadarClues([{ ...old, title: "完全换了标题" }, { ...article(3), title: "快讯：" + old.title },
+      article(2), article(4), { ...article(5), title: article(2).title + "！" }], [article(4).title + "。"], recent, [], now, 10)
+    assert.deepEqual(found, [article(2)])
+  })
+  it("balances sources and topics and demotes stale results", () => {
+    const pool = [article(1), article(2), article(3, "校园", "晚报"), { ...article(4), publishedAt: "2020-01-01" }]
+    assert.deepEqual(selectRadarClues(pool, [], [], ["高校"], now, 4).found, [pool[0], pool[2], pool[1], pool[3]])
+  })
+  it("preserves server ranking of current cards while filtering outdated interests", () => {
+    const cards = [pitch("fit", "高校消息", { bodyRead: true }), pitch("other", "其他", { bodyRead: true }),
+      pitch("new", "高校通知", { bodyRead: false, publishedAt: "2026-12-20" })]
+    assert.deepEqual(focusedRadarPitches(cards, [source("高校")]), [cards[0], cards[2]])
   })
 })

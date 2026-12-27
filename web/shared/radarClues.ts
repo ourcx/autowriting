@@ -215,6 +215,8 @@ export function buildRadarAgentPrompt(input: {
   audience?: string
   persona?: string
   keywords: string[]
+  recentTitles?: string[]
+  interests?: string[]
   existingTitles: string[]
   /** 公众号后台阅读最高的文章，用来判断什么内容适合这个号。 */
   topArticles?: AccountTopArticle[]
@@ -234,6 +236,8 @@ export function buildRadarAgentPrompt(input: {
     input.persona ? `- 账号定位：${input.persona}` : null,
     input.audience ? `- 目标读者：${input.audience}` : null,
     input.keywords.length ? `- 关注方向：${input.keywords.join("、")}` : null,
+    input.recentTitles?.length ? `- 近期推荐过的选题（仅供避重）：${input.recentTitles.slice(0, 10).join("；")}。不要换个标题重复回答同一个问题。` : null,
+    input.interests?.length ? `- 历史文章常涉及：${input.interests.join("、")}。仅用于判断读者需求，不可当作报道事实。指出新报道具体解决了什么新问题，同类报道要区分增量。` : null,
     topArticles.length
       ? `- 近期阅读最高的文章（读者真正爱看的方向）：${topArticles.map(article => `《${article.title}》${article.reads} 阅读`).join("；")}${input.medianReads ? `；全部文章阅读中位数 ${input.medianReads}` : ""}`
       : "- 暂无后台阅读数据。",
@@ -324,6 +328,7 @@ export function parseRadarAgentReply(input: {
     const grounded = title && angle && event && readerQuestion
       && numbersGroundedInBody(title, source) && numbersGroundedInBody(event, source)
       && !input.existingTitles.has(title)
+      && !result.pitches.some(pitch => normalizeForMatch(pitch.title) === normalizeForMatch(title))
     if (!grounded) {
       result.rejected += 1
       continue
