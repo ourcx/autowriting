@@ -73,10 +73,8 @@ db.close = (() => {
 const GLOBAL_MEMORY_KEY = "global_memory"
 const USER_GLOBAL_MEMORY_PREFIX = `${GLOBAL_MEMORY_KEY}:`
 
-// WAL 模式：读写并发更好
-db.pragma("journal_mode = WAL")
-db.pragma("foreign_keys = ON")
-db.pragma("secure_delete = ON")
+// 这些设置不读取返回值。pragma() 会绕过上面的语句缓存，在 Node 24 回收临时句柄时可能触发原生崩溃。
+db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;")
 
 // ── 建表 ──────────────────────────────────────────────────────────────────────
 
@@ -579,7 +577,7 @@ export function migrateBrowserOnlyAIKeys(): void {
       }
     }
   })()
-  if (changed) db.pragma("wal_checkpoint(TRUNCATE)")
+  if (changed) db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
 }
 
 migrateBrowserOnlyAIKeys()
