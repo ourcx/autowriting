@@ -289,9 +289,8 @@ export default function TopicRadarPanel({ onCreateArticleFromPitch }: TopicRadar
         setDerivedFromAccount(Boolean(sourcesRes.derivedFromAccount))
 
         const legacyRagCache = Boolean(pitchesRes.ragUsedCount || pitchesRes.ragReferences?.length)
-        const cleanPitches = (legacyRagCache ? [] : Array.isArray(pitchesRes.pitches) ? pitchesRes.pitches : [])
-          .filter(item => !isLegacyFakeRadarPitch(item) && !item.ragConnection)
-        const nextScannedAt = cleanPitches.length > 0 ? (pitchesRes.scannedAt ?? null) : null
+        // 已完成但没有合格发现的扫描，也要遵守自动扫描间隔。
+        const nextScannedAt = legacyRagCache ? null : (pitchesRes.scannedAt ?? null)
         setScannedAt(nextScannedAt)
         setScanNotice(pitchesRes.notice || null)
         if (pitchesRes.autoConfig) {

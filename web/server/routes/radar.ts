@@ -35,7 +35,7 @@ import {
 
 import type { AuthedRequest } from "../types.ts"
 import { radarViews } from "../../shared/radarLibrary.ts"
-import { applyRadarAction, findRadarEntry, readRadarPage, saveStudy, seedRadar } from "../radarLibrary.ts"
+import { applyRadarAction, findRadarEntry, mergeStudies, readRadarPage, saveStudy, seedRadar } from "../radarLibrary.ts"
 import { investigate } from "../radarStudy.ts"
 import { hasArticleApiKey } from "../utils/providerKeys.ts"
 import { createArticleModel } from "../utils/index.ts"
@@ -361,8 +361,9 @@ router.post("/library/research", researchLimit, async (req, res) => {
       return String(reply.data.choices?.[0]?.message?.content || "")
     } : undefined)
     if (!study) return res.status(422).json({ error: "没有找到额外的相关资料，原有素材已保留" })
-    if (!saveStudy(userId, id, study)) return res.status(404).json({ error: "该选题已不存在" })
-    res.json(study)
+    const result = entry.pitch.discoveryAnchor && entry.study ? mergeStudies(entry.study, study) : study
+    if (!saveStudy(userId, id, result)) return res.status(404).json({ error: "该选题已不存在" })
+    res.json(result)
   } catch {
     logger.warn("TOPIC_RADAR", "选题深挖失败", { userId })
     res.status(502).json({ error: "暂时无法完成调查，原有素材已保留" })

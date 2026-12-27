@@ -1531,7 +1531,7 @@ export async function scanRadarTopics(aiConfig?: Record<string, unknown>, useAge
   const response = await axios.post(
     "/api/radar/scan",
     { aiConfig, useAgent },
-    { timeout: 120000 },
+    { timeout: 180000 },
   )
   return response.data as {
     pitches: RadarPitchCard[]

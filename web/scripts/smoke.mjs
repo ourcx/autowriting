@@ -1452,6 +1452,13 @@ cases.push({
       throw new Error('选题雷达不得再产出无来源的假模板卡片')
     }
 
+    for (const pitch of scanData.pitches.filter(p => p.discoveryAnchor)) {
+      if (!pitch.bodyRead || !pitch.agentAnalyzed || !pitch.title.includes(pitch.discoveryAnchor)
+        || pitch.keyFacts?.length !== 2 || !pitch.keyFacts.every(f => f.includes(pitch.discoveryAnchor))) {
+        throw new Error('调查选题必须保留两处含追查对象的原文')
+      }
+    }
+
     const delResp = await fetch(`${BASE}/api/radar/sources/${encodeURIComponent(createdSource.id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },

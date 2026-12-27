@@ -109,3 +109,62 @@ it('anchors follow-up questions to original paragraphs and reuses the same analy
   }, async () => raw)
   assert.equal(published.interests[0], '课程改革')
 })
+
+it('follows a buried name outside the account, verifies both sources and keeps evidence through adoption', async () => {
+  const { discoverStories } = await import('../server/radarDiscovery.ts')
+  const { mergeStudies, knownRadarAnchors } = await import('../server/radarLibrary.ts')
+  const { setSetting } = await import('../server/db.ts')
+  const anchor = '潮声七号'
+  const quote = '海湾学院声学实验室研发了潮声七号水下传感器。'
+  const second = '潮声七号被安装在巡护船上，已记录到海豚活动7700次。'
+  const clue = { title: '海湾学院举行年度工作会议', sourceName: '校报', link: 'https://192.0.2.1/news',
+    matchedKeyword: '海湾学院', bodyRead: true, body: '会议纪要'.repeat(25) + quote, summary: '', publishedAt: '' }
+  const url = 'https://192.0.2.2/archive'
+  const lead = { seed: 1, anchor, quote }
+  const decision = { pair: 1, title: '潮声七号怎么从实验室到了海豚巡护船上？', quote: second,
+    increment: '巡护船记录到了7700次海豚活动', readerQuestion: '船怎样辨认海豚？', fitReason: '校友可以看到研究成果的去向', gap: '记录是否去重？' }
+  const queries: string[] = []
+  async function run(body = second, verdict = decision, history: string[] = [], candidate = lead) {
+    const replies = [[candidate], [verdict]]
+    return discoverStories([clue], {
+      search: async q => {
+        queries.push(q)
+        return [{ title: '保护区年度监测记录', snippet: second, source: '保护区', url }]
+      },
+      read: async () => body && '监测日志'.repeat(35) + body,
+    }, async () => JSON.stringify(replies.shift()), '私人稿件', history)
+  }
+  const result = await run()
+  assert.deepEqual(queries, [anchor])
+  assert.deepEqual(result.pitches[0]?.keyFacts, [quote, second])
+  assert.equal((await run(second, decision, ['我写过潮声七号'])).pitches.length, 0)
+  assert.equal((await run(second, decision, [], { ...lead, anchor: '不存在的项目' })).pitches.length, 0)
+  assert.equal(queries.length, 1)
+  assert.equal((await run('')).pitches.length, 0)
+  assert.equal((await run(quote + second)).pitches.length, 0)
+  assert.equal((await run(second, { ...decision, quote: second + '捏造' })).pitches.length, 0)
+  assert.equal((await run(second, { ...decision, increment: '记录了770次' })).pitches.length, 0)
+  assert.equal((await run(second, { ...decision, increment: '投入7700万元' })).pitches.length, 0)
+  const user = 'researcher'
+  createUser(user, user, 'disabled-for-test')
+  collectRadar(user, [cards[0], { ...buildReadCluePitch(clue, 0), agentAnalyzed: true }])
+  const { loadSavedPitches, RADAR_PIPELINE_VERSION } = await import('../server/radarService.ts')
+  const scannedAt = new Date().toISOString()
+  setSetting('topic_radar_pitches:' + user, { discovery: true, pipelineVersion: RADAR_PIPELINE_VERSION,
+    pitches: [], scannedAt, fetchedCount: 10 })
+  assert.equal(loadSavedPitches(user).scannedAt, scannedAt)
+  assert.equal(loadSavedPitches(user).fetchedCount, 10)
+  assert.equal(readRadarPage(user, 'ready', 0, []).total, 0)
+  collectRadar(user, result.pitches, result.studies)
+  const page = readRadarPage(user, 'ready', 0, [])
+  assert.equal(page.total, 1)
+  const entry = page.entries[0]
+  assert.equal(entry.study?.sources[0].url, url)
+  assert.ok(withResearch(entry).rawMaterials.includes(second))
+  assert.equal(mergeStudies(entry.study!, entry.study!).sources.length, 1)
+  assert.equal(findRadarEntry('reader1', entry.id), null)
+  assert.ok(applyRadarAction(user, [entry.id], 'ready', 'ignore'))
+  assert.deepEqual(knownRadarAnchors(user), [anchor])
+  assert.equal(collectRadar(user, [{ ...entry.pitch, sourceTitle: '另一家媒体', sourceUrl: url, title: '换个标题' }]), 0)
+  assert.equal(readRadarPage(user, 'ready', 0, []).total, 0)
+})

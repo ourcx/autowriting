@@ -1,5 +1,7 @@
-import { radarHistory, radarQueries, selectRadarClues } from "./radarSelection.ts"
-import { collectRadar, seedRadar } from "./radarLibrary.ts"
+import { discoverStories } from './radarDiscovery.ts'
+import type { RadarStudy } from '../shared/radarLibrary.ts'
+import { linkKey, radarHistory, radarQueries, selectRadarClues } from "./radarSelection.ts"
+import { collectRadar, knownRadarAnchors, seedRadar } from "./radarLibrary.ts"
 import { buildAccountProfile } from "./radarProfile.ts"
 import { listUserArticleDigests } from "./articleStorage.ts"
 import { getAllSettings, getSetting, setSetting } from "./db.ts"
@@ -191,10 +193,12 @@ export function loadSavedPitches(userId: string): {
     }
   }
   const cleaned = rawPitches.filter(item => item && !isLegacyFakeRadarPitch(item))
+  // 调查允许整轮空选。保留时间才能让页面遵守自动扫描间隔。
+  const completed = cleaned.length > 0 || obj.discovery === true
   return {
     pitches: cleaned,
-    scannedAt: cleaned.length > 0 && typeof obj.scannedAt === "string" ? obj.scannedAt : null,
-    fetchedCount: cleaned.length > 0 && typeof obj.fetchedCount === "number" ? obj.fetchedCount : 0,
+    scannedAt: completed && typeof obj.scannedAt === "string" ? obj.scannedAt : null,
+    fetchedCount: completed && typeof obj.fetchedCount === "number" ? obj.fetchedCount : 0,
     usedKeywords: Array.isArray(obj.usedKeywords)
       ? obj.usedKeywords.filter((k): k is string => typeof k === "string" && k.trim().length > 0)
       : [],
@@ -336,6 +340,7 @@ export async function runRadarScanForUser(params: {
     const research = createWritingWebResearch(cfg)
     const searchFn = research.search
 
+    const exploratory = new Set<string>()
     const searchJob = async (): Promise<RadarFeedItem[]> => {
       if (!searchFn || activeKeywords.length === 0) return []
       const fetchKeyword = async (keyword: string): Promise<RadarFeedItem[]> => {
@@ -347,6 +352,7 @@ export async function runRadarScanForUser(params: {
             const safeUrl = publicSourceUrl(row.url)
             const title = (row.title || "").replace(/\s+/g, " ").trim()
             if (!title || !safeUrl) return []
+            if (queries.length > activeKeywords.length && keyword === queries[queries.length - 1]) exploratory.add(linkKey(safeUrl))
             let hostName = (row.source || "").trim()
             if (!hostName) {
               try { hostName = new URL(safeUrl).hostname } catch { hostName = "全网检索" }
@@ -399,7 +405,7 @@ export async function runRadarScanForUser(params: {
 
     const funnel = emptyFunnel()
     const { found, repeated } = selectRadarClues(
-      [...relevantSearchItems, ...matchedHotItems, ...rssItems], existingTitles, recent, interests, nowMs, MAX_CARDS,
+      [...relevantSearchItems, ...matchedHotItems, ...rssItems], existingTitles, recent, interests, nowMs, MAX_CARDS, exploratory,
     )
     funnel.found = found.length
 
@@ -422,37 +428,43 @@ export async function runRadarScanForUser(params: {
     let agentAnalyzed = false
     let notice: string | undefined
 
+    let studies = new Map<string, RadarStudy>()
+    const discovery = Boolean(searchFn && params.useAgent !== false && hasArticleApiKey(cfg))
     const shouldRunAgent = params.useAgent !== false && clues.length > 0 && hasArticleApiKey(cfg)
     if (shouldRunAgent) {
       try {
-        const recentTitles = repeated ? [] : recent.flat().map(ref => ref.title)
-        const persona = [profile.persona.accountName, profile.persona.accountInfo, profile.persona.expertise]
-          .map(text => text.trim()).filter(Boolean).join("；").slice(0, 200)
         const { complete } = createArticleModel(cfg)
-        const reply = await complete({
-          messages: [{ role: "user", content: buildRadarAgentPrompt({
-            clues, audience: profile.audience, persona, keywords: activeKeywords, existingTitles, interests, recentTitles, coverage,
-            topArticles: account.topArticles, medianReads: account.medianReads,
-          }) }],
-          temperature: 0.4,
-          stream: false,
-        }, 1, MODEL_TIMEOUT_MS)
-        const parsed = parseRadarAgentReply({
-          rawText: String(reply.data.choices?.[0]?.message?.content || ""),
-          clues,
-          historyTitles: new Set(existingTitles),
-          existingTitles: new Set([...existingTitles, ...recentTitles]),
-          limit: clues.length,
-        })
-        // AI 没提炼成功的条目保留原始线索卡，不会消失。
-        pitches = rankPitchesByFit(clues.map((clue, index) => parsed.byIndex.get(index) || pitches[index]))
-        agentAnalyzed = parsed.byIndex.size > 0
-        funnel.skippedByAgent = clues.length - parsed.byIndex.size
-      } catch (aiErr: unknown) {
-        logger.warn("TOPIC_RADAR", "选题分析失败，返回原始线索", {
-          error: aiErr instanceof Error ? aiErr.message : String(aiErr),
-        })
-        notice = "AI 分析没有成功，下面是原始线索，还没有提炼成选题。"
+        const known = [...existingTitles, ...recent.flat().map(ref => ref.title)]
+        const context = JSON.stringify({ reader: profile.audience, account: profile.persona.accountInfo,
+          interests, coverage, published: existingTitles.slice(0, 50), popular: account.topArticles.slice(0, 8) })
+        if (discovery) {
+          const result = await discoverStories(clues, research, async prompt => {
+            const reply = await complete({ messages: [{ role: "user", content: prompt }], temperature: 0.25, stream: false }, 1, 30_000)
+            return String(reply.data.choices?.[0]?.message?.content || "")
+          }, context, [...known, ...knownRadarAnchors(userId)])
+          pitches = result.pitches
+          studies = result.studies
+          agentAnalyzed = pitches.length > 0
+          funnel.skippedByAgent = clues.length - pitches.length
+          if (!pitches.length) notice = "这轮没有找到两篇正文能相互印证、又有新信息的选题。"
+        } else {
+          // 仅订阅且未开联网搜索时，保留单篇分析。
+          const reply = await complete({
+            messages: [{ role: "user", content: buildRadarAgentPrompt({
+              clues, audience: profile.audience, persona: profile.persona.accountInfo, keywords: activeKeywords,
+              existingTitles, interests, coverage, topArticles: account.topArticles, medianReads: account.medianReads,
+            }) }], temperature: 0.4, stream: false,
+          }, 1, MODEL_TIMEOUT_MS)
+          const parsed = parseRadarAgentReply({ rawText: String(reply.data.choices?.[0]?.message?.content || ""),
+            clues, historyTitles: new Set(existingTitles), existingTitles: new Set(known), limit: clues.length })
+          pitches = rankPitchesByFit(clues.map((_, index) => parsed.byIndex.get(index) || pitches[index]))
+          agentAnalyzed = parsed.byIndex.size > 0
+          funnel.skippedByAgent = clues.length - parsed.byIndex.size
+        }
+      } catch {
+        logger.warn("TOPIC_RADAR", "选题分析失败", { userId })
+        if (discovery) pitches = []
+        notice = discovery ? "本轮追查失败，已保留已有发现。" : "AI 分析没有成功，下面是原始线索。"
       }
     } else if (clues.length > 0 && params.useAgent !== false) {
       notice = "未配置文章模型，下面是原始线索，还没有提炼成选题。"
@@ -463,12 +475,12 @@ export async function runRadarScanForUser(params: {
         ? `没有搜到和「${activeKeywords.join("、") || "订阅源"}」相关的内容。${searchFn ? "可以换个关注词再试。" : "请在 AI 平台配置中开启联网搜索，或添加 RSS 订阅。"}`
         : "先添加 2-3 个关注词，再抓取。"
     }
-    if (repeated) {
+    if (repeated && !discovery) {
       notice = ["本轮没有发现新线索，已保留原有选题。", notice].filter(Boolean).join(" ")
     }
     funnel.pitched = pitches.filter(pitch => pitch.agentAnalyzed).length
 
-    const added = collectRadar(userId, pitches)
+    const added = collectRadar(userId, pitches, studies)
     if (pitches.length && !added && !repeated) notice = ["本轮报道都已收录，保留原有选题。", notice].filter(Boolean).join(" ")
     const now = new Date().toISOString()
     const payload: RadarScanResultPayload = {
@@ -488,9 +500,10 @@ export async function runRadarScanForUser(params: {
       pipelineVersion: RADAR_PIPELINE_VERSION,
       ...(notice ? { notice } : {}),
     }
-    const refs = pitches.map(({ sourceTitle, sourceUrl, title }) => ({ sourceTitle, sourceUrl, title }))
+    const refs = discovery ? clues.map(c => ({ sourceTitle: c.title, sourceUrl: c.link,
+      title: pitches.find(p => p.sourceUrl === c.link)?.title || c.title })) : pitches.map(({ sourceTitle, sourceUrl, title }) => ({ sourceTitle, sourceUrl, title }))
     setSetting(pitchesKey(userId), {
-      ...payload, round: round + 1, recentBatches: refs.length ? [refs, ...recent.slice(0, 2)] : recent,
+      ...payload, discovery, round: round + 1, recentBatches: refs.length ? [refs, ...recent.slice(0, 2)] : recent,
     })
     saveRadarAutoConfig(userId, { lastAutoRunAt: now })
     return payload

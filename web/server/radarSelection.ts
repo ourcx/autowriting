@@ -23,12 +23,13 @@ export function radarHistory(raw: unknown) {
 export function radarQueries(focus: string[], interests: string[], round: number, now: Date) {
   const queries = new Set(focus)
   // 原词始终检索。额外最多两次，轮换账号方向和时间范围，结果仍须命中关注词。
-  const angles = [...interests, `${now.getFullYear()}年${now.getMonth() + 1}月`, '最新进展', '调查报告', '公告']
+  const angles = [...interests, `${now.getFullYear()}年${now.getMonth() + 1}月`, '调查报告']
+  const archives = ['成果转化', '地方志', '应用案例', '品种审定', '旧址', '验收报告', '标准起草', '馆藏', '实地调查', '技术许可']
   if (!focus.length) return []
   for (let i = 0; i < 2; i++) {
     const keyword = focus[(round + i) % focus.length]
-    const options = angles.filter(angle => !matchRadarFocus(keyword, [angle]) && !matchRadarFocus(angle, [keyword]))
-    const offset = Math.floor(round / focus.length) + i * Math.ceil(options.length / 2)
+    const options = (i ? archives : angles).filter(angle => !matchRadarFocus(keyword, [angle]) && !matchRadarFocus(angle, [keyword]))
+    const offset = Math.floor(round / focus.length)
     if (options.length) queries.add(`${keyword} ${options[offset % options.length]}`)
   }
   return [...queries]
@@ -64,7 +65,7 @@ export function similar(a: string, b: string) {
 }
 
 export function selectRadarClues(items: RadarFeedItem[], existing: string[], recent: Reference[][],
-  interests: string[], now: number, limit: number) {
+  interests: string[], now: number, limit: number, exploratory = new Set<string>()) {
   const published = new Set(existing.map(titleKey))
   const history = recent.map(batch => batch.map(ref => ({
     link: linkKey(ref.sourceUrl), title: titleKey(ref.sourceTitle), pitch: titleKey(ref.title),
@@ -83,7 +84,9 @@ export function selectRadarClues(items: RadarFeedItem[], existing: string[], rec
   })
   const selected: typeof pool = []
   const counts = new Map<string, number>()
-  const priority = (row: typeof pool[number]) => row.score - 2 * (counts.get(row.topic) || 0)
+  // 为档案类检索预留两次阅读机会，避免较早的原始记录总被今天的新闻挤掉。
+  const priority = (row: typeof pool[number]) => row.score
+    + Number(selected.length < 2 && exploratory.has(row.link)) * 10 - 2 * (counts.get(row.topic) || 0)
     - (counts.get('source:' + row.item.sourceName) || 0)
   // 有新线索就不拿旧卡补满十条。全是旧线索时优先展示最久没出现的。
   const repeated = pool.length > 0 && pool.every(row => row.last >= 0)

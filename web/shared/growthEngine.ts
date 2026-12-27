@@ -38,6 +38,7 @@ export interface RadarFeedItem {
 }
 
 export interface RadarPitchCard {
+  discoveryAnchor?: string
   id: string
   title: string
   angle: string

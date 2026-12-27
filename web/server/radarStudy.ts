@@ -9,7 +9,7 @@ import { linkKey, titleKey } from './radarSelection.ts'
 export async function investigate(pitch: RadarPitchCard, web: WritingWebResearch,
   analyze?: (_prompt: string) => Promise<string>): Promise<RadarStudy | null> {
   if (!web.search) return null
-  const subject = pitch.sourceTitle.slice(0, 64)
+  const subject = pitch.discoveryAnchor || pitch.sourceTitle.slice(0, 64)
   if (titleKey(subject).length < 3) return null
   const search = web.search
   const results = await Promise.allSettled([subject + ' 原文 公告', subject + ' 历年 数据'].map(q =>
