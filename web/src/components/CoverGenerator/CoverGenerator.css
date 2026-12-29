@@ -377,16 +377,33 @@
     color 150ms var(--ease-out);
 }
 
-.cg-paste-zone:hover,
-.cg-paste-zone:focus {
+.cg-paste-zone:hover {
+  border-color: var(--brand-500);
+  background: var(--neutral-50);
+}
+
+.cg-paste-zone:focus,
+.cg-paste-zone.is-focused {
   border-color: var(--brand-600);
+  border-style: solid;
   background: var(--brand-50);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 16%, transparent);
 }
 
 .cg-paste-zone.drag-over {
   border-color: var(--brand-700);
   border-style: solid;
   background: var(--brand-50);
+}
+
+.cg-paste-upload-btn {
+  margin-top: 4px;
+}
+
+.cg-paste-zone--compact .cg-paste-upload-btn {
+  margin-top: 0;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .cg-paste-zone--compact {

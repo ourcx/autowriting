@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { BookmarkPlus, ClipboardPaste, Download, ImageOff, RefreshCw, Sparkles } from 'lucide-react'
 import Button from '../Button/Button'
-import { Select, Textarea } from '../FormControls/FormControls'
+import { FilePicker, Select, Textarea } from '../FormControls/FormControls'
 import { toast } from '../Toast/Toast'
 import './CoverGenerator.css'
 import { loadAIConfig, loadGenCliPairingCode, type CoverProvider } from '../../utils/aiConfig'
@@ -110,6 +110,7 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
   const [missingKey, setMissingKey] = useState<string | null>(null)
   const [isSavingToLibrary, setIsSavingToLibrary] = useState(false)
   const [isDragOver, setIsDragOver] = useState(false)
+  const [isPasteZoneFocused, setIsPasteZoneFocused] = useState(false)
   const pasteZoneRef = useRef<HTMLDivElement>(null)
   const previousDefaultPromptRef = useRef(defaultCoverPrompt(title))
   // 生成与上传共用序号，避免旧请求覆盖后来选择的封面。
@@ -444,9 +445,10 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
     if (file) applyImageFile(file)
   }, [applyImageFile])
 
-  // 点击粘贴区 → 聚焦，让用户直接 Ctrl+V
+  // 点击粘贴区 → 聚焦并给出明确 DOM/视觉反馈，让用户直接 Ctrl+V
   const handlePasteZoneClick = useCallback(() => {
     pasteZoneRef.current?.focus()
+    setIsPasteZoneFocused(true)
   }, [])
 
   const isEngineReady = !missingKey
@@ -459,7 +461,10 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
 
         {/* 文章标题 */}
         <div className="cg-field">
-          <span className="cg-label">文章标题</span>
+          <span className="cg-label">
+            文章标题
+            <span className="cg-label-opt">同步自当前文章，请在正文顶部修改</span>
+          </span>
           <div className="cg-title-chip">{title || '（未填写标题）'}</div>
         </div>
 
@@ -632,16 +637,29 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
             {/* 已有封面时保留紧凑粘贴替换区 */}
             <div
               ref={pasteZoneRef}
-              className={`cg-paste-zone cg-paste-zone--compact ${isDragOver ? 'drag-over' : ''}`}
+              className={`cg-paste-zone cg-paste-zone--compact ${isDragOver ? 'drag-over' : ''} ${isPasteZoneFocused ? 'is-focused' : ''}`}
               tabIndex={0}
+              role="region"
+              aria-label="粘贴或拖入图片替换封面"
               onClick={handlePasteZoneClick}
+              onFocus={() => setIsPasteZoneFocused(true)}
+              onBlur={() => setIsPasteZoneFocused(false)}
               onPaste={handlePaste}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
             >
               <ClipboardPaste size={14} aria-hidden="true" />
-              <span>粘贴或拖入图片替换封面（Ctrl+V）</span>
+              <span>
+                {isPasteZoneFocused
+                  ? '已聚焦，按 Ctrl+V / ⌘V 粘贴图片替换封面'
+                  : '点击此处后按 Ctrl+V 粘贴，或拖入图片替换封面'}
+              </span>
+              <span className="cg-paste-upload-btn" onClick={(e) => e.stopPropagation()}>
+                <FilePicker accept="image/*" onPick={applyImageFile}>
+                  选择图片
+                </FilePicker>
+              </span>
             </div>
           </>
         ) : (
@@ -649,9 +667,13 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
             {/* 空状态：粘贴/拖入区作为主画布入口 */}
             <div
               ref={pasteZoneRef}
-              className={`cg-paste-zone ${isDragOver ? 'drag-over' : ''}`}
+              className={`cg-paste-zone ${isDragOver ? 'drag-over' : ''} ${isPasteZoneFocused ? 'is-focused' : ''}`}
               tabIndex={0}
+              role="region"
+              aria-label="粘贴或拖入封面图片"
               onClick={handlePasteZoneClick}
+              onFocus={() => setIsPasteZoneFocused(true)}
+              onBlur={() => setIsPasteZoneFocused(false)}
               onPaste={handlePaste}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
@@ -660,8 +682,19 @@ export const CoverGenerator: React.FC<CoverGeneratorProps> = ({
               <div className="cg-paste-icon">
                 <ClipboardPaste size={28} strokeWidth={1.6} aria-hidden="true" />
               </div>
-              <p className="cg-paste-title">粘贴剪贴板图片</p>
-              <p className="cg-paste-hint">点击此处后按 Ctrl+V，或直接拖入图片文件</p>
+              <p className="cg-paste-title">
+                {isPasteZoneFocused ? '已就绪，请按 Ctrl+V / ⌘V 粘贴图片' : '粘贴剪贴板图片'}
+              </p>
+              <p className="cg-paste-hint">
+                {isPasteZoneFocused
+                  ? '也可直接把本地图片拖入此区域，或点击下方按钮选择文件'
+                  : '点击此处后按 Ctrl+V，或直接拖入图片文件'}
+              </p>
+              <span className="cg-paste-upload-btn" onClick={(e) => e.stopPropagation()}>
+                <FilePicker accept="image/*" onPick={applyImageFile}>
+                  选择本地图片
+                </FilePicker>
+              </span>
             </div>
 
             <div className="cg-preview-empty">
