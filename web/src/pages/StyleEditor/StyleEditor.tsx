@@ -122,8 +122,8 @@ export default function StyleEditor() {
   const selectedTemplate = templates.find(t => t.id === selectedId)
 
   const previewHtml = useMemo(
-    () => renderWechatMarkdown(previewMode === "article" ? PREVIEW_MARKDOWN : PREVIEW_COMPONENTS_MARKDOWN),
-    [previewMode],
+    () => renderWechatMarkdown(previewMode === "article" ? PREVIEW_MARKDOWN : PREVIEW_COMPONENTS_MARKDOWN, undefined, selectedId),
+    [previewMode, selectedId],
   )
 
   useEffect(() => {

@@ -56,6 +56,7 @@ import {
   DEFAULT_WECHAT_TEMPLATE_ID,
   WECHAT_SEMANTIC_BASE_CSS,
 } from "../../../shared/defaultStyleTemplates"
+import H5Studio from "../../components/H5Studio/H5Studio"
 import ClosingComic from "../../components/ClosingComic/ClosingComic"
 import { withoutClosingComic } from "../../../shared/closingComic"
 import Button from "../../components/Button/Button"
@@ -293,8 +294,8 @@ export default function MobilePublishPage() {
   }, [effectiveWechatCss])
 
   const wechatRawHtml = useMemo(() => {
-    return renderWechatMarkdown(wechatContent)
-  }, [wechatContent])
+    return renderWechatMarkdown(wechatContent, undefined, templateId)
+  }, [wechatContent, templateId])
 
   const wechatSanitizedHtml = useMemo(() => {
     return sanitizeHtml(wechatRawHtml)
@@ -749,7 +750,8 @@ export default function MobilePublishPage() {
                 <section className="mp-card mp-card--tight">
                   <div className="mp-card-head mp-card-head--padded">
                     <span className="mp-card-label">排版样式</span>
-                    <span className="mp-template-current">{activeTemplate?.name || "默认样式"}</span>
+                    <H5Studio className="mp-cover-gen-btn" markdown={wechatContent} title={publishTitle}
+                      templateId={templateId} coverUrl={storedCoverUrl} onSelectWechat={setTemplateId} />
                   </div>
                   <div className="mp-template-strip" role="listbox" aria-label="微信排版模板">
                     {templates.map(tpl => {

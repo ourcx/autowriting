@@ -1,3 +1,4 @@
+import { h5Editions } from "../../shared/h5Editions"
 import { isClosingComicAlt } from "../../shared/closingComic"
 import MarkdownIt from "markdown-it"
 import hljs from "highlight.js"
@@ -340,32 +341,35 @@ function buildTimelineCard(quote: HTMLQuoteElement): boolean {
   return true
 }
 
-function buildFoldCard(quote: HTMLQuoteElement): boolean {
-  const paragraphs = Array.from(quote.querySelectorAll<HTMLParagraphElement>(":scope > p"))
-  if (paragraphs.length === 0) return false
-  const firstText = paragraphs[0].textContent || ""
-  const titleText = firstText.replace(/^\[!FOLD\]\s*/i, "").split("\n")[0]?.trim() || "点击展开更多内容"
-  const firstRemainder = firstText.replace(/^\[!FOLD\]\s*/i, "").split("\n").slice(1).join("\n").trim()
-
-  const details = document.createElement("details")
-  details.className = "wx-fold"
-
+function buildFoldCard(quote: HTMLQuoteElement, isQuestion: boolean): boolean {
+  const first = quote.firstElementChild
+  if (!first || first.tagName !== "P") return false
+  const lines = first.innerHTML.replace(/^\[!(?:FOLD|FAQ)\]\s*/i, "").split(/<br\s*\/?>|\n/i)
   const summary = document.createElement("summary")
   summary.className = "wx-fold-summary"
-  summary.textContent = titleText
-  details.appendChild(summary)
+  summary.innerHTML = lines.shift() || ""
+  if (!summary.textContent?.trim()) summary.textContent = isQuestion ? "常见问题" : "更多内容"
 
   const body = document.createElement("section")
   body.className = "wx-fold-body"
-  if (firstRemainder) {
-    const p = document.createElement("p")
-    p.textContent = firstRemainder
-    body.appendChild(p)
+  if (lines.some(line => line.trim())) {
+    const lead = document.createElement("p")
+    lead.innerHTML = lines.join("\n")
+    body.append(lead)
   }
-  paragraphs.slice(1).forEach(p => body.appendChild(p.cloneNode(true)))
-  if (!body.childNodes.length) return false
-
-  details.appendChild(body)
+  // 保留答案里的链接、列表、代码和图片；没有答案的标记保留原文供作者补齐。
+  body.append(...Array.from(quote.children).slice(1))
+  if (!body.childElementCount) return false
+  const details = document.createElement("details")
+  details.className = isQuestion ? "wx-fold wx-faq" : "wx-fold"
+  if (isQuestion) {
+    const icon = document.createElement("span")
+    icon.className = "wx-question-icon"
+    icon.setAttribute("aria-hidden", "true")
+    icon.textContent = "?"
+    summary.prepend(icon)
+  }
+  details.append(summary, body)
   quote.replaceWith(details)
   return true
 }
@@ -401,7 +405,7 @@ function buildFollowCard(quote: HTMLQuoteElement): boolean {
 function enhanceQuotes(root: HTMLElement): void {
   root.querySelectorAll<HTMLQuoteElement>("blockquote").forEach(quote => {
     const firstParagraph = quote.querySelector(":scope > p")
-    const marker = firstParagraph?.textContent?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS|MINIPROGRAM|COMPARE|TIMELINE|FOLD|FOLLOW)\]\s*/i)
+    const marker = firstParagraph?.textContent?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS|MINIPROGRAM|COMPARE|TIMELINE|FOLD|FAQ|FOLLOW)\]\s*/i)
     if (!marker || !firstParagraph) {
       quote.classList.add("multiquote-1")
       return
@@ -412,14 +416,15 @@ function enhanceQuotes(root: HTMLElement): void {
     if (rawType === "miniprogram" && buildMiniProgramCard(quote)) return
     if (rawType === "compare" && buildCompareCard(quote)) return
     if (rawType === "timeline" && buildTimelineCard(quote)) return
-    if (rawType === "fold" && buildFoldCard(quote)) return
+    if ((rawType === "fold" || rawType === "faq") && buildFoldCard(quote, rawType === "faq")) return
     if (rawType === "follow" && buildFollowCard(quote)) return
 
+    if (rawType !== "key" && !Object.prototype.hasOwnProperty.call(CALLOUT_META, rawType)) return
     const type: Exclude<CalloutType, "metrics"> =
       rawType === "key" ? "summary" : (rawType as Exclude<CalloutType, "metrics">)
 
     firstParagraph.innerHTML = firstParagraph.innerHTML.replace(
-      /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS|MINIPROGRAM|COMPARE|TIMELINE|FOLD|FOLLOW)\]\s*(?:<br\s*\/?>\s*)?/i,
+      /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUMMARY|KEY|METRICS|MINIPROGRAM|COMPARE|TIMELINE|FOLD|FAQ|FOLLOW)\]\s*(?:<br\s*\/?>\s*)?/i,
       "",
     )
     if (!firstParagraph.textContent?.trim()) {
@@ -816,6 +821,7 @@ function ensureImageAlt(root: HTMLElement): void {
 export function renderWechatMarkdown(
   markdown: string,
   partialOptions?: Partial<WechatTypographyOptions>,
+  templateId?: string,
 ): string {
   if (!markdown.trim()) return ""
 
@@ -854,6 +860,18 @@ export function renderWechatMarkdown(
     appendEndColophon(root)
   }
   ensureImageAlt(root)
+
+  const edition = h5Editions.find(t => templateId === `h5-${t.id}`)
+  if (edition) {
+    const mast = document.createElement("section")
+    mast.className = "wx-edition-mast"
+    const mark = document.createElement("span")
+    mark.className = "wx-edition-icon"
+    mark.setAttribute("aria-hidden", "true")
+    mark.textContent = edition.glyph
+    mast.append(mark, edition.name)
+    root.prepend(mast)
+  }
 
   return root.innerHTML
 }

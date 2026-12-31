@@ -937,6 +937,17 @@ export async function fetchXiaohongshuPublishRecords(): Promise<XiaohongshuPubli
   return (response.data as { records: XiaohongshuPublishRecord[] }).records
 }
 
+export async function readH5ArticleImage(src: string, signal: AbortSignal): Promise<string> {
+  const blob = await fetchBlob(src, { signal, redirect: "error" })
+  if (!blob.type.startsWith("image/")) throw new Error("文章配图已失效，无法导出")
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error("文章配图读取失败"))
+    reader.readAsDataURL(blob)
+  })
+}
+
 export async function uploadLocalImage(file: File, articleId?: string): Promise<{
   id: string
   url: string
@@ -1121,6 +1132,7 @@ export async function fetchBlob(url: string, init: RequestInit = {}): Promise<Bl
       data: init.body,
       signal: init.signal ?? undefined,
       responseType: "blob",
+      ...(init.redirect && { adapter: "fetch", fetchOptions: { redirect: init.redirect } }),
     })
     return response.data
   } catch (error) {

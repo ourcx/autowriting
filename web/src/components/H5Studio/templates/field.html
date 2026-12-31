@@ -1,0 +1,8 @@
+<style>
+body{--paper:#e6ebdf;--surface:#fafbf3;--ink:#25382e;--accent:#405c35;--tint:#e3ebd9;--rule:#b1bd9c}
+.field{background:var(--surface);border:1px solid var(--rule);border-top:0;box-shadow:7px 0 #d3dac7}
+.field .hero{position:relative;padding:1.35rem 1.25rem 1.6rem;border:1px solid var(--accent);background-image:radial-gradient(#c2ccb4 1px,transparent 1px);background-size:12px 12px}
+.field .imprint{background:var(--ink);color:var(--surface);padding:.28rem .59rem}.field h1{font-family:var(--serif);margin:.7rem 0;background:var(--surface);width:fit-content}
+.field .reading{border-left:1px solid var(--rule);padding-left:clamp(16px,4vw,32px)}.field .reading h2{position:relative}.field .reading h2:before{content:'';position:absolute;left:calc(-1 * clamp(16px,4vw,32px) - 4px);top:.65em;width:7px;height:7px;background:var(--accent);border-radius:50%}
+</style>
+<main class="page field"><header class="hero"><b class="imprint"><i data-icon="compass"></i>田野手记</b><h1 data-slot="title"></h1><small data-slot="meta"></small></header><figure data-slot="cover"></figure><nav data-slot="tools"></nav><article class="reading" data-slot="body"></article></main>

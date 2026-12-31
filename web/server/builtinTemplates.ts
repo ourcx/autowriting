@@ -4,6 +4,7 @@
  * 首次启动时由 server.js 写入 SQLite style_templates 表
  */
 
+import { h5WechatTemplates } from "../shared/h5Editions.ts"
 import type { StyleTemplate } from "./types.ts"
 import {
   CSS_BEST_PRACTICE,
@@ -152,6 +153,7 @@ const CSS_AURORA = `/* ====== 极光紫 ====== */
 
 export const BUILTIN_TEMPLATES_DATA: StyleTemplate[] = [
   ...FLAGSHIP_EDITORIAL_TEMPLATES,
+  ...h5WechatTemplates,
   ...DIVERSE_STYLE_TEMPLATES,
   { id: "best-practice", name: "经典默认", desc: "公众号通用基础排版，正文、列表、代码与表格完整适配", accentColor: "#1e6bb8", css: CSS_BEST_PRACTICE, isBuiltin: true, createdAt: 10, updatedAt: 10 },
   { id: "eastern-letter", name: "东方笺谱", desc: "现代人文长文，宋体留白与朱砂点睛", accentColor: "#a33a2b", css: CSS_EASTERN_LETTER, isBuiltin: true, createdAt: 11, updatedAt: 11 },

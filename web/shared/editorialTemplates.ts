@@ -3,7 +3,7 @@
  * 严格兼容 mp.weixin.qq.com 清洗规则与手机 375px 黄金阅读宽度（每行 20–22 字）。
  */
 
-export type TemplateCategory = "editorial" | "tech" | "business" | "column" | "creative" | "custom"
+export type TemplateCategory = "h5" | "editorial" | "tech" | "business" | "column" | "creative" | "custom"
 
 export interface TemplateCategoryMeta {
   id: TemplateCategory
@@ -13,6 +13,7 @@ export interface TemplateCategoryMeta {
 
 export const TEMPLATE_CATEGORIES: TemplateCategoryMeta[] = [
   { id: "editorial", label: "精选刊物", desc: "对标一线深度专栏与现代杂志，深色模式友好" },
+  { id: "h5", label: "H5 专刊", desc: "六种交互阅读版式的公众号样式" },
   { id: "tech", label: "科技极客", desc: "终端极客、AI 论文、硬件评测与硅谷产品风" },
   { id: "business", label: "商业财经", desc: "黑金投研、经济学人、创投备忘录与数据洞察" },
   { id: "column", label: "经典专栏", desc: "东方美学、人文叙事、资讯与结构化长文样式" },
@@ -416,6 +417,10 @@ ${HLJS_DARK_RULES}
   border: 1px solid #e5e4de;
   background: #faf9f6;
   overflow: hidden;
+}
+#wemd .wx-question-icon {
+  display: inline-block; padding: 0 5px; margin-right: 6px;
+  border: 1px solid currentColor; border-radius: 5px; font-size: 12px; line-height: 16px;
 }
 #wemd .wx-fold-summary {
   padding: 12px 14px;
@@ -1876,6 +1881,7 @@ const CREATIVE_ID_SET = new Set([
 
 export function getTemplateCategory(id: string, isBuiltin: boolean): TemplateCategory {
   if (!isBuiltin) return "custom"
+  if (id.startsWith("h5-")) return "h5"
   if (EDITORIAL_ID_SET.has(id)) return "editorial"
   if (TECH_ID_SET.has(id)) return "tech"
   if (BUSINESS_ID_SET.has(id)) return "business"
@@ -1885,6 +1891,7 @@ export function getTemplateCategory(id: string, isBuiltin: boolean): TemplateCat
 
 const CATEGORY_ORDER: Record<TemplateCategory, number> = {
   editorial: 0,
+  h5: 0.5,
   tech: 1,
   business: 2,
   column: 3,

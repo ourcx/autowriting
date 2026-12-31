@@ -36,6 +36,7 @@ import { buildWechatExportHtml, copyWechatHtmlToClipboard } from '../../utils/we
 import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
 import WeChatFeedSimulator from '../WeChatFeedSimulator/WeChatFeedSimulator'
 import SocialCardStudio from '../SocialCardStudio/SocialCardStudio'
+import H5Studio from '../H5Studio/H5Studio'
 import ClosingComic from '../ClosingComic/ClosingComic'
 import { isClosingComicAlt } from '../../../shared/closingComic'
 import VisualCraftModal from '../VisualCraftModal/VisualCraftModal'
@@ -375,7 +376,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   }, [templateId])
 
   const activeContent = enhancedDraft?.markdown ?? content
-  const html = useMemo(() => renderWechatMarkdown(activeContent, typography), [activeContent, typography])
+  const html = useMemo(() => renderWechatMarkdown(activeContent, typography, templateId), [activeContent, typography, templateId])
   const readability = useMemo(() => analyzeWechatReadability(activeContent), [activeContent])
   const charCount = readability.charCount
   const effectiveCss = useMemo(
@@ -1224,6 +1225,11 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                 )}
               </div>
 
+              <H5Studio className="wr-tool-pill" markdown={activeContent} title={title || ''} templateId={templateId}
+                coverUrl={selectedCoverImage?.imageUrl} onSelectWechat={id => {
+                  const template = templates.find(t => t.id === id) || BUILTIN_TEMPLATES.find(t => t.id === id)
+                  if (template) { handleSelectTemplate(template); setTemplateCategory('h5') }
+                }} />
               {articleId && <ClosingComic className="wr-tool-pill" articleId={articleId} markdown={activeContent}
                 title={title || ''} accentColor={activeTemplateAccent} onApply={enhancedDraft
                   ? next => setEnhancedDraft({ ...enhancedDraft, markdown: next }) : onContentChange} />}
