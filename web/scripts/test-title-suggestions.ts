@@ -3,6 +3,7 @@ import {
   parseTitleSuggestionResponse,
   replaceLeadingMarkdownTitle,
   suggestTitlesSchema,
+  titleBodyExcerpt,
 } from "../shared/titleSuggestions.ts"
 
 // 1. Zod schema bounds & defaults
@@ -11,6 +12,11 @@ assert.equal(defaultParsed.count, 5)
 assert.equal(defaultParsed.direction, "")
 assert.equal(defaultParsed.focusArticleId, "")
 assert.deepEqual(defaultParsed.excludeTitles, [])
+const longBody = "正文开头" + "正文展开。".repeat(4000) + "最后一个校区的重考安排"
+const excerpt = titleBodyExcerpt(longBody)
+assert.ok(suggestTitlesSchema.safeParse({ articleContent: excerpt }).success)
+assert.ok(excerpt.startsWith("正文开头") && excerpt.endsWith("最后一个校区的重考安排"))
+assert.equal(titleBodyExcerpt(longBody.slice(0, 9500)), longBody.slice(0, 9500))
 
 assert.equal(suggestTitlesSchema.safeParse({ count: 2 }).success, false)
 assert.equal(suggestTitlesSchema.safeParse({ count: 13 }).success, false)

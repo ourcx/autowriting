@@ -13,6 +13,9 @@ import { logger } from '../logger.ts'
 import { retrieveRelevant } from '../rag.ts'
 import { BUILTIN_TEMPLATES_DATA } from '../builtinTemplates.ts'
 import { sanitizeWechatCss } from '../utils/wechatCssEngine.ts'
+import { ARTICLE_HEADLINE_GUIDE, titleBodyExcerpt } from '../../shared/titleSuggestions.ts'
+import { formatWechatAudienceEvidence } from '../wechatAnalyticsStore.ts'
+import type { AuthedRequest } from '../types.ts'
 
 const router = Router()
 router.use('/generate-style', authMiddleware)
@@ -319,8 +322,8 @@ const TITLE_LAB_SYSTEM_PROMPT = `你是资深公众号主编，负责为同一�
 - restraint：克制度（不标题党、不贩卖焦虑、不被微信判定低质诱导）
 
 要求：
-1. 严禁虚构文章没有的数据或事实；每个标题控制在 14~28 个汉字，适配手机微信订阅号两行显示；
-2. 5 个角度覆盖：克制专栏、反常识破局、实用信息增量、场景共鸣、数据/细节锚点；
+1. ${ARTICLE_HEADLINE_GUIDE} 标题尽量简短，保留辨认主体和事实范围所需的词。
+2. 五个标题应有不同的打开理由，把本文最有辨识度的一条排在首位。评语指出正文中兑现该标题的细节。只有原标题时只改写已知信息，不添加新事实。
 3. 只输出严格 JSON：
 {"candidates":[{"angle":"克制专栏","title":"...","curiosity":82,"value":88,"restraint":92,"clickbaitRisk":"low","reason":"不超过25字的简短评语"}]}`
 
@@ -360,13 +363,14 @@ function parseTitleLabResponse(raw: string): TitleLabCandidate[] {
 
 router.post('/title-lab', async (req, res) => {
   try {
+    const user = (req as AuthedRequest).user!
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
     const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
     if (!content && !title) return res.status(400).json({ error: '请先提供文章标题或正文内容' })
 
     const aiConfig = resolveEffectiveAIConfig({
-      role: req.user.role,
-      userId: req.user.id,
+      role: user.role,
+      userId: user.id,
       requestConfig: req.body?.aiConfig,
       requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER),
     })
@@ -384,7 +388,7 @@ router.post('/title-lab', async (req, res) => {
         { role: 'system', content: TITLE_LAB_SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `当前原标题：${title || '（暂未命名）'}\n\n正文摘录：\n${content.slice(0, 4500)}\n\n请输出 5 个高质量备选标题的 JSON。`,
+          content: `${formatWechatAudienceEvidence(user.id, 3)}\n当前原标题：${title || '（暂未命名）'}\n\n正文摘录：\n${titleBodyExcerpt(content)}\n\n请输出 5 个高质量备选标题的 JSON。`,
         },
       ],
       temperature: 0.7,
@@ -393,7 +397,7 @@ router.post('/title-lab', async (req, res) => {
     const usage = response.data.usage
     if (usage) {
       recordTokenUsage({
-        userId: req.user?.id,
+        userId: user.id,
         operation: 'title_lab',
         model,
         inputTokens: usage.prompt_tokens,

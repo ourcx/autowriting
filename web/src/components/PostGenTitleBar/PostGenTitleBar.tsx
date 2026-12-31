@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Check, RefreshCw, Sparkles, X } from "lucide-react"
 import { loadAIConfig } from "../../utils/aiConfig"
+import { titleBodyExcerpt } from "../../../shared/titleSuggestions"
 import {
   extractErrorMessage,
   suggestTitlesFromArticles,
@@ -44,7 +45,7 @@ export default function PostGenTitleBar({
           count: DEFAULT_SUGGESTION_COUNT,
           focusArticleId: articleId,
           currentTitle,
-          articleContent: articleContent.slice(0, 10000),
+          articleContent: titleBodyExcerpt(articleContent),
           excludeTitles: excludeTitles.slice(-30),
         },
         aiConfig,

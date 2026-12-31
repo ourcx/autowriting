@@ -71,11 +71,15 @@ export function isWechatAnalyticsPrivateKey(key: string): boolean {
   return /^wechat_analytics(?:_config|_state)?:/.test(key)
 }
 
-export function formatWechatAudienceEvidence(userId: string): string {
+export function formatWechatAudienceEvidence(userId: string, maxPerBand?: number): string {
   const snapshot = getWechatAnalyticsSnapshots(userId)[0]
   if (!snapshot) return ""
   const ranked = rankWechatArticles(snapshot)
-  const selected = ranked.filter(item => item.band !== "middle").map(item => ({
+  const samples = maxPerBand === undefined ? ranked.filter(item => item.band !== "middle")
+    : [...ranked.filter(item => item.band === "high").slice(0, maxPerBand),
+      ...ranked.filter(item => item.band === "low").slice(-maxPerBand)]
+  if (!samples.length && maxPerBand !== undefined) return ""
+  const selected = samples.map(item => ({
     title: item.title,
     publishedAt: item.publishedAt,
     readersInPeriod: item.reads,

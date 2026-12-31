@@ -2,6 +2,7 @@ import { getWritingGuideContent } from "./config.ts"
 import { getSetting } from "./db.ts"
 import { formatCreatorExperiences } from "./productionJournal.ts"
 import { formatExampleContext } from "./rag.ts"
+import { ARTICLE_HEADLINE_GUIDE } from "../shared/titleSuggestions.ts"
 import {
   ARTICLE_WRITING_BASELINE,
   formatCreatorPersonaForPrompt,
@@ -34,6 +35,7 @@ export async function buildWritingContext(
   const sections = [
     persona,
     ARTICLE_WRITING_BASELINE,
+    `作者指定标题时直接使用。自由拟题时：${ARTICLE_HEADLINE_GUIDE}`,
     `# 上下文优先级
 1. 以本篇任务和素材为核心，围绕当前主题展开事实与观点。
 2. 作者人设、写作 DNA 和历史取舍用于把握语气与视角，结合本篇情境自然运用。

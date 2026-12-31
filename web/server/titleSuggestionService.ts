@@ -8,11 +8,14 @@ import {
 } from "./articleStorage.ts"
 import { createArticleModel } from "./utils/index.ts"
 import { recordTokenUsage } from "./db.ts"
+import { formatWechatAudienceEvidence } from "./wechatAnalyticsStore.ts"
 import { logger } from "./logger.ts"
 import { EXPLORATION_PRESETS } from "../shared/writingExploration.ts"
 import {
+  ARTICLE_HEADLINE_GUIDE,
   parseTitleSuggestionResponse,
   suggestTitlesSchema,
+  titleBodyExcerpt,
   type SuggestTitlesInput,
   type TitleSuggestionResult,
 } from "../shared/titleSuggestions.ts"
@@ -57,7 +60,7 @@ export async function generateTitleSuggestionsFromArticles(params: {
 
   const currentTitle = input.currentTitle.trim() || focusDigest?.title || ""
   const pastDigests = allDigests
-    .filter(item => item.id !== input.focusArticleId && item.title.trim())
+    .filter(item => item.id !== input.focusArticleId && item.wordCount > 0 && item.title.trim())
     .slice(0, MAX_STYLE_REF_ARTICLES)
 
   const allExcluded = [
@@ -90,10 +93,12 @@ export async function generateTitleSuggestionsFromArticles(params: {
     .map(p => `- "${p.id}"（${p.label}）`)
     .join("\n")
 
+  const audience = formatWechatAudienceEvidence(userId, 3)
   const userPrompt = `${writingGuideSection}${pastTitlesSection}
+${audience}
 # 当前已生成的文章
 ${currentTitle ? `当前标题：《${currentTitle}》\n` : ""}正文内容：
-${articleBody.slice(0, 4500)}
+${titleBodyExcerpt(articleBody)}
 ${excludeSection}
 ---
 
@@ -101,11 +106,12 @@ ${excludeSection}
 
 严格要求：
 1. 必须 100% 贴合上面这篇文章已经写出的真实内容、核心观点与细节，**绝不是推荐下一篇新文章的选题**，也不要编造正文里没有的结论。
-2. 参考作者以往文章的标题风格与口吻，给出 ${input.count} 个不同切入抓手的备选标题（例如：痛点直击、反常识反差、具体场景细节、清晰结论、温和实话等），方便作者直接替换使用。
-3. 标题克制自然、有信息量、有打开欲，长度 12–28 字；不要震惊体/标题党，不要使用任何 emoji，不要与当前标题或已推荐标题重复。
+2. ${ARTICLE_HEADLINE_GUIDE} 给出 ${input.count} 个有不同打开理由的标题。先排本文最有辨识度的一条。备选可以分别写读者要做的决定、已经发生的变化或记得住的细节；同一个结论换成问句不算新角度。
+3. 尽量精简，主体、地名和关键限定词优先于字数。不要使用 emoji、虚假悬念或雷同套句，不要与当前标题或已推荐标题重复。
+${input.direction ? `作者本次拟题方向：${input.direction}` : ""}
 4. 每条建议包含：
    - title：可直接替换使用的备选标题
-   - angle：一句话说明这个标题抓住了本文哪个亮点/适合什么传播诉求（15–45 字）
+   - angle：说明正文中哪件事兑现了标题，为什么目标读者会关心（15–45 字）
    - preset：从以下 4 个值中选最契合的一个：
 ${presetListText}
 5. 只输出合法 JSON 对象，格式如下，不要输出任何额外说明：

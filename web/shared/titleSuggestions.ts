@@ -21,12 +21,23 @@ export interface TitleSuggestionResult {
   basedOnTitles: string[]
 }
 
+export const ARTICLE_HEADLINE_GUIDE = "保留作者指定的系列名前缀。拟题时，先找出本文对目标读者最有价值的具体事实、变化或疑问，让只看到标题的人也知道谁遇到了什么、为什么值得点开。优先用正文能兑现的细节；数字要保留单位和适用范围，别把个案放大成趋势。读者关注记录只用来判断读者可能关心什么，不能拿历史标题里的事实写进本文。"
+
+const TITLE_BODY_LIMIT = 12000
+export function titleBodyExcerpt(body: string): string {
+  if (body.length <= TITLE_BODY_LIMIT) return body
+  const marker = "\n\n〔长文中段省略〕\n\n"
+  const head = Math.floor(TITLE_BODY_LIMIT / 2)
+  return body.slice(0, head).replace(/[\uD800-\uDBFF]$/, "") + marker
+    + body.slice(-(TITLE_BODY_LIMIT - head - marker.length)).replace(/^[\uDC00-\uDFFF]/, "")
+}
+
 export const suggestTitlesSchema = z.object({
   count: z.number().int().min(3).max(12).optional().default(5),
   direction: z.string().trim().max(200).optional().default(""),
   focusArticleId: z.string().trim().max(200).optional().default(""),
   currentTitle: z.string().trim().max(200).optional().default(""),
-  articleContent: z.string().max(12000).optional().default(""),
+  articleContent: z.string().max(TITLE_BODY_LIMIT).optional().default(""),
   excludeTitles: z.array(z.string().trim().max(200)).max(60).optional().default([]),
   aiConfig: z.record(z.string(), z.unknown()).optional(),
 })
