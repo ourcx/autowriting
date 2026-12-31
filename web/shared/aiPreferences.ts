@@ -18,3 +18,8 @@ export function aiPreferences(value: unknown): Record<string, string | number | 
 
 export const DEEPSEEK_KEY_HEADER = "x-deepseek-api-key"
 export const isDeepSeekApiKey = (value: string): boolean => /^[\x21-\x7E]{1,256}$/.test(value)
+
+// 切换服务商的旧配置可能还留着其他厂商的模型名。
+export function resolveDeepSeekModel(value: unknown): string {
+  return typeof value === "string" && /^deepseek-[\w.-]+$/i.test(value.trim()) ? value.trim() : "deepseek-flash"
+}

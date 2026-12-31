@@ -611,11 +611,7 @@ export function getImageProvidersWithStatus(flat: AIConfig = platformConfigToFla
 }
 
 export function isPlatformArticleReady(flat: AIConfig = platformConfigToFlatAIConfig()): boolean {
-  const provider = String(flat.articleProvider || "")
-  if (provider === "deepseek") return Boolean(String(flat.deepseekApiKey || flat.articleApiKey || "").trim())
-  if (provider === "maas") return Boolean(String(flat.maasApiKey || "").trim())
-  if (provider === "zhipu") return Boolean(String(flat.articleApiKey || flat.zhipuApiKey || "").trim())
-  return Boolean(String(flat.articleApiKey || "").trim())
+  return hasArticleApiKey(flat)
 }
 
 export function getPublicPlatformStatus() {

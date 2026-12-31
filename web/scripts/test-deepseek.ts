@@ -116,6 +116,7 @@ const dataDir = mkdtempSync(join(tmpdir(), 'autowriting-deepseek-model-'))
 process.env.DATA_DIR = dataDir
 process.env.LOG_DIR = join(dataDir, 'logs')
 const { createArticleModel } = await import('../server/utils/public.ts')
+const { resolveStageModelConfig, isPlatformArticleReady } = await import('../server/aiPlatformConfig.ts')
 const { db } = await import('../server/db.ts')
 try {
   const model = createArticleModel({
@@ -138,6 +139,20 @@ try {
   assert.equal(workflowRequest.tools, undefined, 'Writing never starts a paid web search on its own')
   assert.equal(new Headers(requests.at(-1)?.init.headers).get('authorization'), 'Bearer test-placeholder-not-a-secret')
   assert.equal((await model.complete({ messages })).data.usage?.total_tokens, 27)
+
+  const cfg = { articleProvider: 'deepseek', articleModel: 'deepseek-v4-pro', researchModel: 'deepseek-flash', polishModel: 'deepseek-reasoner' }
+  for (const stage of ['research', 'draft', 'polish'] as const) {
+    const expected = stage === 'research' ? cfg.researchModel : stage === 'polish' ? cfg.polishModel : cfg.articleModel
+    const routed = createArticleModel(resolveStageModelConfig(cfg, stage), client)
+    if (stage === 'draft') await routed.stream({ messages })
+    else await routed.complete({ messages })
+    assert.equal(routed.model, expected)
+    assert.equal(JSON.parse(String(requests.at(-1)?.init.body)).model, expected)
+  }
+  assert.equal(isPlatformArticleReady({ ...cfg, articleApiKey: 'other-provider-key' }), false)
+  const brokenBody = createDeepSeekClient({ enabled: true, apiKey: 'test-placeholder' }, async () =>
+    new Response(new ReadableStream({ start(controller) { controller.error(new Error('connection closed')) } })))
+  await assert.rejects(() => brokenBody.complete({ messages }), /响应读取中断或超时/)
 
   responseBody = { choices: [{ finish_reason: 'content_filter', message: { content: 'unapproved response' } }] }
   const beforeRefusal = requests.length

@@ -1,4 +1,4 @@
-import { aiPreferences, DEEPSEEK_KEY_HEADER, isDeepSeekApiKey } from '../../shared/aiPreferences'
+import { aiPreferences, DEEPSEEK_KEY_HEADER, isDeepSeekApiKey, resolveDeepSeekModel } from '../../shared/aiPreferences'
 import type { PlatformImageProvider } from '../../shared/platformAiConfig'
 
 /* ============================================================
@@ -277,7 +277,7 @@ export function aiRequestConfig<T extends Record<string, unknown> | AIConfig>(co
 export function getEffectiveArticleConfig(config: AIConfig) {
   switch (config.articleProvider) {
     case 'deepseek':
-      return { baseUrl: 'https://api.deepseek.com', apiKey: config.deepseekApiKey, model: 'deepseek-flash', headers: {} }
+      return { baseUrl: 'https://api.deepseek.com', apiKey: config.deepseekApiKey, model: resolveDeepSeekModel(config.articleModel), headers: {} }
     case 'maas':
       return {
         baseUrl: config.maasBaseUrl,

@@ -27,7 +27,8 @@ import {
 import type { AIConfig } from "../types.ts"
 import { logger } from "../logger.ts"
 import { resolveArticleApiKey } from "./providerKeys.ts"
-import { createDeepSeekClient, DEEPSEEK_MODEL, DEEPSEEK_ORIGIN, type DeepSeekToolCall } from "./deepseek.ts"
+import { createDeepSeekClient, DEEPSEEK_ORIGIN, type DeepSeekToolCall } from "./deepseek.ts"
+import { resolveDeepSeekModel } from "../../shared/aiPreferences.ts"
 import { resolveDeepSeekConfig } from "../deepseekCredentials.ts"
 import { resolveModelCapabilities } from "../../shared/modelCapabilities.ts"
 
@@ -49,7 +50,7 @@ export function buildLLMRequest(cfg: AIConfig): LLMRequest {
   let model: string
 
   if (cfg.articleProvider === "deepseek") {
-    return { url: `${DEEPSEEK_ORIGIN}/chat/completions`, model: DEEPSEEK_MODEL, headers }
+    return { url: `${DEEPSEEK_ORIGIN}/chat/completions`, model: resolveDeepSeekModel(cfg.articleModel), headers }
   }
 
   if (cfg.articleProvider === "maas") {

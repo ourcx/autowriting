@@ -1,5 +1,6 @@
 /** Official DeepSeek application APIs. No automatic retries: tools may already be billed. */
 import { assertPublicHttpUrl } from './networkPolicy.ts'
+import { resolveDeepSeekModel } from '../../shared/aiPreferences.ts'
 
 export interface DeepSeekConfig {
   enabled: boolean
@@ -61,7 +62,6 @@ export class DeepSeekError extends Error {
 export class DeepSeekOutputLengthError extends DeepSeekError {}
 
 export const DEEPSEEK_ORIGIN = 'https://api.deepseek.com'
-export const DEEPSEEK_MODEL = 'deepseek-flash'
 
 export function isDeepSeekReady(config: DeepSeekConfig): boolean {
   return config.enabled && Boolean(config.apiKey.trim())
@@ -171,8 +171,13 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
   }
   async function json(endpoint: string, body: Record<string, unknown> | FormData, signal?: AbortSignal, timeoutMs?: number): Promise<Record<string, unknown>> {
     const response = await request(endpoint, body, signal, timeoutMs)
+    let raw: string
+    try { raw = await response.text() } catch {
+      signal?.throwIfAborted()
+      throw new DeepSeekError('DeepSeek 响应读取中断或超时；未自动重试')
+    }
     let data: Record<string, unknown>
-    try { data = object(await response.json()) } catch { throw new DeepSeekError('DeepSeek 返回了无效 JSON') }
+    try { data = object(JSON.parse(raw)) } catch { throw new DeepSeekError('DeepSeek 返回了无效 JSON') }
     if (data.error) throw new DeepSeekError('DeepSeek 未能完成请求；未自动重试，以避免重复计费')
     return data
   }
@@ -180,16 +185,13 @@ export function createDeepSeekClient(config: DeepSeekConfig, transport: typeof f
     // 审核在模型生成结束后才完成，调用方只接收审核通过的完整正文或合法工具调用。
     const hasTools = Array.isArray(body.tools) && body.tools.length > 0
     const hasFunctionTools = hasTools && (body.tools as Array<Record<string, unknown>>).some(tool => tool?.type === 'function')
-    const requestedModel = typeof body.model === 'string' && /^deepseek-[\w.-]+$/i.test(body.model.trim())
-      ? body.model.trim()
-      : DEEPSEEK_MODEL
     const data = await json('/chat/completions', {
       messages: body.messages,
       temperature: body.temperature,
       ...(hasTools ? { tools: body.tools } : {}),
       ...(hasFunctionTools && body.parallel_tool_calls !== false ? { parallel_tool_calls: true } : {}),
       ...(hasFunctionTools && body.tool_choice !== undefined ? { tool_choice: body.tool_choice } : {}),
-      model: requestedModel,
+      model: resolveDeepSeekModel(body.model),
       thinking: { type: body.thinking === true ? 'enabled' : 'disabled' },
       safety_check: { level: 'high' },
       stream: false,
