@@ -17,6 +17,7 @@ import {
   fetchArticle,
   fetchWechatBindingStatus,
   generateCoverImage,
+  saveArticle,
   publishToutiaoArticle,
   publishXiaohongshuNote,
   pushWechatDraft,
@@ -34,6 +35,7 @@ import { trackEvent } from "../../utils/analytics"
 import {
   ArticleData,
   createEmptyArticleData,
+  getLocalArticleStorageKey,
   loadLocalArticleData,
   normalizeArticleData,
 } from "../../utils/articleData"
@@ -54,6 +56,8 @@ import {
   DEFAULT_WECHAT_TEMPLATE_ID,
   WECHAT_SEMANTIC_BASE_CSS,
 } from "../../../shared/defaultStyleTemplates"
+import ClosingComic from "../../components/ClosingComic/ClosingComic"
+import { withoutClosingComic } from "../../../shared/closingComic"
 import Button from "../../components/Button/Button"
 import { Input, Textarea } from "../../components/FormControls/FormControls"
 import { toast } from "../../components/Toast/Toast"
@@ -309,7 +313,8 @@ export default function MobilePublishPage() {
   // 封面图优先级：localStorage > 正文首图
   const coverImageUrl = useMemo(() => {
     if (storedCoverUrl) return storedCoverUrl
-    return extractFirstImageUrl(wechatContent, wechatRawHtml)
+    const body = withoutClosingComic(wechatContent)
+    return extractFirstImageUrl(body, body === wechatContent ? wechatRawHtml : renderWechatMarkdown(body))
   }, [storedCoverUrl, wechatContent, wechatRawHtml])
 
   const currentPlatformBound =
@@ -767,6 +772,22 @@ export default function MobilePublishPage() {
                         </Button>
                       )
                     })}
+                  </div>
+                </section>
+
+                <section className="mp-card mp-card--tight">
+                  <div className="mp-card-head mp-card-head--padded">
+                    <span className="mp-card-label">文章结尾</span>
+                    <ClosingComic className="mp-cover-gen-btn" articleId={articleId} markdown={wechatContent} title={publishTitle}
+                      accentColor={activeTemplate?.accentColor} onApply={async next => {
+                        if (isLocalArticle) {
+                          const latest = loadLocalArticleData(articleId)
+                          if (latest.article !== wechatContent) throw new Error("正文已在别处修改，请刷新后重新生成")
+                          localStorage.setItem(getLocalArticleStorageKey(articleId), JSON.stringify({ ...latest, article: next }))
+                        } else await saveArticle(articleId, { article: next, expectedArticle: wechatContent })
+                        setData(prev => prev.article === wechatContent ? { ...prev, article: next } : prev)
+                        setWxPushed(false)
+                      }} />
                   </div>
                 </section>
 

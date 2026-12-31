@@ -3,6 +3,7 @@
  * ============================================================ */
 
 import type { RadarAction, RadarPage, RadarStudy, RadarView } from "../../shared/radarLibrary"
+import { comicOpenAiImageKey, type ClosingComicPreview } from "../../shared/closingComic"
 import axios, { AxiosError } from 'axios'
 import { browserArticleModel, browserCoverModel, browserEmbeddingModel, withBrowserModel } from './browserModel'
 import { AIConfig, aiRequestConfig, deepSeekKeyHeaders, loadGenCliPairingCode } from './aiConfig'
@@ -149,6 +150,7 @@ export async function saveArticle(articleId: string, data: {
   articleToutiao?: string
   xiaohongshuTitle?: string
   selectedCandidateId?: string
+  expectedArticle?: string
 }): Promise<{ workflow?: ArticleWorkflow }> {
   const response = await axios.post(`/api/articles/${articleId}`, data)
   return response.data as { workflow?: ArticleWorkflow }
@@ -935,13 +937,14 @@ export async function fetchXiaohongshuPublishRecords(): Promise<XiaohongshuPubli
   return (response.data as { records: XiaohongshuPublishRecord[] }).records
 }
 
-export async function uploadLocalImage(file: File): Promise<{
+export async function uploadLocalImage(file: File, articleId?: string): Promise<{
   id: string
   url: string
   originalName: string
 }> {
   const formData = new FormData()
   formData.append("image", file)
+  if (articleId) formData.append("articleId", articleId)
   const response = await axios.post("/api/images/upload", formData)
   return response.data as { id: string; url: string; originalName: string }
 }
@@ -1766,6 +1769,18 @@ export interface MultimodalVisualQAResult {
   highlights: string[]
   model: string
   visionEnabled: boolean
+}
+
+export async function previewClosingComic(articleId: string, input: { article: string; title: string; accentColor?: string },
+  config: AIConfig, signal: AbortSignal): Promise<ClosingComicPreview> {
+  const endpoints = [...browserArticleModel({ ...config }),
+    ...browserCoverModel("gpt-image", { coverApiKey: comicOpenAiImageKey(config) }),
+    ...browserCoverModel("stability", { coverApiKey: config.coverProvider === "stability" ? config.coverApiKey : "" })]
+  return withBrowserModel(endpoints, signal, async headers => {
+    const { data } = await axios.post<ClosingComicPreview>(`/api/articles/${encodeURIComponent(articleId)}/closing-comic`,
+      { ...input, aiConfig: aiRequestConfig(config) }, { headers: { ...deepSeekKeyHeaders(), ...headers }, signal, timeout: 420000 })
+    return data
+  })
 }
 
 export async function craftArticleVisual(

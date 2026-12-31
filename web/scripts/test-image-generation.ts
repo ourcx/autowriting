@@ -116,6 +116,23 @@ try {
     (err: unknown) => err instanceof ImageGenerationError && err.status === 400,
   )
 
+  const { attachClosingComic, withoutClosingComic, comicArticleExcerpt, comicOpenAiImageKey } = await import("../shared/closingComic.ts")
+  const { parseComicStoryboard } = await import("../server/closingComic.ts")
+  const original = "原文与原图\n\n![作者的画](/api/images/uploads/author.png)"
+  const line = "![篇末三格｜示例](/api/images/uploads/old.png)"
+  const sample = `${original}\n\n~~~md\n${line}\n~~~`
+  const first = attachClosingComic(sample, "/api/images/uploads/one.png", ["第一格", "第二格", "第三格"])
+  const replaced = attachClosingComic(first + "\n后记", "/api/images/uploads/two.png", ["甲", "乙", "丙"])
+  assert.ok(replaced.startsWith(sample))
+  assert.ok(replaced.includes("后记")); assert.ok(!replaced.includes("one.png"))
+  assert.equal(withoutClosingComic(first).trimEnd(), sample)
+  const excerpt = comicArticleExcerpt("开头" + "一".repeat(14000) + "中段" + "二".repeat(14000) + "结局")
+  assert.ok(excerpt.length <= 18000 && excerpt.startsWith("开头") && excerpt.includes("中段") && excerpt.endsWith("结局"))
+  const panels = ["开头", "中段", "结局"].map(source => ({ caption: source, scene: source, source }))
+  assert.equal(parseComicStoryboard(JSON.stringify({ title: "短篇", panels }), excerpt).panels.length, 3)
+  assert.throws(() => parseComicStoryboard(JSON.stringify({ title: "短篇", panels }), "只有开头与中段"))
+  assert.equal(comicOpenAiImageKey({ articleProvider: "openai-compat", articleBaseUrl: "https://example.org/v1", articleApiKey: "fixture" }), "")
+
   console.log("test-image-generation: all assertions passed")
 } finally {
   db.close()

@@ -1,0 +1,17 @@
+.closing-comic {
+  width: min(440px, calc(100vw - 24px)); max-height: 90dvh; padding: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--rounded-lg);
+  color: var(--color-ink); background: var(--color-surface); box-shadow: var(--shadow-lg);
+}
+.closing-comic[open] { display: flex; flex-direction: column; margin: auto; }
+.closing-comic::backdrop { background: rgba(25, 24, 21, .45); }
+.closing-comic header, .closing-comic footer { padding: 14px 18px; display: flex; align-items: center; gap: 9px; }
+.closing-comic header { justify-content: space-between; border-bottom: 1px solid var(--border-subtle); }
+.closing-comic h2 { font-size: 18px; margin: 0; }
+.closing-comic-body { padding: 16px 18px; overflow-y: auto; }
+.closing-comic-body p { margin: 0; font-size: 14px; line-height: 1.7; white-space: normal; }
+.closing-comic-body p[role] { margin-top: 10px; }
+.closing-comic-body [role="alert"] { color: var(--rose-800); }
+.closing-comic-body img { display: block; width: 100%; height: auto; }
+.closing-comic footer { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--border-subtle); }
+.closing-comic footer a { margin-right: auto; font-size: 13px; color: inherit; }

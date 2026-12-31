@@ -1,3 +1,4 @@
+import { COMIC_ALT_PREFIX } from "../../shared/closingComic"
 import MarkdownIt from "markdown-it"
 import hljs from "highlight.js"
 import { markdownItMath } from "./mathPlugin"
@@ -465,6 +466,16 @@ function enhanceImages(root: HTMLElement): void {
     const paragraph = image.parentElement
     if (!paragraph) return
     const existingAlt = image.getAttribute("alt")?.trim() || ""
+
+    // 漫画本身已有三格旁白，要独占文末整行，避免与上一张配图合并为画册。
+    if (existingAlt.startsWith(COMIC_ALT_PREFIX) && /^\/api\/images\/uploads\/[\w.-]+\.png$/.test(image.getAttribute("src") || "")) {
+      const section = document.createElement("section")
+      section.className = "wx-closing-comic"
+      paragraph.replaceWith(section)
+      section.appendChild(image)
+      image.style.cssText = "display:block;width:100%;max-width:100%;height:auto;margin:0"
+      return
+    }
 
     const figure = document.createElement("figure")
     paragraph.replaceWith(figure)

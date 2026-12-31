@@ -271,7 +271,7 @@ cases.push({
 cases.push({
   name: '生产模式私有前端路由应回退到 index.html 并禁止索引',
   run: async () => {
-    for (const path of ['/settings', '/articles/20260929-writing/writing-better-urls']) {
+    for (const path of ['/m/articles/20261231-comic/publish', '/settings', '/articles/20260929-writing/writing-better-urls']) {
       const r = await fetch(`${BASE}${path}`)
       if (!r.ok) throw new Error(`${path} status=${r.status}`)
       if (r.headers.get('x-robots-tag') !== 'noindex, nofollow, noarchive') {
@@ -1777,6 +1777,16 @@ cases.push({
       body: JSON.stringify({ brief: '短' }),
     })
     if (badCraft.status !== 400) throw new Error(`visual-craft 过短 brief 期望 400，实际 ${badCraft.status}`)
+
+    const comicUrl = `${BASE}/api/articles/20261214-vc-smoke/closing-comic`
+    const comicBody = JSON.stringify({ article: '一位学生想找锡纸花甲粉，同学回复说搬到了南亭。' })
+    const unauthComic = await fetch(comicUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: comicBody })
+    if (unauthComic.status !== 401) throw new Error(`未登录生成漫画期望 401，实际 ${unauthComic.status}`)
+    const shortComic = await fetch(comicUrl, { method: 'POST', headers: authHeaders, body: JSON.stringify({ article: '短文' }) })
+    if (shortComic.status !== 400) throw new Error(`漫画短正文期望 400，实际 ${shortComic.status}`)
+    const staleComic = await fetch(`${BASE}/api/articles/20261214-vc-smoke`, { method: 'POST', headers: authHeaders,
+      body: JSON.stringify({ expectedArticle: '旧版本', article: '带漫画的新版本' }) })
+    if (staleComic.status !== 409) throw new Error(`采用漫画时遇到并发修改期望 409，实际 ${staleComic.status}`)
 
     const unauthQa = await fetch(`${BASE}/api/articles/20261214-vc-smoke/visual-qa`, {
       method: 'POST',

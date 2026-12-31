@@ -43,6 +43,9 @@ import {
 import { ARTICLE_WRITING_BASELINE, stripEmoji } from '../../shared/contentProduction.ts'
 import { buildDeterministicVoiceOutput, cleanSpokenFillerWords, type VoiceOutputMode } from '../../shared/voiceTranscript.ts'
 import { buildDeterministicPodcastScript, estimateSpeechSeconds, type PodcastMode, type PodcastTurn } from '../../shared/editorialStudio.ts'
+import type { AuthedRequest } from '../types.ts'
+import { generateClosingComic } from '../closingComic.ts'
+import { ImageGenerationError } from '../imageGeneration.ts'
 import { craftVisualArtifact, runMultimodalVisualQA } from '../visualCraft.ts'
 import { authMiddleware } from '../authMiddleware.js'
 import { logger } from '../logger.js'
@@ -422,6 +425,10 @@ router.post('/:articleId', (req, res) => {
     const toutiaoPath   = articlePath ? getArticleSidecarPath(articlePath, 'article_toutiao') : null
     const xiaohongshuTitlePath = articlePath ? getArticleSidecarPath(articlePath, 'xiaohongshu_title', 'txt') : null
     const existingArticle = readText(articlePath)
+    // 移动发布页采用漫画时，避免在另一个编辑器刚保存后覆盖正文。
+    if (req.body.expectedArticle !== undefined && req.body.expectedArticle !== existingArticle) {
+      return res.status(409).json({ error: '正文已在别处修改，请刷新后重新生成' })
+    }
     const selected = req.body?.selectedCandidateId
     if (selected !== undefined) {
       if (typeof selected !== 'string') throw new CandidateError('候选稿标识不正确')
@@ -1672,6 +1679,36 @@ router.post('/:articleId/podcast-script', async (req, res) => {
       error: error instanceof Error ? error.message : String(error),
     })
     res.status(500).json({ error: '生成音频/播客脚本失败，请稍后重试' })
+  }
+})
+
+const closingComicSchema = z.object({
+  article: z.string().trim().min(12, '正文内容太少，无法提炼三格漫画').max(18000),
+  title: z.string().max(200).default(''),
+  accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  aiConfig: z.record(z.string(), z.unknown()).optional(),
+})
+
+// 使用作者当前编辑的正文，只返回预览；采用时由已有的上传与正文保存入口持久化。
+router.post('/:articleId/closing-comic', async (req, res) => {
+  const user = (req as AuthedRequest).user!
+  const parsed = closingComicSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message })
+  const controller = new AbortController()
+  res.once('close', () => { if (!res.writableEnded) controller.abort() })
+  try {
+    const { aiConfig, ...input } = parsed.data
+    const config = resolveEffectiveAIConfig({ role: user.role, userId: user.id,
+      requestConfig: aiConfig, requestDeepSeekKey: req.get(DEEPSEEK_KEY_HEADER) })
+    const preview = await generateClosingComic({ ...input, config, articleId: req.params.articleId,
+      userId: user.id, signal: controller.signal })
+    if (!controller.signal.aborted) res.json(preview)
+  } catch (error) {
+    if (controller.signal.aborted) return
+    const status = error instanceof ImageGenerationError ? error.status : 502
+    logger.warn('CLOSING_COMIC', '篇末漫画生成失败', { articleId: req.params.articleId, status })
+    res.status(status).json({ error: error instanceof ImageGenerationError && status === 400
+      ? error.message : '漫画未能生成，请检查模型配置后重试' })
   }
 })
 

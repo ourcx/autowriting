@@ -36,6 +36,8 @@ import { buildWechatExportHtml, copyWechatHtmlToClipboard } from '../../utils/we
 import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
 import WeChatFeedSimulator from '../WeChatFeedSimulator/WeChatFeedSimulator'
 import SocialCardStudio from '../SocialCardStudio/SocialCardStudio'
+import ClosingComic from '../ClosingComic/ClosingComic'
+import { COMIC_ALT_PREFIX } from '../../../shared/closingComic'
 import VisualCraftModal from '../VisualCraftModal/VisualCraftModal'
 import {
   enhanceWechatLayout,
@@ -834,8 +836,8 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
 
   // 从 HTML 字符串提取第一张图片的 src
   function extractFirstImageSrc(htmlStr: string): string | null {
-    const match = htmlStr.match(/<img[^>]+src=["']([^"']+)["']/i)
-    return match ? match[1] : null
+    const doc = new DOMParser().parseFromString(htmlStr, 'text/html')
+    return Array.from(doc.images).find(img => !img.alt.startsWith(COMIC_ALT_PREFIX))?.getAttribute('src') || null
   }
 
   // 推送草稿到公众号草稿箱
@@ -1221,6 +1223,10 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                   </div>
                 )}
               </div>
+
+              {articleId && <ClosingComic className="wr-tool-pill" articleId={articleId} markdown={activeContent}
+                title={title || ''} accentColor={activeTemplateAccent} onApply={enhancedDraft
+                  ? next => setEnhancedDraft({ ...enhancedDraft, markdown: next }) : onContentChange} />}
 
               {/* AI 定制信息图工坊（HTML+SVG 生成 → 2× 渲染 → DeepSeek 视觉自检修复） */}
               <Button

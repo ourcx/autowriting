@@ -61,6 +61,7 @@ const PRIVATE_SPA_ROUTE_PATTERNS = [
   /^\/(?:login|register|setup|drafts|styles|settings|rag|token-usage|prompts|scores|insights|calendar|account|admin|monitoring)\/?$/,
   /^\/(?:articles|previews)\/[^/]+\/[^/]+\/?$/,
   /^\/(?:editor|preview)\/[^/]+\/?$/,
+  /^\/m\/articles\/[^/]+\/publish\/?$/,
   /^\/wechat\/materials\/?$/,
 ]
 
