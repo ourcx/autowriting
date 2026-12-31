@@ -57,6 +57,7 @@ import {
   WECHAT_SEMANTIC_BASE_CSS,
 } from "../../../shared/defaultStyleTemplates"
 import H5Studio from "../../components/H5Studio/H5Studio"
+import type { WechatSliceDraft } from "../../components/H5Studio/sliceLayout"
 import ClosingComic from "../../components/ClosingComic/ClosingComic"
 import { withoutClosingComic } from "../../../shared/closingComic"
 import Button from "../../components/Button/Button"
@@ -388,29 +389,29 @@ export default function MobilePublishPage() {
   }, [wechatRawHtml, effectiveWechatCss])
 
   // 推送到微信草稿箱
-  const handlePushWechatDraft = useCallback(async () => {
-    if (wxPushLockRef.current || wxPushing) return
+  const handlePushWechatDraft = useCallback(async (slices?: WechatSliceDraft) => {
+    if (wxPushLockRef.current || wxPushing) return false
     if (!wxBound) {
       toast.warn("尚未绑定微信公众号，请先前往账号页绑定", {
         action: { label: "去绑定", onClick: handleGoAccount },
       })
-      return
+      return false
     }
     const trimmedTitle = publishTitle.trim()
     if (!trimmedTitle) {
       toast.warn("请先填写发布标题")
-      return
+      return false
     }
-    if (!wechatRawHtml.trim()) {
+    if (!slices && !wechatRawHtml.trim()) {
       toast.warn("正文为空，无法推送草稿")
-      return
+      return false
     }
 
     wxPushLockRef.current = true
     setWxPushing(true)
     try {
       const headers = getWxHeaders()
-      const inlinedHtml = buildWechatExportHtml(wechatRawHtml, effectiveWechatCss, PREVIEW_FONT_SIZE)
+      const inlinedHtml = slices ? await slices.getContent() : buildWechatExportHtml(wechatRawHtml, effectiveWechatCss, PREVIEW_FONT_SIZE)
       let thumbMediaId: string | undefined
 
       if (coverImageUrl) {
@@ -431,7 +432,7 @@ export default function MobilePublishPage() {
           thumbMediaId,
           articleId: isLocalArticle ? undefined : articleId,
           sourceArticle: wechatContent,
-          templateId: activeTemplate?.id,
+          templateId: slices?.templateId ?? activeTemplate?.id,
           coverImageUrl: coverImageUrl || undefined,
         },
         headers,
@@ -450,9 +451,12 @@ export default function MobilePublishPage() {
           },
         })
       }
+      return true
     } catch (err) {
       trackEvent("article_published", { channel: "wechat_draft", success: false })
+      if (slices) throw err
       toast.error(extractErrorMessage(err, "推送微信草稿箱失败"))
+      return false
     } finally {
       wxPushLockRef.current = false
       setWxPushing(false)
@@ -750,7 +754,7 @@ export default function MobilePublishPage() {
                 <section className="mp-card mp-card--tight">
                   <div className="mp-card-head mp-card-head--padded">
                     <span className="mp-card-label">排版样式</span>
-                    <H5Studio className="mp-cover-gen-btn" markdown={wechatContent} title={publishTitle}
+                    <H5Studio articleId={articleId} onSaveSheets={handlePushWechatDraft} className="mp-cover-gen-btn" markdown={wechatContent} title={publishTitle}
                       templateId={templateId} onSelectWechat={setTemplateId} />
                   </div>
                   <div className="mp-template-strip" role="listbox" aria-label="微信排版模板">

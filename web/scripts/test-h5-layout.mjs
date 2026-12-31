@@ -78,6 +78,7 @@ try {
   const picker = page.getByRole("complementary", { name: "H5 模板" })
   for (const [name, id, ink] of editions) {
     await button("H5 排版").click()
+    await button("公众号图文").click()
     await picker.getByRole("button", { name: new RegExp(name) }).click()
     await frame.locator(`xpath=//style[contains(., "${ink}")]`).waitFor({ state: "attached" })
     const pageHeading = frame.getByRole("heading", { name: title, exact: true })
@@ -135,6 +136,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 920 })
   await page.goto(base + "/previews/" + articleId + "/layout")
   await button("H5 排版").click()
+  await button("公众号图文").click()
   await frame.getByRole("heading", { name: title, exact: true }).waitFor()
   await checkArticle(frame.locator("main"))
   assert.deepEqual(errors, [])

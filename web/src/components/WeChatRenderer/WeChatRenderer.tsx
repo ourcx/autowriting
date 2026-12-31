@@ -37,6 +37,7 @@ import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
 import WeChatFeedSimulator from '../WeChatFeedSimulator/WeChatFeedSimulator'
 import SocialCardStudio from '../SocialCardStudio/SocialCardStudio'
 import H5Studio from '../H5Studio/H5Studio'
+import type { WechatSliceDraft } from "../H5Studio/sliceLayout"
 import ClosingComic from '../ClosingComic/ClosingComic'
 import { isClosingComicAlt } from '../../../shared/closingComic'
 import VisualCraftModal from '../VisualCraftModal/VisualCraftModal'
@@ -842,8 +843,8 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   }
 
   // 推送草稿到公众号草稿箱
-  const handlePushDraft = useCallback(async () => {
-    if (pushLock.current) return
+  const handlePushDraft = useCallback(async (slices?: WechatSliceDraft) => {
+    if (pushLock.current) return false
     if (!wxBound) {
       toast.warn('请先绑定公众号', {
         duration: 2500,
@@ -852,11 +853,11 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
           onClick: () => navigate('/account'),
         },
       })
-      return
+      return false
     }
-    if (!title?.trim() || !html?.trim()) {
+    if (!title?.trim() || (!slices && !html?.trim())) {
       toast.warn('标题或内容为空，无法推送草稿')
-      return
+      return false
     }
     pushLock.current = true
     setPushing(true)
@@ -864,13 +865,13 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
       // 将 Mermaid / Chart 图表自动栅格化为 2× 高清 PNG 并上传托管，突破微信不支持 SVG 的限制
       let preparedHtml = html
       let convertedDiagrams = 0
-      if (html.includes('wx-diagram-block')) {
+      if (!slices && html.includes('wx-diagram-block')) {
         const rasterized = await rasterizeWechatDiagramsInHtml(html, activeTemplateAccent, uploadDiagramPng)
         preparedHtml = rasterized.html
         convertedDiagrams = rasterized.convertedCount
       }
       // 用零失真内联引擎构建微信草稿 HTML（实体化伪元素 + 过滤冗余边框 + 手机安全边距）
-      const inlinedHtml = buildWechatExportHtml(preparedHtml, effectiveCss, fontSize)
+      const inlinedHtml = slices ? await slices.getContent() : buildWechatExportHtml(preparedHtml, effectiveCss, fontSize)
       const digest = title.trim()
 
       // 简单估算 UTF-8 字节数（中文 3 字节，ASCII 1 字节）
@@ -909,12 +910,12 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
         thumbMediaId: thumb_media_id,
         articleId: articleId && !articleId.startsWith("local:") ? articleId : undefined,
         sourceArticle: activeContent,
-        templateId,
+        templateId: slices?.templateId ?? templateId,
         coverImageUrl,
       }, getWxHeaders())
       setPushDone(true)
       trackEvent('article_published', { channel: 'wechat_draft', success: true })
-      onDraftPushed?.({ templateId })
+      onDraftPushed?.({ templateId: slices?.templateId ?? templateId })
       if (Array.isArray(d.failed_images) && d.failed_images.length > 0) {
         toast.warn(`有 ${d.failed_images.length} 张正文图片未能转存到微信，发布后可能仍不显示`, { duration: 5000 })
       } else if ((d.rewritten_images ?? 0) > 0 || convertedDiagrams > 0) {
@@ -929,9 +930,12 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
           onClick: () => window.open('https://mp.weixin.qq.com', '_blank'),
         },
       })
+      return true
     } catch (e) {
       trackEvent('article_published', { channel: 'wechat_draft', success: false })
+      if (slices) throw e
       toast.error(e instanceof Error ? e.message : '推送失败')
+      return false
     } finally {
       pushLock.current = false
       setPushing(false)
@@ -1225,7 +1229,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                 )}
               </div>
 
-              <H5Studio className="wr-tool-pill" markdown={activeContent} title={title || ''} templateId={templateId}
+              <H5Studio articleId={articleId} onSaveSheets={handlePushDraft} className="wr-tool-pill" markdown={activeContent} title={title || ''} templateId={templateId}
                 fontSize={fontSize} typography={typography} onSelectWechat={id => {
                   const template = templates.find(t => t.id === id) || BUILTIN_TEMPLATES.find(t => t.id === id)
                   if (template) { handleSelectTemplate(template); setTemplateCategory('h5') }
@@ -1625,7 +1629,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
               </Button>
               <Button variant="plain"
                 className={`wr-push-btn ${pushDone ? 'success' : ''}`}
-                onClick={handlePushDraft}
+                onClick={() => void handlePushDraft()}
                 disabled={pushing || pushDone || receipt?.status === "unknown" || receipt?.status === "sending"}
                 title="保存当前排版和封面到公众号草稿箱"
               >

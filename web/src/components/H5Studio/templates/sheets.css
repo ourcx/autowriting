@@ -1,0 +1,12 @@
+* { box-sizing: border-box }
+html, body { margin: 0; background: #eeeae0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif }
+main { max-width: 360px; margin: auto }
+[data-wechat-slice] { display: flow-root; width: 100%; margin: 0 0 7px; overflow-wrap: anywhere; font-size: 17px; line-height: 1.75 }
+[data-slot=copy] > * { margin: 0 0 12px }
+[data-slot=copy] > :last-child { margin-bottom: 0 }
+[data-wechat-slice] img { display: block; max-width: 100%; height: auto }
+[data-slot=media] { line-height: 0 }
+[data-wechat-slice] table { table-layout: fixed; width: 100% }
+[data-wechat-slice] pre, [data-wechat-slice] code { white-space: pre-wrap; overflow-wrap: anywhere }
+.sheet-comic { background: #f4ecd8; padding: 8px }
+.sheet-comic img { width: 100% }

@@ -1,0 +1,8 @@
+<style>
+.board{background:#183f4d;color:#e9f1e6;padding:20px}.brief-head{position:relative;display:flex;align-items:center;gap:12px;min-height:88px}
+.brief-head strong{font:bold 29px/1.25 sans-serif}.lens{flex:none;position:relative;width:59px;height:59px;border:1px solid #83b7bc;border-radius:50%}.lens:before,.lens:after{content:"";position:absolute;border:1px solid #a4c9bf;border-radius:50%;inset:9px}.lens:after{inset:19px;background:#edbd6b}
+.brief-plate{background:#c6e1dc;padding:8px;margin:10px 0;color:#274c56}.brief-body{background:#f0f0df;color:#19393b;margin:11px -3px 0 8px;padding:17px;box-shadow:-8px 0 #d9ac65}
+.brief-open{position:relative;overflow:hidden;padding:22px;background:#e3ede3;color:#183e48}.brief-orbit{position:absolute;right:-65px;top:-72px;width:164px;height:164px;border:13px double #86a9a6;border-radius:50%}.brief-open-title{position:relative;display:block;margin:12px 29px 21px 0;font:800 34px/1.23 sans-serif}.brief-open-art{padding:5px;margin-bottom:14px;border:1px solid #6b928f}.brief-open-text{border-top:5px solid #e2a55b;padding-top:12px}
+</style>
+<template data-opener><section data-wechat-slice class="brief-open"><i class="brief-orbit"></i><strong class="brief-open-title" data-slot="title"></strong><div class="brief-open-art" data-slot="media"></div><div class="brief-open-text" data-slot="copy"></div></section></template>
+<template><section data-wechat-slice class="board"><div class="brief-head" data-if="title"><i class="lens"></i><strong data-slot="title"></strong></div><div class="brief-plate" data-slot="media"></div><div class="brief-body" data-slot="copy"></div></section></template>

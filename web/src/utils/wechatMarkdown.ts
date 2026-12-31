@@ -476,6 +476,17 @@ function enhanceImages(root: HTMLElement): void {
       return
     }
 
+    // 文件名由微信切片导出器生成。重新插入时应纵向接排，不能自动变成横滑相册或文件名图注。
+    if (/^微信切片-\d{3,}$/.test(existingAlt)) {
+      const strip = document.createElement("section")
+      strip.className = "wx-image-slice"
+      strip.style.cssText = "margin:0;padding:0;line-height:0"
+      image.style.cssText = "display:block;width:100%;max-width:100%;height:auto;margin:0"
+      paragraph.replaceWith(strip)
+      strip.append(image)
+      return
+    }
+
     const figure = document.createElement("figure")
     paragraph.replaceWith(figure)
     figure.appendChild(image)

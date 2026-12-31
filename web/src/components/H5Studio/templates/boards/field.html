@@ -1,0 +1,10 @@
+<style>
+.board{position:relative;background:#dce5c7;color:#253f36;padding:20px 16px 27px}
+.field-dossier{position:relative;margin:10px 0 0 9px;padding:24px 16px 16px;background:#fffae5;box-shadow:-6px 6px #afbd9c;border-left:1px solid #a99e79}
+.field-tab{display:inline-block;position:relative;max-width:92%;background:#375a47;color:#fff3cd;margin-bottom:-12px;padding:8px 13px;transform:rotate(-4deg);z-index:1;font:700 23px/1.3 "Songti SC",serif}
+.field-photo{margin:-6px 0 14px 13px;border:5px solid white;box-shadow:1px 2px #b5aa85;transform:rotate(2deg)}
+.field-pin{position:absolute;left:-6px;top:24px;width:13px;height:13px;border:2px solid #405747;border-radius:50%;background:#e7ac61}
+.field-open{position:relative;background:#345349;padding:27px 21px 29px;color:#233e35}.field-book{position:relative;min-height:140px;padding:24px 17px 18px 30px;border-left:6px solid #ad895e;background:#f2ebce;box-shadow:4px 4px #1e3a32}.field-book:before{content:"";position:absolute;top:-6px;right:16px;width:16px;height:37px;background:#bd673f;transform:rotate(5deg)}.field-book strong{display:block;max-width:90%;margin:0 0 16px;font:700 32px/1.27 "Songti SC",serif}.field-sketch{margin:8px 0 16px -9px;padding:4px;border:1px solid #7d816a;transform:rotate(-2deg)}
+</style>
+<template data-opener><section data-wechat-slice class="field-open"><div class="field-book"><strong data-slot="title"></strong><div class="field-sketch" data-slot="media"></div><div data-slot="copy"></div></div></section></template>
+<template><section data-wechat-slice class="board"><strong class="field-tab" data-slot="title"></strong><div class="field-dossier"><i class="field-pin"></i><div class="field-photo" data-slot="media"></div><div data-slot="copy"></div></div></section></template>

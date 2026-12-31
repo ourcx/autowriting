@@ -1,0 +1,9 @@
+<style>
+.board{background:#bd785f;color:#543a34;padding:25px 18px 24px}.letter-paper{position:relative;background:#fff3db;padding:23px 18px 19px;box-shadow:4px 5px #9f604e;font-family:"Songti SC",serif}
+.letter-head{display:block;font-size:28px;font-weight:600;line-height:1.4;margin:0 35px 16px 0}
+.postmark{position:absolute;right:13px;top:14px;width:31px;height:38px;border:3px dotted #bd8769;transform:rotate(7deg)}
+.letter-photo{margin:3px 0 17px;border:5px solid white;box-shadow:1px 2px #cdbda4;transform:rotate(-2deg)}.letter-body{line-height:1.9}
+.letter-open{position:relative;padding:24px 19px;background:#e8c0a0;color:#4d3c35}.letter-leaf{position:relative;background:#fff6e0;box-shadow:4px 4px #bd8c72;padding:23px 17px 20px;font-family:"Songti SC",serif}.letter-seal{display:block;width:24px;height:24px;border:5px double #e9b49d;border-radius:50%;background:#ab5949;margin:0 0 13px auto}.letter-open-title{display:block;color:#834d43;font-size:32px;line-height:1.3;margin:0 0 16px}.letter-insert{margin:5px 9px 16px 2px;border:5px solid white;transform:rotate(-3deg)}
+</style>
+<template data-opener><section data-wechat-slice class="letter-open"><div class="letter-leaf"><i class="letter-seal"></i><strong class="letter-open-title" data-slot="title"></strong><div class="letter-insert" data-slot="media"></div><div data-slot="copy"></div></div></section></template>
+<template><section data-wechat-slice class="board"><div class="letter-paper"><i class="postmark"></i><strong class="letter-head" data-slot="title"></strong><div class="letter-photo" data-slot="media"></div><div class="letter-body" data-slot="copy"></div></div></section></template>

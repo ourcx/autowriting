@@ -1,0 +1,11 @@
+<style>
+.board {background:#f8df98;color:#153e37;padding:28px 20px 22px;position:relative;overflow:hidden}
+.press-print {position:relative;min-height:142px;padding:22px 35px 23px 15px;background:#164b41;color:#ffdfa1;border-radius:2px 48px 2px 2px}
+.press-print i {position:absolute;right:11px;bottom:13px;width:20px;height:35px;border-right:3px solid #eba258;border-bottom:3px solid #eba258}
+.press-print strong {position:relative;font:900 38px/1.16 "Songti SC",serif;letter-spacing:.025em}
+.press-collage {position:relative;margin:-10px 0 12px 25px;padding:6px;background:#fff8db;box-shadow:3px 4px #ac8656;transform:rotate(-2deg)}
+.press-type {padding:8px 0 0 11px;border-left:4px solid #bb6548;font-size:17px}
+.press-front{position:relative;overflow:hidden;padding:30px 24px 25px;background:#173f36;color:#fff1c8}.press-front-title{position:relative;display:block;max-width:93%;margin:0 0 19px;font:900 42px/1.15 "Songti SC",serif;color:#ffe29b}.press-front-title:after{content:"";display:block;width:48px;height:8px;margin-top:17px;transform:rotate(-5deg);background:#e98961}.press-window{position:relative;width:85%;margin:0 -5px 22px auto;padding:5px;background:#f7e8ad;transform:rotate(2deg)}.press-intro{position:relative;font-size:17px;line-height:1.75}
+</style>
+<template data-opener><section data-wechat-slice class="press-front"><strong class="press-front-title" data-slot="title"></strong><div class="press-window" data-slot="media"></div><div class="press-intro" data-slot="copy"></div></section></template>
+<template><section data-wechat-slice class="board"><div class="press-print" data-if="title"><i></i><strong data-slot="title"></strong></div><div class="press-collage" data-slot="media"></div><div class="press-type" data-slot="copy"></div></section></template>

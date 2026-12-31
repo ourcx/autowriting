@@ -57,6 +57,10 @@ export function readArticleContent(articlePath: string): ArticleWorkflowContent 
   }
 }
 
+export function hasSavedArticleTitle(titlePath: string): boolean {
+  return fs.existsSync(titlePath) && Boolean(fs.readFileSync(titlePath, "utf8").trim())
+}
+
 export function findArticleIdByTitle(userId: string, title: string): string | undefined {
   const userDir = path.join(DRAFTS_DIR, userId)
   if (!fs.existsSync(userDir)) return undefined

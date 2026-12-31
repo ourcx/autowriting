@@ -1,0 +1,9 @@
+<style>
+.board{padding:22px 15px 24px;background:#222a2a;color:#f2e9cf}.film-art{padding:10px;background:#151918;border:1px solid #807d62}
+.film-teeth{height:8px;margin:0 2px 10px;background:repeating-linear-gradient(90deg,#baab83 0px,#baab83 9px,transparent 9px,transparent 24px)}
+.film-teeth:last-child{margin:10px 2px 0}.film-art img{display:block;width:100%}.film-title{display:block;margin:19px 0 12px;font:500 34px/1.2 "Songti SC",serif;color:#f3c379}
+.film-copy{padding-left:16px;border-left:1px solid #c3a470;font-size:16px}
+.film-open{position:relative;background:#ded5bc;color:#393e38;padding:19px 18px 22px}.film-cover{background:#222927;padding:8px;margin:0 0 17px}.film-open-title{display:block;position:relative;margin:0 0 14px;max-width:95%;font:500 40px/1.16 "Songti SC",serif}.film-open-text{padding-left:16px;border-left:3px solid #9b6241;font-size:16px}
+</style>
+<template data-opener><section data-wechat-slice class="film-open"><div class="film-cover" data-if="media"><div class="film-teeth"></div><div data-slot="media"></div><div class="film-teeth"></div></div><strong class="film-open-title" data-slot="title"></strong><div class="film-open-text" data-slot="copy"></div></section></template>
+<template><section data-wechat-slice class="board"><div class="film-art" data-if="media"><div class="film-teeth"></div><div data-slot="media"></div><div class="film-teeth"></div></div><strong class="film-title" data-slot="title"></strong><div class="film-copy" data-slot="copy"></div></section></template>

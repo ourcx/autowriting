@@ -1090,6 +1090,17 @@ cases.push({
   },
 })
 cases.push({
+  name: '独立 HTML 图片草稿必须归属已有文章',
+  run: async () => {
+    const r = await fetch(`${BASE}/api/wechat/draft`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Wx-AppId': 'smoke-app', 'X-Wx-AppSecret': 'smoke-fixture' },
+      body: JSON.stringify({ articleId: '20261231-missing-html-board', title: '海报', sourceArticle: '', templateId: 'h5-custom', content: '<section class="wx-sheet-draft"><img src="/api/images/uploads/missing.png"></section>' }),
+    })
+    if (r.status !== 409) throw new Error(`未保存的图片草稿期望 409，实际 ${r.status}`)
+  },
+})
+cases.push({
   name: '微信浏览器发布必须登录并校验 Cookie，校验失败时不得访问微信发布页',
   run: async () => {
     const endpoint = `${BASE}/api/wechat/draft/smoke-media/publish`

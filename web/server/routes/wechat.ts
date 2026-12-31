@@ -19,7 +19,7 @@ import sharp from 'sharp'
 import zlib from 'zlib'
 import { logger } from '../logger.js'
 import { authMiddleware } from '../authMiddleware.ts'
-import { readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArticleWorkflow, recordArticleWorkflowEvent } from '../articleStorage.ts'
+import { hasSavedArticleTitle, readArticleContent, readArticleWorkflow, resolveArticleFiles, saveArticleWorkflow, recordArticleWorkflowEvent } from '../articleStorage.ts'
 import { markArticleCalendarPublished } from '../editorialCalendarStore.ts'
 import { draftFingerprint } from '../productionJournal.ts'
 import { getSetting, setSetting } from '../db.ts'
@@ -732,6 +732,7 @@ router.post('/draft', async (req, res) => {
   const normalizedTitle = truncateWechatText(title, 32)
   const rawContent = typeof content === 'string' ? content : ''
   const normalizedContent = rawContent.trim()
+  const isSheetDraft = rawContent.startsWith('<section class="wx-sheet-draft"><img ')
   const normalizedDigest = truncateWechatText(digest || normalizedTitle, 120)
   const normalizedSourceUrl = truncateWechatText(content_source_url, 1024)
   const normalizedNeedOpenComment = normalizeWechatFlag(need_open_comment, 1)
@@ -751,9 +752,12 @@ router.post('/draft', async (req, res) => {
   let submitted = false
   if (req.body.articleId !== undefined) {
     try {
-      articlePath = resolveArticleFiles(req.user.id, req.body.articleId).article
+      const files = resolveArticleFiles(req.user.id, req.body.articleId)
+      articlePath = files.article
       const saved = readArticleContent(articlePath)
-      if (!saved.article.trim() || saved.article !== req.body.sourceArticle) return res.status(409).json({ error: '正文已变化或尚未保存，请返回编辑器保存后再推送' })
+      // 独立 HTML 可以是唯一正文。仅对本账号已经保存标题的文章放行，并继续校对原稿版本。
+      const hasSource = saved.article.trim() || (isSheetDraft && req.body.templateId === 'h5-custom' && hasSavedArticleTitle(files.title))
+      if (!hasSource || saved.article !== req.body.sourceArticle) return res.status(409).json({ error: '正文已变化或尚未保存，请返回编辑器保存后再推送' })
       if (activeDrafts.has(articlePath)) return res.status(409).json({ error: '正在推送，请稍候再查看结果' })
       const workflow = readArticleWorkflow(articlePath, saved)
       receipt = {
@@ -827,6 +831,11 @@ router.post('/draft', async (req, res) => {
     const rewrittenContent = normalizedArticleType === 'news'
       ? await rewriteWechatContentImages(req, token, rawContent)
       : { html: rawContent, rewritten: 0, failed: [] }
+
+    // 切片承载整段正文，缺一张就会缺内容。转存失败时保留重试机会，不提交残缺的草稿。
+    if (rewrittenContent.failed.length && isSheetDraft) {
+      throw new Error(`有 ${rewrittenContent.failed.length} 张正文切片未转存成功，请重试`)
+    }
 
     const article = {
       article_type: normalizedArticleType,
