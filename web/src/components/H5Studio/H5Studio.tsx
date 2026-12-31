@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react"
 import { BarChart3, BookOpen, CheckSquare, Compass, Download, FileCode2, Image as ImageIcon, Loader2, Mail, X } from "lucide-react"
 import Button from "../Button/Button"
 import { toast } from "../Toast/Toast"
-import { editions, type Edition } from "./editions"
-import { buildH5Document, h5ArticleBody, portableH5Document } from "./h5Document"
+import { h5Editions as editions, type H5Edition as Edition } from "../../../shared/h5Editions"
+import type { WechatTypographyOptions } from "../../../shared/wechatTypography"
+import { buildH5Document, portableH5Document } from "./h5Document"
 import "./H5Studio.css"
 
 const icons = { news: BookOpen, compass: Compass, frame: ImageIcon, plot: BarChart3, checklist: CheckSquare, letter: Mail }
@@ -11,13 +12,14 @@ const icons = { news: BookOpen, compass: Compass, frame: ImageIcon, plot: BarCha
 interface H5StudioProps {
   markdown: string
   title: string
-  coverUrl?: string | null
+  fontSize?: number
+  typography?: WechatTypographyOptions
   templateId: string
   className: string
   onSelectWechat: (id: string) => void
 }
 
-function H5Panel({ markdown, title, templateId, coverUrl, onSelectWechat, onClose }: H5StudioProps & { onClose: () => void }) {
+function H5Panel({ markdown, title, templateId, fontSize = 16, typography, onSelectWechat, onClose }: H5StudioProps & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [selected, setSelected] = useState<Edition>(() => editions.find(t => t.wechat === templateId) || editions[0])
   const [result, setPreview] = useState<{ url: string; html: string; edition: Edition } | null>(null)
@@ -37,14 +39,13 @@ function H5Panel({ markdown, title, templateId, coverUrl, onSelectWechat, onClos
     setPreview(null)
     setExporting(false)
     setError("")
-    h5ArticleBody(markdown, selected.ink).then(body => {
+    buildH5Document(selected, markdown, title, fontSize, typography).then(html => {
       if (!active) return
-      const html = buildH5Document(selected, body, title, coverUrl || undefined)
       url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }))
       setPreview({ url, html, edition: selected })
     }).catch(() => { if (active) setError("无法预览这份排版，请检查正文后重试。") })
     return () => { active = false; downloadRequest.current?.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [selected, markdown, title, coverUrl])
+  }, [selected, markdown, title, fontSize, typography])
 
   async function download() {
     if (!preview || downloadRequest.current) return
@@ -84,7 +85,7 @@ function H5Panel({ markdown, title, templateId, coverUrl, onSelectWechat, onClos
         })}
       </aside>
       <div className="h5-preview">{preview
-        ? <iframe title="H5 读者预览" src={preview.url} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" />
+        ? <iframe title="H5 读者预览" src={preview.url} sandbox="allow-popups allow-popups-to-escape-sandbox" />
         : <span role="status">{error || "正在排版…"}</span>}</div>
     </div>
     {error && <p role="alert" className="h5-error">{error}</p>}

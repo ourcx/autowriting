@@ -376,7 +376,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   }, [templateId])
 
   const activeContent = enhancedDraft?.markdown ?? content
-  const html = useMemo(() => renderWechatMarkdown(activeContent, typography, templateId), [activeContent, typography, templateId])
+  const html = useMemo(() => renderWechatMarkdown(activeContent, typography, templateId, title), [activeContent, typography, templateId, title])
   const readability = useMemo(() => analyzeWechatReadability(activeContent), [activeContent])
   const charCount = readability.charCount
   const effectiveCss = useMemo(
@@ -1226,7 +1226,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
               </div>
 
               <H5Studio className="wr-tool-pill" markdown={activeContent} title={title || ''} templateId={templateId}
-                coverUrl={selectedCoverImage?.imageUrl} onSelectWechat={id => {
+                fontSize={fontSize} typography={typography} onSelectWechat={id => {
                   const template = templates.find(t => t.id === id) || BUILTIN_TEMPLATES.find(t => t.id === id)
                   if (template) { handleSelectTemplate(template); setTemplateCategory('h5') }
                 }} />
@@ -1598,11 +1598,6 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
                 {title && (
                   <div className="wr-article-header">
                     <h2 className="wr-article-title">{title}</h2>
-                    <div className="wr-article-meta">
-                      <span className="wr-article-account">公众号原创</span>
-                      <span>{new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}</span>
-                      <span>约 {readability.readingMinutes} 分钟读完</span>
-                    </div>
                   </div>
                 )}
                 <div

@@ -680,15 +680,10 @@
 
 .wr-article-card.is-wechat-dark .wr-article-header {
   background: var(--neutral-900);
-  border-bottom-color: var(--neutral-800);
 }
 
 .wr-article-card.is-wechat-dark .wr-article-title {
   color: var(--neutral-100);
-}
-
-.wr-article-card.is-wechat-dark .wr-article-meta {
-  color: var(--neutral-400);
 }
 
 .wr-article-card.is-wechat-dark #wemd {
@@ -699,24 +694,6 @@
   filter: invert(1) hue-rotate(180deg);
 }
 
-.wr-article-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  font-size: 12px;
-  color: var(--color-muted);
-}
-
-.wr-article-account {
-  color: var(--brand-800);
-  font-weight: 500;
-}
-
-.wr-article-card.is-wechat-dark .wr-article-account {
-  color: var(--brand-300);
-}
-
 @keyframes card-in {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -725,7 +702,6 @@
 /* 文章标题栏 */
 .wr-article-header {
   padding: 24px 28px;
-  border-bottom: 1px solid var(--neutral-150);
   display: flex;
   flex-direction: column;
   gap: 6px;

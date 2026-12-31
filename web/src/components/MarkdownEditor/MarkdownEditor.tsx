@@ -54,9 +54,9 @@ const CARD_SNIPPETS: Array<{ id: string; label: string; desc: string; snippet: s
   },
   {
     id: 'fold',
-    label: '折叠延伸卡',
-    desc: '点击展开参考或答案',
-    snippet: '> [!FOLD] 点击展开：补充说明\n> 这里填写默认折叠的延伸内容。',
+    label: '补充说明',
+    desc: '在正文中展示参考或答案',
+    snippet: '> [!FOLD] 补充说明\n> 这里填写与这段正文有关的延伸内容。',
   },
   {
     id: 'summary',

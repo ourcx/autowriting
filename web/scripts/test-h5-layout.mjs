@@ -22,7 +22,11 @@ const article = `# ${title}
 > 查看每格的对应素材。
 >
 > - 核对结尾和[来源](https://example.org/source)。
-> - 检查地名。
+> - 检查地名，复核[原文](https://mp.weixin.qq.com/s/example)。
+
+> [!FOLD] 点击展开：补充材料
+>
+> 已核实的补充材料。
 
 - [ ] 已检查画格
 - [x] 已选择素材
@@ -32,7 +36,24 @@ const article = `# ${title}
 将漫画放到文末，预览四格和旁白。
 
 ![篇末四格｜推文的四个镜头](${pic})`
-const names = ["城市副刊", "田野手记", "光影画册", "研究简报", "行动清单", "一封来信"]
+const editions = [
+  ["城市副刊", "press", "#794137"], ["田野手记", "field", "#496351"], ["光影画册", "gallery", "#6b5241"],
+  ["研究简报", "brief", "#325970"], ["行动清单", "guide", "#795b2c"], ["一封来信", "letter", "#805653"],
+]
+const rejected = /约\s*\d+\s*分钟|文章目录|大字阅读|点击展开|城市副刊|田野手记|光影画册|研究简报|行动清单|一封来信/
+const controls = "nav,button,input,details,summary,[popover],.wx-question-icon,.wx-edition-mast"
+
+async function checkArticle(scope) {
+  assert.equal(await scope.locator(controls).count(), 0)
+  const text = await scope.innerText()
+  assert.doesNotMatch(text, rejected)
+  assert.ok(text.includes("怎样保留正文依据") && text.includes("检查地名") && text.includes("已核实的补充材料"))
+  assert.equal(await scope.locator(".wx-fold").count(), 2)
+  assert.deepEqual(await scope.locator(".task-list-status").allTextContents(), ["○", "✓"])
+  assert.equal(await scope.getByRole("link", { name: "原文" }).getAttribute("href"), "https://mp.weixin.qq.com/s/example")
+  assert.ok(text.includes("https://example.org/source"))
+  assert.equal(await scope.locator(".wx-closing-comic img").count(), 1)
+}
 const browser = await chromium.launch({ headless: true })
 const saved = await mkdtemp(join(tmpdir(), "dashy-h5-export-"))
 try {
@@ -53,29 +74,17 @@ try {
   })
   await page.goto(base + "/m/articles/" + articleId + "/publish")
   const button = name => page.getByRole("button", { name, exact: true })
-  await button("H5 排版").click()
   const frame = page.frameLocator('iframe[title="H5 读者预览"]')
   const picker = page.getByRole("complementary", { name: "H5 模板" })
-  for (const name of names) {
+  for (const [name, id, ink] of editions) {
+    await button("H5 排版").click()
     await picker.getByRole("button", { name: new RegExp(name) }).click()
-    await frame.getByText(name, { exact: true }).waitFor()
-    assert.equal(await frame.getByRole("heading", { name: title, exact: true }).count(), 1)
-    const size = frame.getByLabel("大字阅读")
-    const bodySize = () => frame.locator("article.reading").evaluate(el => parseFloat(getComputedStyle(el).fontSize))
-    const original = await bodySize()
-    await size.check()
-    assert.ok(await bodySize() > original)
-    await frame.getByText("文章目录", { exact: true }).click()
-    await frame.getByRole("link", { name: "采用后查看排版" }).click()
-    const reader = page.frames().find(f => f.url().startsWith("blob:"))
-    assert.ok(reader)
-    await reader.waitForFunction(() => location.hash === "#chapter-2", null, { timeout: 3000 })
-    await frame.locator("summary.wx-fold-summary").click()
-    await frame.getByRole("link", { name: "来源" }).waitFor()
-    const task = frame.getByRole("checkbox", { name: "已检查画格" })
-    await task.check()
-    await frame.getByRole("button", { name: /放大图片/ }).click()
-    await frame.getByRole("button", { name: "关闭大图" }).click()
+    await frame.locator(`xpath=//style[contains(., "${ink}")]`).waitFor({ state: "attached" })
+    const pageHeading = frame.getByRole("heading", { name: title, exact: true })
+    await pageHeading.waitFor()
+    assert.equal(await pageHeading.count(), 1)
+    await checkArticle(frame.locator("main"))
+    const readerBody = await frame.locator("#wemd").textContent()
     const downloaded = page.waitForEvent("download")
     await button("下载 H5").click()
     const file = await downloaded
@@ -86,31 +95,50 @@ try {
     const exported = join(saved, name + ".html")
     await file.saveAs(exported)
     await standalone.goto(pathToFileURL(exported).href)
-    await standalone.getByText(name, { exact: true }).waitFor()
-    const comic = standalone.locator(".reading .wx-closing-comic img").first()
+    await standalone.getByRole("heading", { name: title, exact: true }).waitFor()
+    await checkArticle(standalone.locator("main"))
+    const comic = standalone.locator(".wx-closing-comic img")
     assert.ok(await comic.evaluate(img => img.complete && img.naturalWidth > 0))
-    for (const width of [320, 390, 1024]) {
+    for (const width of [320, 375, 414, 677, 1024]) {
       await standalone.setViewportSize({ width, height: 800 })
       assert.ok(await standalone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     }
     await standalone.close()
     await file.delete()
+    await button("使用配套公众号样式").click()
+    const preview = page.locator("#mp-wemd-preview")
+    await checkArticle(preview)
+    assert.equal(await preview.textContent(), readerBody)
+    assert.equal(await preview.locator("h1").count(), 0)
+    await button("复制微信排版").click()
+    const copied = await page.evaluate(async () => (await (await (await navigator.clipboard.read())[0].getType("text/html")).text()))
+    const pushed = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname === "/api/wechat/draft")
+    await page.getByRole("button", { name: /推送到微信草稿箱|再次推送草稿箱/ }).click()
+    await pushed
+    await button("再次推送草稿箱").waitFor()
+    assert.equal(draft.templateId, "h5-" + id)
+    assert.equal(draft.title, title)
+    assert.equal(draft.sourceArticle, article)
+    for (const markup of [copied, draft.content]) {
+      const exported = await page.evaluate(({ markup, controls }) => {
+        const body = new DOMParser().parseFromString(markup, "text/html").body
+        return { text: body.textContent, controls: body.querySelectorAll(controls).length, images: body.querySelectorAll("img").length }
+      }, { markup, controls })
+      assert.equal(exported.controls, 0)
+      assert.equal(exported.images, 1)
+      assert.doesNotMatch(exported.text, rejected)
+      assert.ok(!exported.text.includes(title))
+      assert.ok(exported.text.includes("怎样保留正文依据") && exported.text.includes("已核实的补充材料"))
+      assert.ok(markup.includes("https://mp.weixin.qq.com/s/example") && markup.includes("https://example.org/source"))
+    }
   }
-  await button("使用配套公众号样式").click()
-  await page.locator("#mp-wemd-preview .wx-edition-mast").getByText("一封来信", { exact: false }).waitFor()
-  await button("复制微信排版").click()
-  const copied = await page.evaluate(async () => (await (await (await navigator.clipboard.read())[0].getType("text/html")).text()))
-  assert.ok(copied.includes("怎样保留正文依据") && copied.includes("检查地名") && !copied.includes("<details"))
-  await button("推送到微信草稿箱").click()
-  await button("再次推送草稿箱").waitFor()
-  assert.equal(draft.templateId, "h5-letter")
-  assert.ok(draft.content.includes("检查地名") && !draft.content.includes("<details") && draft.sourceArticle === article)
   await page.setViewportSize({ width: 1440, height: 920 })
   await page.goto(base + "/previews/" + articleId + "/layout")
   await button("H5 排版").click()
   await frame.getByRole("heading", { name: title, exact: true }).waitFor()
+  await checkArticle(frame.locator("main"))
   assert.deepEqual(errors, [])
-  console.log("Six H5 templates, standalone downloads, reading controls, desktop/mobile and WeChat export passed")
+  console.log("Six WeChat layouts passed in H5, mobile preview, clipboard and draft payload; desktop preview passed")
 } finally {
   await browser.close()
   await rm(saved, { recursive: true, force: true })

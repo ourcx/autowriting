@@ -345,9 +345,11 @@ function buildFoldCard(quote: HTMLQuoteElement, isQuestion: boolean): boolean {
   const first = quote.firstElementChild
   if (!first || first.tagName !== "P") return false
   const lines = first.innerHTML.replace(/^\[!(?:FOLD|FAQ)\]\s*/i, "").split(/<br\s*\/?>|\n/i)
-  const summary = document.createElement("summary")
+  const summary = document.createElement("p")
   summary.className = "wx-fold-summary"
-  summary.innerHTML = lines.shift() || ""
+  const label = lines.shift() || ""
+  // 旧编辑器插入的固定操作提示在微信正文中没有对应按钮。
+  summary.innerHTML = isQuestion ? label : label.replace(/^点击展开[：:]\s*/, "")
   if (!summary.textContent?.trim()) summary.textContent = isQuestion ? "常见问题" : "更多内容"
 
   const body = document.createElement("section")
@@ -357,20 +359,12 @@ function buildFoldCard(quote: HTMLQuoteElement, isQuestion: boolean): boolean {
     lead.innerHTML = lines.join("\n")
     body.append(lead)
   }
-  // 保留答案里的链接、列表、代码和图片；没有答案的标记保留原文供作者补齐。
+  // 答案可以含多个段落、列表、链接和配图，保留原节点顺序。
   body.append(...Array.from(quote.children).slice(1))
-  if (!body.childElementCount) return false
-  const details = document.createElement("details")
-  details.className = isQuestion ? "wx-fold wx-faq" : "wx-fold"
-  if (isQuestion) {
-    const icon = document.createElement("span")
-    icon.className = "wx-question-icon"
-    icon.setAttribute("aria-hidden", "true")
-    icon.textContent = "?"
-    summary.prepend(icon)
-  }
-  details.append(summary, body)
-  quote.replaceWith(details)
+  const group = document.createElement("section")
+  group.className = isQuestion ? "wx-fold wx-faq" : "wx-fold"
+  group.append(summary, body)
+  quote.replaceWith(group)
   return true
 }
 
@@ -822,11 +816,13 @@ export function renderWechatMarkdown(
   markdown: string,
   partialOptions?: Partial<WechatTypographyOptions>,
   templateId?: string,
+  articleTitle?: string,
 ): string {
   if (!markdown.trim()) return ""
 
   const options: WechatTypographyOptions = {
     ...DEFAULT_WECHAT_TYPOGRAPHY_OPTIONS,
+    ...(h5Editions.some(edition => edition.wechat === templateId) && { autoChapterNumbers: false, macCodeWindow: false }),
     ...partialOptions,
   }
 
@@ -836,6 +832,10 @@ export function renderWechatMarkdown(
   )
   const root = documentRoot.querySelector<HTMLElement>("#wechat-markdown-root")
   if (!root) return parser.render(markdown)
+
+  // 微信单独展示发布标题，只去掉与其相同的首个一级标题，保留作者写的其他章节。
+  const first = root.firstElementChild
+  if (articleTitle?.trim() && first?.tagName === "H1" && first.textContent?.replace(/\s/g, "") === articleTitle.replace(/\s/g, "")) first.remove()
 
   enhanceHeadings(root, options.autoChapterNumbers)
   enhanceQuotes(root)
@@ -860,18 +860,6 @@ export function renderWechatMarkdown(
     appendEndColophon(root)
   }
   ensureImageAlt(root)
-
-  const edition = h5Editions.find(t => templateId === `h5-${t.id}`)
-  if (edition) {
-    const mast = document.createElement("section")
-    mast.className = "wx-edition-mast"
-    const mark = document.createElement("span")
-    mark.className = "wx-edition-icon"
-    mark.setAttribute("aria-hidden", "true")
-    mark.textContent = edition.glyph
-    mast.append(mark, edition.name)
-    root.prepend(mast)
-  }
 
   return root.innerHTML
 }

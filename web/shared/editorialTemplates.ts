@@ -418,16 +418,11 @@ ${HLJS_DARK_RULES}
   background: #faf9f6;
   overflow: hidden;
 }
-#wemd .wx-question-icon {
-  display: inline-block; padding: 0 5px; margin-right: 6px;
-  border: 1px solid currentColor; border-radius: 5px; font-size: 12px; line-height: 16px;
-}
 #wemd .wx-fold-summary {
   padding: 12px 14px;
   font-size: 14px;
   font-weight: 600;
   color: #2c2b28;
-  cursor: pointer;
 }
 #wemd .wx-fold-body {
   padding: 0 14px 12px;
@@ -1105,7 +1100,6 @@ ${HLJS_DARK_RULES}
   font-size: 14px;
   font-weight: 600;
   color: ${p.ink};
-  cursor: pointer;
 }
 #wemd .wx-fold-body {
   padding: 0 14px 12px;

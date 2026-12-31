@@ -294,8 +294,8 @@ export default function MobilePublishPage() {
   }, [effectiveWechatCss])
 
   const wechatRawHtml = useMemo(() => {
-    return renderWechatMarkdown(wechatContent, undefined, templateId)
-  }, [wechatContent, templateId])
+    return renderWechatMarkdown(wechatContent, undefined, templateId, publishTitle)
+  }, [wechatContent, templateId, publishTitle])
 
   const wechatSanitizedHtml = useMemo(() => {
     return sanitizeHtml(wechatRawHtml)
@@ -751,7 +751,7 @@ export default function MobilePublishPage() {
                   <div className="mp-card-head mp-card-head--padded">
                     <span className="mp-card-label">排版样式</span>
                     <H5Studio className="mp-cover-gen-btn" markdown={wechatContent} title={publishTitle}
-                      templateId={templateId} coverUrl={storedCoverUrl} onSelectWechat={setTemplateId} />
+                      templateId={templateId} onSelectWechat={setTemplateId} />
                   </div>
                   <div className="mp-template-strip" role="listbox" aria-label="微信排版模板">
                     {templates.map(tpl => {
@@ -801,12 +801,15 @@ export default function MobilePublishPage() {
                   </div>
                   <style>{scopedPreviewCss}</style>
                   {wechatSanitizedHtml ? (
-                    <article
-                      id={PREVIEW_SCOPE_ID}
-                      className="mp-wemd-body"
-                      style={{ fontSize: `${PREVIEW_FONT_SIZE}px` }}
-                      dangerouslySetInnerHTML={{ __html: wechatSanitizedHtml }}
-                    />
+                    <>
+                      {publishTitle.trim() && <h2 className="mp-wechat-title">{publishTitle}</h2>}
+                      <article
+                        id={PREVIEW_SCOPE_ID}
+                        className="mp-wemd-body"
+                        style={{ fontSize: `${PREVIEW_FONT_SIZE}px`, paddingInline: templateId.startsWith("h5-") ? 16 : undefined }}
+                        dangerouslySetInnerHTML={{ __html: wechatSanitizedHtml }}
+                      />
+                    </>
                   ) : (
                     <div className="mp-empty-preview">正文为空，请先返回编辑器撰写内容。</div>
                   )}

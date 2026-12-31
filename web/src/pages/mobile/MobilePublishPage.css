@@ -456,6 +456,16 @@
   gap: 8px;
 }
 
+.mp-wechat-title {
+  margin: 0;
+  padding: 20px 16px 22px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #222;
+  background: #fff;
+}
+
 .mp-wemd-body {
   width: 100%;
   overflow-x: hidden;

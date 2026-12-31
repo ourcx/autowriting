@@ -346,12 +346,13 @@ export function buildWechatExportHtml(
     const section = container.querySelector<HTMLElement>(`#${scopeId}`)
     if (!section) return innerHtml
 
-    // 微信正文清洗可能移除 details/summary。静态版先展开，使读者也能读到答案和其中的图文。
+    // 旧稿的折叠组件可能带问号按钮。导出时还原为完整可读的图文。
     for (const details of section.querySelectorAll("details.wx-fold")) {
       const group = document.createElement("section")
       group.className = details.className
       const summary = details.querySelector(":scope > summary")
       if (summary) {
+        summary.querySelector(".wx-question-icon")?.remove()
         const heading = document.createElement("p")
         heading.className = summary.className
         heading.append(...Array.from(summary.childNodes))
