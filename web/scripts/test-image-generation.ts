@@ -121,15 +121,18 @@ try {
   const original = "原文与原图\n\n![作者的画](/api/images/uploads/author.png)"
   const line = "![篇末三格｜示例](/api/images/uploads/old.png)"
   const sample = `${original}\n\n~~~md\n${line}\n~~~`
-  const first = attachClosingComic(sample, "/api/images/uploads/one.png", ["第一格", "第二格", "第三格"])
-  const replaced = attachClosingComic(first + "\n后记", "/api/images/uploads/two.png", ["甲", "乙", "丙"])
+  const first = attachClosingComic(sample, "/api/images/uploads/one.png", ["第一格", "第二格", "第三格", "第四格"])
+  const replaced = attachClosingComic(first + "\n后记", "/api/images/uploads/two.png", ["甲", "乙", "丙", "丁"])
   assert.ok(replaced.startsWith(sample))
   assert.ok(replaced.includes("后记")); assert.ok(!replaced.includes("one.png"))
   assert.equal(withoutClosingComic(first).trimEnd(), sample)
   const excerpt = comicArticleExcerpt("开头" + "一".repeat(14000) + "中段" + "二".repeat(14000) + "结局")
   assert.ok(excerpt.length <= 18000 && excerpt.startsWith("开头") && excerpt.includes("中段") && excerpt.endsWith("结局"))
-  const panels = ["开头", "中段", "结局"].map(source => ({ caption: source, scene: source, source }))
-  assert.equal(parseComicStoryboard(JSON.stringify({ title: "短篇", panels }), excerpt).panels.length, 3)
+  assert.equal(withoutClosingComic(original + "\n\n" + line).trimEnd(), original)
+  assert.ok(replaced.includes("篇末四格｜"))
+  const panels = ["开头", "一一", "中段", "结局"].map(source => ({ caption: source, scene: source, source }))
+  assert.equal(parseComicStoryboard(JSON.stringify({ title: "短篇", panels }), excerpt).panels.length, 4)
+  assert.throws(() => parseComicStoryboard(JSON.stringify({ title: "旧版", panels: panels.slice(0, 3) }), excerpt))
   assert.throws(() => parseComicStoryboard(JSON.stringify({ title: "短篇", panels }), "只有开头与中段"))
   assert.equal(comicOpenAiImageKey({ articleProvider: "openai-compat", articleBaseUrl: "https://example.org/v1", articleApiKey: "fixture" }), "")
 

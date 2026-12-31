@@ -1683,7 +1683,7 @@ router.post('/:articleId/podcast-script', async (req, res) => {
 })
 
 const closingComicSchema = z.object({
-  article: z.string().trim().min(12, '正文内容太少，无法提炼三格漫画').max(18000),
+  article: z.string().trim().min(12, '正文内容太少，无法提炼四格漫画').max(18000),
   title: z.string().max(200).default(''),
   accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
   aiConfig: z.record(z.string(), z.unknown()).optional(),

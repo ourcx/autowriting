@@ -1,7 +1,10 @@
 import { browserArticleEndpoint } from "./browserModel.ts"
 
-export const COMIC_ALT_PREFIX = "篇末三格｜"
-const comicImage = /^!\[篇末三格｜[^\]\n]*\]\(\/api\/images\/uploads\/[\w.-]+\.png\)$/
+const COMIC_ALT_PREFIX = "篇末四格｜"
+export function isClosingComicAlt(alt: string): boolean {
+  return alt.startsWith(COMIC_ALT_PREFIX) || alt.startsWith("篇末三格｜")
+}
+const comicImage = /^!\[篇末[三四]格｜[^\]\n]*\]\(\/api\/images\/uploads\/[\w.-]+\.png\)$/
 
 // 只认本功能写入的独立图片行。作者在示例代码里引用同一段 Markdown 时应保留原样。
 export function withoutClosingComic(markdown: string): string {

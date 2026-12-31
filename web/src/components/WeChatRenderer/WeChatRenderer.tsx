@@ -37,7 +37,7 @@ import { ImageLibrary } from '../ImageLibrary/ImageLibrary'
 import WeChatFeedSimulator from '../WeChatFeedSimulator/WeChatFeedSimulator'
 import SocialCardStudio from '../SocialCardStudio/SocialCardStudio'
 import ClosingComic from '../ClosingComic/ClosingComic'
-import { COMIC_ALT_PREFIX } from '../../../shared/closingComic'
+import { isClosingComicAlt } from '../../../shared/closingComic'
 import VisualCraftModal from '../VisualCraftModal/VisualCraftModal'
 import {
   enhanceWechatLayout,
@@ -837,7 +837,7 @@ export const WeChatRenderer: React.FC<WeChatRendererProps> = ({ content, title, 
   // 从 HTML 字符串提取第一张图片的 src
   function extractFirstImageSrc(htmlStr: string): string | null {
     const doc = new DOMParser().parseFromString(htmlStr, 'text/html')
-    return Array.from(doc.images).find(img => !img.alt.startsWith(COMIC_ALT_PREFIX))?.getAttribute('src') || null
+    return Array.from(doc.images).find(img => !isClosingComicAlt(img.alt))?.getAttribute('src') || null
   }
 
   // 推送草稿到公众号草稿箱

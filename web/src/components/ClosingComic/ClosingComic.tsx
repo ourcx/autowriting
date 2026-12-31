@@ -61,7 +61,7 @@ export default function ClosingComic({ articleId, markdown, title, accentColor, 
     try {
       if (!savedUrl.current) {
         const bytes = Uint8Array.from(atob(preview.image.split(",")[1]), c => c.charCodeAt(0))
-        const file = new File([bytes], "篇末三格.png", { type: "image/png" })
+        const file = new File([bytes], "篇末四格.png", { type: "image/png" })
         const { url } = await uploadLocalImage(file, articleId)
         if (controller.signal.aborted) return
         savedUrl.current = url
@@ -84,18 +84,18 @@ export default function ClosingComic({ articleId, markdown, title, accentColor, 
   return <>
     <Button variant="plain" className={className} onClick={() => dialog.current?.showModal()}
       disabled={!articleId || !markdown.trim()}><BookOpen size={14} /><span>篇末漫画</span></Button>
-    <dialog className="closing-comic" ref={dialog} aria-label="篇末三格" onCancel={event => { event.preventDefault(); close() }}>
-      <header><h2>篇末三格</h2><Button variant="plain" onClick={close} disabled={busy === "apply"} aria-label="关闭篇末漫画"><X size={18} /></Button></header>
+    <dialog className="closing-comic" ref={dialog} aria-label="篇末四格" onCancel={event => { event.preventDefault(); close() }}>
+      <header><h2>篇末四格</h2><Button variant="plain" onClick={close} disabled={busy === "apply"} aria-label="关闭篇末漫画"><X size={18} /></Button></header>
       <div className="closing-comic-body">
         {preview ? <img alt={preview.captions.join(" ")} src={preview.image} /> :
-          <p>{article.length < 12 ? "再写一些正文，满 12 字后即可生成漫画。" : "从这篇推文里挑一条主线，画成三格黑白线稿。生成后可以先看，再放到文末。"}</p>}
+          <p>{article.length < 12 ? "再写一些正文，满 12 字后即可生成漫画。" : "把这篇推文的起因、变化和结果画成一页四格漫画。生成后可以先看，再放到文末。"}</p>}
         {busy === "generate" && <p role="status"><Loader2 size={16} /> 正在提炼分镜、绘制线稿…</p>}
         {error && <p role="alert">{error}</p>}
       </div>
       <footer>
-        {preview && <a href={preview.image} download="篇末三格.png">下载 PNG</a>}
+        {preview && <a href={preview.image} download="篇末四格.png">下载 PNG</a>}
         <Button variant={preview ? "secondary" : "primary"} disabled={!!busy || article.length < 12}
-          onClick={() => void generate()}>{preview ? "重新生成" : "生成三格漫画"}</Button>
+          onClick={() => void generate()}>{preview ? "重新生成" : "生成四格漫画"}</Button>
         {preview && onApply && <Button variant="primary" disabled={!!busy} onClick={() => void apply()}>{busy === "apply" ? "保存中…" : "放到文末"}</Button>}
       </footer>
     </dialog>
