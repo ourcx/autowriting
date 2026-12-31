@@ -666,6 +666,31 @@ try {
     },
   })
   assert.deepEqual(factTrace, [{ status: "changes_requested", output: "「LPL 上一次捧杯是 S13。」\n赛季与年份冲突，缺少赛事记录" }])
+  const source = "校方公告写明，研究中心参与建设了新校舍。"
+  const issue = { excerpt: "主持建设", reason: "公告仅写参与", evidence: source, replacement: "参与建设" }
+  const original = "# 校舍建设\n\n研究中心主持建设了新校舍。\n\n![校舍照片](/photo.jpg)"
+  const repaired = original.replace("主持建设", "参与建设")
+  for (const [draft, evidence, recheck, expected, calls] of [
+    [original, source, '{"issues":[]}', repaired, 2],
+    [original, source, '无效回复', original, 2],
+    [original, source, JSON.stringify({ issues: [{ excerpt: "新校舍", reason: "资料有冲突" }] }), original, 2],
+    [original, "风格示例", '', original, 1],
+    [original + "又一处主持建设", source, '', original + "又一处主持建设", 1],
+    ["# 图\n\n![主持建设](/pic.jpg)", source, '', "# 图\n\n![主持建设](/pic.jpg)", 1],
+  ] as const) {
+    const checked: string[] = []
+    const actual = await checkArticleFacts({
+      draft, writingContext: source, quoteSources: [evidence], signal, model: "fixture",
+      progress: () => {}, startStep: () => () => {},
+      complete: async (_system, user) => {
+        checked.push(JSON.parse(user).draft)
+        return checked.length === 1 ? JSON.stringify({ issues: [issue] }) : recheck
+      },
+    })
+    assert.equal(actual, expected)
+    assert.equal(checked.length, calls)
+    if (calls === 2) assert.equal(checked[1], repaired)
+  }
   const abort = new AbortController()
   abort.abort()
   await assert.rejects(() => prepareArticleWriting({ ...base, signal: abort.signal, complete: async () => { throw new Error("不应调用模型") } }), { name: "AbortError" })

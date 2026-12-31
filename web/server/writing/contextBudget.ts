@@ -453,7 +453,8 @@ export function buildFactCheckContext(writingContext: string, maxChars = DEFAULT
     "# 底层长期记忆",
     "# 作者历史文章（仅参考表达）",
   ])
-  const sections = trimmed.split(/(?=^# )/m)
+  // 每层内部也可能有 H1，例如旧文的标题、读者数据和作者画像。只在写作准备器的层边界切分。
+  const sections = trimmed.split(/(?=^# (?:底层长期记忆|作者历史文章（仅参考表达）|本次提示词|汇总层|素材分类层：本次按需读取的文件|供改写的公众号母稿|联网补充参考（仅用于核实局部细节，禁止改变任务目标与素材主线）|网页搜索层：实际读到的公开网页|终端整理结果)\s*$)/m)
   const kept: string[] = []
   for (const section of sections) {
     const firstLine = section.split("\n", 1)[0]?.trim() || ""
@@ -466,6 +467,6 @@ export function buildFactCheckContext(writingContext: string, maxChars = DEFAULT
     }
     kept.push(section.trim())
   }
-  const merged = (kept.length ? kept.join("\n\n") : trimmed).trim()
+  const merged = kept.join("\n\n").trim()
   return merged.length <= maxChars ? merged : compactTextWindow(merged, maxChars)
 }

@@ -182,7 +182,7 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
       assert.match(JSON.parse(user).draft, /学校于 5 月 10 日公示设计招标/)
       content = JSON.stringify({ issues: hasFactConflict ? [{ excerpt: '5 月 10 日', reason: '两个公告日期互相冲突' }] : [] })
     } else if (system.includes('独立审稿 Agent')) {
-      assert.equal(user, draft)
+      assert.deepEqual(JSON.parse(user), { task: '校舍建设', draft })
       content = JSON.stringify({ issues: [{ excerpt: '目前能确定的只有一件事', action: '直接写公告发布日期' }] })
     } else if (system.includes('独立优化 Agent')) {
       const revision = JSON.parse(user)
@@ -277,6 +277,8 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     assert.match(await run(pending.id), /event: done/)
     const withFactNotes = (await json(`${root}/candidates`)).find(row => row.id === pending.id)
     assert.equal(withFactNotes.status, 'complete')
+    assert.match(withFactNotes.message, /待核实/)
+    assert.equal(withFactNotes.qualityReport, undefined)
     assert.equal(withFactNotes.content, rewritten)
     assert.match(withFactNotes.trace.at(-1).output, /两个公告日期互相冲突/)
     assert.ok((await json(root, { article: withFactNotes.content, selectedCandidateId: withFactNotes.id })).workflow)
@@ -291,6 +293,7 @@ export async function smokeWritingAgent(base, token, dataDir, userId) {
     await writeFile(file, JSON.stringify(legacy))
     const restored = (await json(`${root}/candidates`)).find(row => row.id === pending.id)
     assert.equal(restored.status, 'complete')
+    assert.match(restored.message, /待核实/)
     assert.equal(restored.content, rewritten)
     assert.ok((await json(root, { article: restored.content, selectedCandidateId: restored.id })).workflow)
 

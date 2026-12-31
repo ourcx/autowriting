@@ -567,15 +567,16 @@ ${input.writingAgent ? "像懂行的人自然把事情讲透：平实有力、�
           )
         },
       }
-      const ranges = candidate.quoteSourceRanges
+      const ranges = writingContext === candidate.writingBrief ? candidate.quoteSourceRanges : undefined
       const quoteSources = ranges?.every(([start, end]) => start >= 0 && end > start && end <= writingContext.length)
         ? ranges.map(([start, end]) => writingContext.slice(start, end)) : undefined
-      const revision = await reviseArticleDraft({ ...polishOptions, draft: candidate.content, quoteSources })
+      const revision = await reviseArticleDraft({ ...polishOptions, draft: candidate.content, task: input.task, quoteSources })
       approved = revision.approved
       candidate.content = revision.content
       candidate.qualityReport = revision.qualityReport
-      // 成稿事实核查的结果留在轨迹里，作者可以直接选用已写完的候选稿；使用精简事实层上下文节省 Token。
-      await checkArticleFacts({ ...factCheckOptions, draft: candidate.content, writingContext, compactContext: true })
+      candidate.content = await checkArticleFacts({
+        ...factCheckOptions, draft: candidate.content, writingContext, compactContext: true, quoteSources,
+      })
     } else if (candidate.content.trim()) {
       candidate.qualityReport = buildCandidateQualityReport({ finalContent: candidate.content })
     }

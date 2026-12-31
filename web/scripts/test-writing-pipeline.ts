@@ -76,15 +76,17 @@ try {
 
   // 3. 事实核查上下文剥离长期记忆、风格示例与历史旧文
   const fullContext = [
-    "# 底层长期记忆\n作者长期人设废话" + "记忆。".repeat(500),
+    "# 底层长期记忆\n作者长期人设废话" + "记忆。".repeat(500) + "\n# 读者关注记录\n旧文章阅读人数 5000",
     "# 本次提示词\n一堆通用文风规则\n\n## 本篇任务\n写一篇关于社区食堂涨价的深度评论",
     "# 素材分类层：本次按需读取的文件\n一份真实菜单价格记录：两荤一素从 15 元涨到 22 元。",
-    "# 作者历史文章（仅参考表达）\n旧文里的无关数据 999 元",
+    "# 作者历史文章（仅参考表达）\n# 另一篇旧文标题\n旧文里的无关数据 999 元",
     "# 汇总层\n## 写作提纲\n- 先写老人点菜时的停顿",
   ].join("\n\n")
   const factContext = buildFactCheckContext(fullContext)
   assert.ok(!factContext.includes("作者长期人设废话"))
   assert.ok(!factContext.includes("旧文里的无关数据 999 元"))
+  assert.ok(!factContext.includes("旧文章阅读人数 5000"))
+  assert.equal(buildFactCheckContext("# 底层长期记忆\n# 作者画像\n旧文"), "")
   assert.ok(factContext.includes("社区食堂涨价"))
   assert.ok(factContext.includes("从 15 元涨到 22 元"))
 
@@ -183,6 +185,9 @@ try {
   assert.ok(created[0].label.includes("犀利深评"))
   assert.ok(created[1].label.includes("反常识破局"))
   assert.ok(created[2].label.includes("人物叙事"))
+  const single = createCandidates("u-test", "20261212-test", { ...parsed, count: 1 })
+  assert.equal(single[0].explorationPreset, undefined)
+  assert.equal(createCandidates("u-test", "20261212-test", { ...parsed, count: 1, explorationPreset: "story-driven" })[0].explorationPreset, "story-driven")
 
   // 8. 支持关闭 Agent 联网调研（直接写作模式）
   const directInput = parseCandidateInput({

@@ -36,6 +36,16 @@ export function publicCandidate(stored: StoredCandidate): GenerationCandidate {
   void quoteSourceRanges
   void draftComplete
   void imagesPrepared
+  // 从轨迹解释新旧候选稿，不修改历史文件。审稿分不能给未通过事实核查的正文背书。
+  if (candidate.status === "complete") {
+    const lastCheck = [...(candidate.trace || [])].reverse().find(step =>
+      step.kind === "verify" && (step.title === "成稿事实核查" || step.title === "复核事实修订"))
+    if (lastCheck && lastCheck.status !== "done") {
+      delete candidate.qualityReport
+      const note = lastCheck.status === "changes_requested" ? "有待核实的说法，请查看事实核查记录。" : "事实核查未完成，请查看核查记录。"
+      candidate.message = candidate.message === "生成完成" ? note : `${candidate.message}。${note}`
+    }
+  }
   return candidate
 }
 
@@ -142,7 +152,9 @@ export function createCandidates(userId: string, articleId: string, input: Candi
     materialsOriginalLength: materialLibrary.originalLength,
   } : input
   const batchId = crypto.randomUUID()
-  const assignedPresets = assignExplorationPresets(input.count, input.explorationPreset)
+  // 单篇自动模式以任务体裁为准。只有多篇并排比较，或作者手选视角时，才附加固定写法。
+  const assignedPresets = input.count === 1 && (!input.explorationPreset || input.explorationPreset === "auto")
+    ? [] : assignExplorationPresets(input.count, input.explorationPreset)
   const candidates: StoredCandidate[] = []
   for (let index = 0; index < input.count; index += 1) {
     const now = new Date().toISOString()
